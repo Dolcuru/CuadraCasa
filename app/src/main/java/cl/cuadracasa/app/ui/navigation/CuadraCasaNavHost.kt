@@ -1,0 +1,616 @@
+package cl.cuadracasa.app.ui.navigation
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.AddCard
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TableRows
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.windowsizeclass.WindowHeightSizeClass
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import cl.cuadracasa.app.data.local.SyncStatus
+import cl.cuadracasa.app.ui.balances.SaldosMovimientosScreen
+import cl.cuadracasa.app.ui.budget.PresupuestoScreen
+import cl.cuadracasa.app.ui.categories.CategoriasScreen
+import cl.cuadracasa.app.ui.components.MainTopBarSection
+import cl.cuadracasa.app.ui.components.SignOutConfirmDialog
+import cl.cuadracasa.app.ui.data.DatosScreen
+import cl.cuadracasa.app.ui.expense.NuevoGastoScreen
+import cl.cuadracasa.app.ui.onboarding.AuthOnboardingViewModel
+import cl.cuadracasa.app.ui.onboarding.CreateSpreadsheetScreen
+import cl.cuadracasa.app.ui.onboarding.LinkSpreadsheetScreen
+import cl.cuadracasa.app.ui.onboarding.LoginScreen
+import cl.cuadracasa.app.ui.onboarding.OnboardingEvent
+import cl.cuadracasa.app.ui.settings.ConfiguracionScreen
+import cl.cuadracasa.app.ui.summary.ResumenScreen
+import cl.cuadracasa.app.ui.theme.LocalWindowSizeClass
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+
+private data class MainNavTab(val route: String, val label: String, val icon: ImageVector)
+
+private val primaryTabs = listOf(
+    MainNavTab(Routes.TAB_RESUMEN, "Resumen", Icons.Default.Insights),
+    MainNavTab(Routes.TAB_REGISTRAR, "Registrar", Icons.Default.AddCard),
+    MainNavTab(Routes.TAB_PRESUPUESTO, "Presupuesto", Icons.Default.PieChart),
+    MainNavTab(Routes.TAB_SALDOS, "Saldos", Icons.Default.AccountBalanceWallet)
+)
+
+private val drawerTabs = listOf(
+    MainNavTab(Routes.TAB_CATEGORIAS, "Categorías", Icons.Default.Category),
+    MainNavTab(Routes.TAB_DATOS, "Datos", Icons.Default.TableRows),
+    MainNavTab(Routes.TAB_CONFIGURACION, "Ajustes", Icons.Default.Settings)
+)
+
+@Composable
+fun CuadraCasaAppRoot(
+    syncStatus: SyncStatus,
+    pendingCount: Int,
+    externalSnackbarMessages: Flow<String>,
+    onboardingViewModel: AuthOnboardingViewModel = hiltViewModel(),
+    onRequestGoogleAuth: (onAuthorized: () -> Unit) -> Unit,
+    onRetryManualSync: () -> Unit,
+    onOpenSpreadsheet: (spreadsheetId: String) -> Unit,
+    onShareSpreadsheet: (spreadsheetId: String) -> Unit
+) {
+    val uiState by onboardingViewModel.uiState.collectAsStateWithLifecycle()
+    val navController = rememberNavController()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    val showSnackbar: (String) -> Unit = { msg ->
+        coroutineScope.launch {
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(externalSnackbarMessages) {
+        externalSnackbarMessages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    // Mostrar Snackbar cuando el Worker pasa a SINCRONIZANDO
+    var previousSyncStatus by remember { mutableStateOf(SyncStatus.INACTIVO) }
+    LaunchedEffect(syncStatus) {
+        if (syncStatus == SyncStatus.SINCRONIZANDO &&
+            previousSyncStatus != SyncStatus.SINCRONIZANDO
+        ) {
+            snackbarHostState.showSnackbar("Sincronizando movimientos con Google Sheets...")
+        }
+        previousSyncStatus = syncStatus
+    }
+
+    LaunchedEffect(Unit) {
+        onboardingViewModel.events.collect { event ->
+            when (event) {
+                is OnboardingEvent.ShowSnackbar -> snackbarHostState.showSnackbar(event.message)
+
+                OnboardingEvent.NavigateToMain -> {
+                    navController.navigate(Routes.MAIN) {
+                        popUpTo(Routes.LOGIN) { inclusive = true }
+                    }
+                }
+
+                OnboardingEvent.NavigateToLogin -> {
+                    navController.navigate(Routes.LOGIN) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
+        }
+    }
+
+    // Si ya tiene token y spreadsheetId persistido al volver a autorizar, entra directo a Main
+    LaunchedEffect(uiState.isAuthorized, uiState.spreadsheetId, uiState.isPreferencesLoaded) {
+        val currentRoute = navController.currentBackStackEntry?.destination?.route
+        if (uiState.isPreferencesLoaded &&
+            uiState.isAuthorized &&
+            !uiState.spreadsheetId.isNullOrBlank() &&
+            currentRoute == Routes.LOGIN
+        ) {
+            navController.navigate(Routes.MAIN) {
+                popUpTo(Routes.LOGIN) { inclusive = true }
+            }
+        }
+    }
+
+    if (!uiState.isPreferencesLoaded) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(
+                modifier = Modifier.semantics {
+                    contentDescription = "Cargando preferencias"
+                }
+            )
+        }
+        return
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0),
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .imePadding()
+            )
+        }
+    ) { outerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = Routes.LOGIN,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(outerPadding)
+                .consumeWindowInsets(outerPadding)
+        ) {
+            composable(Routes.LOGIN) {
+                LoginScreen(
+                    uiState = uiState,
+                    onSignInClick = { onRequestGoogleAuth {} },
+                    onRetryUserInfo = onboardingViewModel::retryFetchUserInfo,
+                    onSaveManualName = onboardingViewModel::saveManualName,
+                    onOpenManualEmail = { onboardingViewModel.openManualEmailDialog() },
+                    onDismissManualEmail = onboardingViewModel::dismissManualEmailDialog,
+                    onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
+                    onDismissMissingScopes = onboardingViewModel::dismissMissingScopesDialog,
+                    onCreateSpreadsheetClick = {
+                        navController.navigate(Routes.CREATE_SPREADSHEET)
+                    },
+                    onLinkSpreadsheetClick = { navController.navigate(Routes.LINK_SPREADSHEET) },
+                    onContinueToApp = {
+                        navController.navigate(Routes.MAIN) {
+                            popUpTo(Routes.LOGIN) { inclusive = true }
+                        }
+                    }
+                )
+            }
+
+            composable(Routes.CREATE_SPREADSHEET) {
+                CreateSpreadsheetScreen(
+                    uiState = uiState,
+                    onBack = { navController.popBackStack() },
+                    onAddAdditionalMember = onboardingViewModel::addAdditionalMemberField,
+                    onRemoveAdditionalMember = onboardingViewModel::removeAdditionalMemberField,
+                    onUpdateAdditionalEmail = onboardingViewModel::updateAdditionalEmail,
+                    onOpenManualEmail = { onboardingViewModel.openManualEmailDialog() },
+                    onDismissManualEmail = onboardingViewModel::dismissManualEmailDialog,
+                    onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
+                    onCreateClick = {
+                        onboardingViewModel.createSpreadsheet(onRequireReauth = onRequestGoogleAuth)
+                    }
+                )
+            }
+
+            composable(Routes.LINK_SPREADSHEET) {
+                LinkSpreadsheetScreen(
+                    uiState = uiState,
+                    onBack = { navController.popBackStack() },
+                    onUpdateLinkUrl = onboardingViewModel::updateLinkUrl,
+                    onDismissManualEmail = onboardingViewModel::dismissManualEmailDialog,
+                    onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
+                    onLinkClick = {
+                        onboardingViewModel.linkSpreadsheet(onRequireReauth = onRequestGoogleAuth)
+                    }
+                )
+            }
+
+            composable(Routes.MAIN) {
+                MainTabsScaffold(
+                    spreadsheetId = uiState.spreadsheetId,
+                    userName = uiState.userName,
+                    userEmail = uiState.userEmail,
+                    syncStatus = syncStatus,
+                    pendingCount = pendingCount,
+                    onShowSnackbar = showSnackbar,
+                    onRequireReauth = onRequestGoogleAuth,
+                    onRetryManualSync = onRetryManualSync,
+                    onOpenSpreadsheet = onOpenSpreadsheet,
+                    onShareSpreadsheet = onShareSpreadsheet,
+                    onSignOut = onboardingViewModel::signOut,
+                    onCompleteAppReset = onboardingViewModel::completeAppReset
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainTabsScaffold(
+    spreadsheetId: String?,
+    userName: String,
+    userEmail: String,
+    syncStatus: SyncStatus,
+    pendingCount: Int,
+    onShowSnackbar: (String) -> Unit,
+    onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
+    onRetryManualSync: () -> Unit,
+    onOpenSpreadsheet: (spreadsheetId: String) -> Unit,
+    onShareSpreadsheet: (spreadsheetId: String) -> Unit,
+    onSignOut: () -> Unit,
+    onCompleteAppReset: () -> Unit,
+    topBarViewModel: MainTopBarViewModel = hiltViewModel()
+) {
+    val windowSizeClass = LocalWindowSizeClass.current
+    val useNavigationRail = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
+    val isCompactHeight = windowSizeClass.heightSizeClass == WindowHeightSizeClass.Compact
+
+    val tabNavController = rememberNavController()
+    val backStackEntry by tabNavController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: Routes.TAB_RESUMEN
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val coroutineScope = rememberCoroutineScope()
+    val topBarState by topBarViewModel.uiState.collectAsStateWithLifecycle()
+    var showSignOutDialog by remember { mutableStateOf(false) }
+
+    val copyPreviousBudgetEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+
+    if (showSignOutDialog) {
+        SignOutConfirmDialog(
+            pendingCount = pendingCount,
+            onDismiss = { showSignOutDialog = false },
+            onConfirm = {
+                showSignOutDialog = false
+                onSignOut()
+            }
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        topBarViewModel.snackbarMessages.collect { message ->
+            onShowSnackbar(message)
+        }
+    }
+
+    BackHandler(enabled = drawerState.isOpen) {
+        coroutineScope.launch { drawerState.close() }
+    }
+
+    val navigateToTab: (String) -> Unit = { route ->
+        tabNavController.navigate(route) {
+            popUpTo(tabNavController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(vertical = 12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "CuadraCasa",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            val subtitle = userName.ifBlank { userEmail }
+                            if (subtitle.isNotBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (userName.isNotBlank() && userEmail.isNotBlank()) {
+                                Text(
+                                    text = userEmail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                        drawerTabs.forEach { tab ->
+                            NavigationDrawerItem(
+                                label = { Text(tab.label) },
+                                selected = currentRoute == tab.route,
+                                onClick = {
+                                    coroutineScope.launch { drawerState.close() }
+                                    navigateToTab(tab.route)
+                                },
+                                icon = { Icon(tab.icon, contentDescription = null) },
+                                modifier = Modifier.padding(
+                                    NavigationDrawerItemDefaults.ItemPadding
+                                )
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                    NavigationDrawerItem(
+                        label = {
+                            Text(
+                                text = "Cerrar sesión",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        selected = false,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            showSignOutDialog = true
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                    )
+                }
+            }
+        }
+    ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (useNavigationRail) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    header = {
+                        IconButton(
+                            onClick = { coroutineScope.launch { drawerState.open() } }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "Abrir menú"
+                            )
+                        }
+                    }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        primaryTabs.forEach { tab ->
+                            val isSelected = currentRoute == tab.route
+                            NavigationRailItem(
+                                selected = isSelected,
+                                onClick = { navigateToTab(tab.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = null
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                topBar = {
+                    MainTopBarSection(
+                        currentRoute = currentRoute,
+                        userName = userName,
+                        userEmail = userEmail,
+                        spreadsheetId = spreadsheetId,
+                        syncStatus = syncStatus,
+                        pendingCount = pendingCount,
+                        topBarState = topBarState,
+                        showNavigationIcon = !useNavigationRail,
+                        showUtilityStrip = !isCompactHeight,
+                        onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
+                        onSyncNow = {
+                            onRetryManualSync()
+                            topBarViewModel.refreshUserBalanceSilently()
+                        },
+                        onReauthorizeAndSync = {
+                            onRequireReauth {
+                                onRetryManualSync()
+                                topBarViewModel.refreshUserBalanceSilently()
+                            }
+                        },
+                        onOpenSpreadsheet = onOpenSpreadsheet,
+                        onShareSpreadsheet = onShareSpreadsheet,
+                        onRefreshUsdRate = { topBarViewModel.refreshUsdRate(forceRefresh = true) },
+                        onSelectResumenMonth = { month ->
+                            topBarViewModel.selectResumenMonth(month)
+                        },
+                        onCopyPreviousBudget = { copyPreviousBudgetEvents.tryEmit(Unit) },
+                        onNavigateToRoute = navigateToTab
+                    )
+                },
+                bottomBar = {
+                    if (!useNavigationRail) {
+                        Column {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 0.dp
+                            ) {
+                                primaryTabs.forEach { tab ->
+                                    val isSelected = currentRoute == tab.route
+                                    NavigationBarItem(
+                                        selected = isSelected,
+                                        onClick = { navigateToTab(tab.route) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = tab.icon,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tab.label,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                val cutoutSides = if (useNavigationRail) {
+                    WindowInsetsSides.End
+                } else {
+                    WindowInsetsSides.Horizontal
+                }
+                NavHost(
+                    navController = tabNavController,
+                    startDestination = Routes.TAB_RESUMEN,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(cutoutSides))
+                ) {
+                    composable(Routes.TAB_RESUMEN) {
+                        ResumenScreen(
+                            onRequireReauth = onRequireReauth,
+                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) }
+                        )
+                    }
+                    composable(Routes.TAB_REGISTRAR) {
+                        NuevoGastoScreen(
+                            onShowSnackbar = onShowSnackbar,
+                            onRequireReauth = onRequireReauth
+                        )
+                    }
+                    composable(Routes.TAB_PRESUPUESTO) {
+                        PresupuestoScreen(
+                            onShowSnackbar = onShowSnackbar,
+                            onRequireReauth = onRequireReauth,
+                            copyPreviousMonthEvents = copyPreviousBudgetEvents
+                        )
+                    }
+                    composable(Routes.TAB_SALDOS) {
+                        SaldosMovimientosScreen(
+                            onRequireReauth = onRequireReauth
+                        )
+                    }
+                    composable(Routes.TAB_CATEGORIAS) {
+                        CategoriasScreen(
+                            onShowSnackbar = onShowSnackbar,
+                            onRequireReauth = onRequireReauth
+                        )
+                    }
+                    composable(Routes.TAB_DATOS) {
+                        DatosScreen(
+                            onShowSnackbar = onShowSnackbar,
+                            onRequireReauth = onRequireReauth
+                        )
+                    }
+                    composable(Routes.TAB_CONFIGURACION) {
+                        ConfiguracionScreen(
+                            pendingCount = pendingCount,
+                            onShowSnackbar = onShowSnackbar,
+                            onRequireReauth = onRequireReauth,
+                            onSignOut = onSignOut,
+                            onResetAllDataCompleted = onCompleteAppReset
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

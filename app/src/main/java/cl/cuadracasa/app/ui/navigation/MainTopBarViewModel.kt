@@ -1,0 +1,129 @@
+package cl.cuadracasa.app.ui.navigation
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.local.PreferencesRepository
+import cl.cuadracasa.app.data.local.SyncStatusRepository
+import cl.cuadracasa.app.data.remote.MindicadorClient
+import cl.cuadracasa.app.data.remote.SheetsRepository
+import cl.cuadracasa.app.ui.common.observeSyncCompletion
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlin.math.roundToLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class MainTopBarUiState(
+    val metrics: TopBarLiveMetrics = TopBarLiveMetrics(),
+    val usdRate: Double? = null,
+    val isRefreshingUsd: Boolean = false
+)
+
+@HiltViewModel
+class MainTopBarViewModel @Inject constructor(
+    private val topBarStateRepository: TopBarStateRepository,
+    private val mindicadorClient: MindicadorClient,
+    private val sheetsRepository: SheetsRepository,
+    private val preferencesRepository: PreferencesRepository,
+    syncStatusRepository: SyncStatusRepository
+) : ViewModel() {
+
+    private val usdRate = MutableStateFlow<Double?>(null)
+    private val isRefreshingUsd = MutableStateFlow(false)
+
+    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+
+    val uiState: StateFlow<MainTopBarUiState> = combine(
+        topBarStateRepository.metrics,
+        usdRate,
+        isRefreshingUsd
+    ) { metrics, currentUsdRate, refreshingUsd ->
+        MainTopBarUiState(
+            metrics = metrics,
+            usdRate = currentUsdRate,
+            isRefreshingUsd = refreshingUsd
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = MainTopBarUiState()
+    )
+
+    init {
+        loadInitialData()
+        viewModelScope.observeSyncCompletion(syncStatusRepository) {
+            refreshUserBalanceSilently()
+        }
+    }
+
+    private fun loadInitialData() {
+        viewModelScope.launch {
+            val result = try {
+                mindicadorClient.getUsdToClpRate(forceRefresh = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (result?.rate != null) {
+                usdRate.value = result.rate
+            }
+        }
+        refreshUserBalanceSilently()
+    }
+
+    fun refreshUsdRate(forceRefresh: Boolean = true) {
+        if (isRefreshingUsd.value) return
+        viewModelScope.launch {
+            isRefreshingUsd.value = true
+            try {
+                val result = mindicadorClient.getUsdToClpRate(forceRefresh = forceRefresh)
+                if (result.rate != null) {
+                    usdRate.value = result.rate
+                    val formatted = ValidationUtils.formatClp(result.rate.roundToLong())
+                    val suffix = if (result.isStaleFallback) " (último valor en caché)" else ""
+                    _snackbarMessages.emit("Dólar observado: $formatted$suffix")
+                } else {
+                    _snackbarMessages.emit("No se pudo obtener el valor del dólar.")
+                }
+            } finally {
+                isRefreshingUsd.value = false
+            }
+        }
+    }
+
+    fun refreshUserBalanceSilently() {
+        viewModelScope.launch {
+            val spreadsheetId = preferencesRepository.getSpreadsheetId() ?: return@launch
+            val userEmail = preferencesRepository.getUserEmail()?.trim().orEmpty()
+            if (userEmail.isBlank()) return@launch
+            val liquidacion = try {
+                sheetsRepository.getLiquidacion(spreadsheetId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return@launch
+            val userSaldo = liquidacion.saldos.firstOrNull {
+                it.integrante.equals(userEmail, ignoreCase = true)
+            }
+            if (userSaldo != null) {
+                topBarStateRepository.updateUserBalance(userSaldo.saldoNetoClp)
+            }
+        }
+    }
+
+    fun selectResumenMonth(mesAnio: String) {
+        topBarStateRepository.selectResumenMonth(mesAnio)
+    }
+}

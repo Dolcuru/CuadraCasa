@@ -1,0 +1,216 @@
+package cl.cuadracasa.app
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.core.app.ShareCompat
+import androidx.core.net.toUri
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.auth.GoogleAuthManager
+import cl.cuadracasa.app.data.local.PreferencesRepository
+import cl.cuadracasa.app.data.local.SyncStatus
+import cl.cuadracasa.app.data.local.SyncStatusRepository
+import cl.cuadracasa.app.data.local.ThemeMode
+import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
+import cl.cuadracasa.app.data.sync.SyncScheduler
+import cl.cuadracasa.app.ui.navigation.CuadraCasaAppRoot
+import cl.cuadracasa.app.ui.onboarding.AuthOnboardingViewModel
+import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
+import cl.cuadracasa.app.ui.theme.LocalWindowSizeClass
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var googleAuthManager: GoogleAuthManager
+
+    @Inject
+    lateinit var syncStatusRepository: SyncStatusRepository
+
+    @Inject
+    lateinit var pendingMovimientoDao: PendingMovimientoDao
+
+    @Inject
+    lateinit var syncScheduler: SyncScheduler
+
+    @Inject
+    lateinit var preferencesRepository: PreferencesRepository
+
+    @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        setContent {
+            val windowSizeClass = calculateWindowSizeClass(this@MainActivity)
+            val themeMode by preferencesRepository.themeModeFlow
+                .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+            val dynamicColor by preferencesRepository.dynamicColorFlow
+                .collectAsStateWithLifecycle(initialValue = false)
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = when (themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+
+            DisposableEffect(darkTheme) {
+                val barStyle = if (darkTheme) {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle
+                )
+                onDispose {}
+            }
+
+            CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
+                CuadraCasaTheme(darkTheme = darkTheme, dynamicColor = dynamicColor) {
+                    val onboardingViewModel: AuthOnboardingViewModel = hiltViewModel()
+                    val syncStatus by syncStatusRepository.syncStatus
+                        .collectAsStateWithLifecycle(initialValue = SyncStatus.INACTIVO)
+                    val pendingCount by pendingMovimientoDao.observePendingCount()
+                        .collectAsStateWithLifecycle(initialValue = 0)
+                    val coroutineScope = rememberCoroutineScope()
+                    val snackbarFlow =
+                        remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
+
+                    val authResolutionLauncher = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.StartIntentSenderForResult()
+                    ) { activityResult ->
+                        if (activityResult.resultCode != RESULT_OK) {
+                            onboardingViewModel.clearPendingAuthCallbacks()
+                            snackbarFlow.tryEmit("Autorización cancelada. Operación detenida.")
+                            return@rememberLauncherForActivityResult
+                        }
+
+                        try {
+                            val authResult = googleAuthManager.getAuthorizationResultFromIntent(
+                                this@MainActivity,
+                                activityResult.data
+                            )
+                            onboardingViewModel.handleAuthorizationSuccess(authResult)
+                            if (googleAuthManager.findMissingScopes(
+                                    authResult.grantedScopes
+                                ).isEmpty() &&
+                                !authResult.accessToken.isNullOrBlank()
+                            ) {
+                                onboardingViewModel.consumeAndRunPendingAuthCallbacks()
+                            } else {
+                                onboardingViewModel.clearPendingAuthCallbacks()
+                            }
+                        } catch (e: Exception) {
+                            onboardingViewModel.clearPendingAuthCallbacks()
+                            snackbarFlow.tryEmit("Error al procesar autorización: ${e.message}")
+                        }
+                    }
+
+                    val requestGoogleAuth: (onAuthorized: () -> Unit) -> Unit = { onAuthorized ->
+                        if (onboardingViewModel.isAuthResolutionInFlight) {
+                            onboardingViewModel.enqueuePendingAuthCallback(onAuthorized)
+                        } else {
+                            coroutineScope.launch {
+                                try {
+                                    val result = googleAuthManager.requestAuthorization(
+                                        this@MainActivity
+                                    )
+                                    val pendingIntent = result.pendingIntent
+                                    if (result.hasResolution() && pendingIntent != null) {
+                                        if (onboardingViewModel.beginAuthResolutionIfIdle(
+                                                onAuthorized
+                                            )
+                                        ) {
+                                            val intentSenderRequest = IntentSenderRequest.Builder(
+                                                pendingIntent.intentSender
+                                            ).build()
+                                            try {
+                                                authResolutionLauncher.launch(intentSenderRequest)
+                                            } catch (launchError: Exception) {
+                                                onboardingViewModel.clearPendingAuthCallbacks()
+                                                throw launchError
+                                            }
+                                        }
+                                    } else {
+                                        onboardingViewModel.handleAuthorizationSuccess(result)
+                                        if (googleAuthManager.findMissingScopes(
+                                                result.grantedScopes
+                                            ).isEmpty() &&
+                                            !result.accessToken.isNullOrBlank()
+                                        ) {
+                                            onAuthorized()
+                                        }
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    snackbarFlow.tryEmit(
+                                        "Error al iniciar autorización con Google: ${e.message}"
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    CuadraCasaAppRoot(
+                        syncStatus = syncStatus,
+                        pendingCount = pendingCount,
+                        externalSnackbarMessages = snackbarFlow,
+                        onboardingViewModel = onboardingViewModel,
+                        onRequestGoogleAuth = requestGoogleAuth,
+                        onRetryManualSync = { syncScheduler.enqueueSync() },
+                        onOpenSpreadsheet = { spreadsheetId ->
+                            val canonicalUrl = ValidationUtils.canonicalSpreadsheetUrl(
+                                spreadsheetId
+                            )
+                            val intent = Intent(Intent.ACTION_VIEW, canonicalUrl.toUri())
+                            try {
+                                startActivity(intent)
+                            } catch (_: ActivityNotFoundException) {
+                                snackbarFlow.tryEmit(
+                                    "No se encontró una app para abrir Google Sheets."
+                                )
+                            }
+                        },
+                        onShareSpreadsheet = { spreadsheetId ->
+                            // URL canónica construida siempre desde el spreadsheetId persistido en DataStore
+                            val canonicalUrl = ValidationUtils.canonicalSpreadsheetUrl(
+                                spreadsheetId
+                            )
+                            ShareCompat.IntentBuilder(this@MainActivity)
+                                .setType("text/plain")
+                                .setSubject("CuadraCasa - Gastos del hogar")
+                                .setText(canonicalUrl)
+                                .startChooser()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}

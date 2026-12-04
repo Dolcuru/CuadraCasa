@@ -1,0 +1,217 @@
+package cl.cuadracasa.app.domain.logic
+
+import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.domain.model.Integrante
+import cl.cuadracasa.app.domain.model.LiquidacionData
+import cl.cuadracasa.app.domain.model.Movimiento
+import cl.cuadracasa.app.domain.model.SaldoIntegrante
+import cl.cuadracasa.app.domain.model.TipoMovimiento
+import cl.cuadracasa.app.domain.model.TransferenciaSugerida
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToLong
+
+object LiquidacionCalculator {
+
+    /**
+     * Calcula Pagado_CLP, Corresponde_CLP, Saldo_Neto_CLP y Transferencias_Sugeridas
+     * para los integrantes activos de Configuracion!A2:C12 a partir de los movimientos.
+     */
+    fun calcular(
+        integrantes: List<Integrante>,
+        movimientos: List<Movimiento>,
+        onWarning: (String) -> Unit = {}
+    ): LiquidacionData {
+        val activeMembers = integrantes
+            .filter { it.email.isNotBlank() }
+            .distinctBy { it.email.trim().lowercase() }
+            .take(Constants.MAX_HOUSEHOLD_MEMBERS)
+
+        val emailKeyToCanonical = activeMembers.associate {
+            it.email.trim().lowercase() to it.email.trim()
+        }
+
+        val pagadoMap = LinkedHashMap<String, Double>()
+        val correspondeMap = LinkedHashMap<String, Double>()
+        activeMembers.forEach { member ->
+            val key = member.email.trim()
+            pagadoMap[key] = 0.0
+            correspondeMap[key] = 0.0
+        }
+
+        val gastos = movimientos.filter { it.tipoMovimiento == TipoMovimiento.GASTO }
+
+        for (mov in gastos) {
+            val payerKey = emailKeyToCanonical[mov.pagadoPor.trim().lowercase()]
+            if (payerKey != null) {
+                pagadoMap[payerKey] = (pagadoMap[payerKey] ?: 0.0) + mov.montoClp.toDouble()
+            }
+
+            val detalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
+            for ((emailRaw, pct) in detalle) {
+                val canonical = emailKeyToCanonical[emailRaw.trim().lowercase()] ?: continue
+                val share = mov.montoClp.toDouble() * (pct / 100.0)
+                correspondeMap[canonical] = (correspondeMap[canonical] ?: 0.0) + share
+            }
+        }
+
+        val saldos = activeMembers.map { member ->
+            val key = member.email.trim()
+            val pagado = (pagadoMap[key] ?: 0.0).roundToLong()
+            val corresponde = (correspondeMap[key] ?: 0.0).roundToLong()
+            val saldoNeto = pagado - corresponde
+            SaldoIntegrante(
+                integrante = key,
+                pagadoClp = pagado,
+                correspondeClp = corresponde,
+                saldoNetoClp = saldoNeto
+            )
+        }
+
+        val transferencias = calcularTransferencias(saldos, onWarning)
+        return LiquidacionData(saldos = saldos, transferencias = transferencias)
+    }
+
+    /**
+     * Empareja iterativamente al deudor con mayor deuda (Saldo_Neto_CLP ascendente)
+     * contra el acreedor con mayor saldo a favor (Saldo_Neto_CLP descendente),
+     * aplicando min(abs(deuda), saldo) hasta tolerancia ±1 CLP.
+     */
+    fun calcularTransferencias(
+        saldos: List<SaldoIntegrante>,
+        onWarning: (String) -> Unit = {}
+    ): List<TransferenciaSugerida> {
+        data class MutableSaldo(val integrante: String, var saldo: Long)
+
+        val deudores = saldos
+            .filter { it.saldoNetoClp < -1L }
+            .sortedBy { it.saldoNetoClp } // Ascendente: más negativo (mayor deuda) primero
+            .map { MutableSaldo(it.integrante, it.saldoNetoClp) }
+            .toMutableList()
+
+        val acreedores = saldos
+            .filter { it.saldoNetoClp > 1L }
+            .sortedByDescending { it.saldoNetoClp } // Descendente: mayor saldo a favor primero
+            .map { MutableSaldo(it.integrante, it.saldoNetoClp) }
+            .toMutableList()
+
+        val result = mutableListOf<TransferenciaSugerida>()
+        var i = 0
+        var j = 0
+        while (i < deudores.size && j < acreedores.size) {
+            val deudor = deudores[i]
+            val acreedor = acreedores[j]
+
+            val deuda = abs(deudor.saldo)
+            val credito = acreedor.saldo
+
+            if (deuda <= 1L) {
+                i++
+                continue
+            }
+            if (credito <= 1L) {
+                j++
+                continue
+            }
+
+            val monto = min(deuda, credito)
+            if (monto > 1L) {
+                result.add(
+                    TransferenciaSugerida(
+                        deudor = deudor.integrante,
+                        acreedor = acreedor.integrante,
+                        montoClp = monto
+                    )
+                )
+            }
+
+            deudor.saldo += monto
+            acreedor.saldo -= monto
+
+            if (abs(deudor.saldo) <= 1L) i++
+            if (acreedor.saldo <= 1L) j++
+        }
+
+        if (result.size > Constants.MAX_SUGGESTED_TRANSFERS) {
+            onWarning(
+                "Transferencias sugeridas (${result.size}) exceden el máximo teórico de " +
+                    "${Constants.MAX_SUGGESTED_TRANSFERS}; se trunca a ${Constants.MAX_SUGGESTED_TRANSFERS}."
+            )
+            return result.take(Constants.MAX_SUGGESTED_TRANSFERS)
+        }
+        return result
+    }
+
+    /**
+     * Construye el bloque exacto de 29 filas para Liquidacion!A2:D30 (valueInputOption = "RAW"):
+     * - Filas 2..12 (índices 0..10): hasta 11 integrantes con montos numéricos.
+     * - Fila 13 (índice 11): separadora vacía.
+     * - Fila 14 (índice 12): encabezados Deudor, Acreedor, Monto_CLP (D vacía).
+     * - Filas 15..30 (índices 13..28): transferencias sugeridas (máx 10) + relleno vacío.
+     */
+    fun buildSheetRowsA2ToD30(
+        data: LiquidacionData,
+        onWarning: (String) -> Unit = {}
+    ): List<List<Any>> {
+        val rows = ArrayList<List<Any>>(Constants.LIQUIDACION_DATA_ROW_COUNT)
+
+        if (data.saldos.size > Constants.MAX_HOUSEHOLD_MEMBERS) {
+            onWarning(
+                "Saldos de liquidación (${data.saldos.size}) exceden ${Constants.MAX_HOUSEHOLD_MEMBERS}; se truncan."
+            )
+        }
+        val saldosTrunc = data.saldos.take(Constants.MAX_HOUSEHOLD_MEMBERS)
+
+        // Filas 2..12 (11 filas)
+        for (idx in 0 until Constants.MAX_HOUSEHOLD_MEMBERS) {
+            val saldo = saldosTrunc.getOrNull(idx)
+            if (saldo != null) {
+                rows.add(
+                    listOf(
+                        saldo.integrante,
+                        saldo.pagadoClp,
+                        saldo.correspondeClp,
+                        saldo.saldoNetoClp
+                    )
+                )
+            } else {
+                rows.add(listOf("", "", "", ""))
+            }
+        }
+
+        // Fila 13: separadora vacía
+        rows.add(listOf("", "", "", ""))
+
+        // Fila 14: etiquetas de transferencias (A14:C14, D vacía)
+        rows.add(listOf("Deudor", "Acreedor", "Monto_CLP", ""))
+
+        // Filas 15..30 (16 filas disponibles; máximo teórico de transferencias = 10)
+        val transferenciasTrunc = if (data.transferencias.size >
+            Constants.MAX_SUGGESTED_TRANSFERS
+        ) {
+            onWarning(
+                "Transferencias sugeridas (${data.transferencias.size}) exceden " +
+                    "${Constants.MAX_SUGGESTED_TRANSFERS}; se truncan."
+            )
+            data.transferencias.take(Constants.MAX_SUGGESTED_TRANSFERS)
+        } else {
+            data.transferencias
+        }
+
+        for (t in transferenciasTrunc) {
+            rows.add(listOf(t.deudor, t.acreedor, t.montoClp, ""))
+        }
+
+        // Rellenar hasta exactamente 29 filas (A2:D30)
+        while (rows.size < Constants.LIQUIDACION_DATA_ROW_COUNT) {
+            rows.add(listOf("", "", "", ""))
+        }
+
+        if (rows.size > Constants.LIQUIDACION_DATA_ROW_COUNT) {
+            onWarning("Bloque de Liquidación excede 29 filas; se trunca a A2:D30.")
+            return rows.take(Constants.LIQUIDACION_DATA_ROW_COUNT)
+        }
+
+        return rows
+    }
+}

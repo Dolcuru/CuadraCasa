@@ -1,0 +1,700 @@
+package cl.cuadracasa.app.ui.settings
+
+import android.os.Build
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.local.ThemeMode
+import cl.cuadracasa.app.domain.model.Integrante
+import cl.cuadracasa.app.ui.components.ErrorBannerCard
+import cl.cuadracasa.app.ui.components.SignOutConfirmDialog
+import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ConfiguracionScreen(
+    pendingCount: Int,
+    onShowSnackbar: (String) -> Unit,
+    onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
+    onSignOut: () -> Unit,
+    onResetAllDataCompleted: () -> Unit,
+    viewModel: ConfiguracionViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var showAddDialog by remember { mutableStateOf(false) }
+    var editingMember by remember { mutableStateOf<Integrante?>(null) }
+    var deletingMember by remember { mutableStateOf<Integrante?>(null) }
+    var showSignOutDialog by remember { mutableStateOf(false) }
+    var resetConfirmationStep by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        viewModel.loadMembers(onRequireReauth, force = false)
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.snackbarMessages.collect { message ->
+            onShowSnackbar(message)
+        }
+    }
+
+    if (showAddDialog) {
+        MemberEditorDialog(
+            title = "Agregar integrante",
+            initialName = "",
+            initialEmail = "",
+            existingEmails = uiState.integrantes.map { it.email },
+            isEditing = false,
+            onDismiss = { showAddDialog = false },
+            onConfirm = { nombre, email ->
+                viewModel.addMember(
+                    email = email,
+                    nombre = nombre,
+                    onRequireReauth = onRequireReauth
+                )
+                showAddDialog = false
+            }
+        )
+    }
+
+    editingMember?.let { member ->
+        MemberEditorDialog(
+            title = "Editar integrante",
+            initialName = member.nombre,
+            initialEmail = member.email,
+            existingEmails = uiState.integrantes
+                .filterNot { it.email.equals(member.email, ignoreCase = true) }
+                .map { it.email },
+            isEditing = true,
+            onDismiss = { editingMember = null },
+            onConfirm = { newNombre, newEmail ->
+                viewModel.updateMember(
+                    originalEmail = member.email,
+                    newEmail = newEmail,
+                    newNombre = newNombre,
+                    onRequireReauth = onRequireReauth
+                )
+                editingMember = null
+            }
+        )
+    }
+
+    deletingMember?.let { member ->
+        AlertDialog(
+            onDismissRequest = { deletingMember = null },
+            title = { Text("Eliminar integrante") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "¿Seguro que deseas quitar a ${member.displayName} (${member.email}) " +
+                            "del hogar? Los movimientos anteriores se conservarán en la planilla."
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.removeMember(member.email, onRequireReauth)
+                        deletingMember = null
+                    }
+                ) {
+                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingMember = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    if (showSignOutDialog) {
+        SignOutConfirmDialog(
+            pendingCount = pendingCount,
+            onDismiss = { showSignOutDialog = false },
+            onConfirm = {
+                showSignOutDialog = false
+                onSignOut()
+            }
+        )
+    }
+
+    if (resetConfirmationStep == 1) {
+        AlertDialog(
+            onDismissRequest = { resetConfirmationStep = 0 },
+            title = { Text("¿Borrar todos los datos? (1 de 2)") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Esta acción eliminará permanentemente todos los movimientos, " +
+                            "presupuestos, saldos, categorías personalizadas e integrantes de " +
+                            "la planilla vinculada, además de todos los datos y preferencias " +
+                            "locales.\n\nNo se puede deshacer."
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { resetConfirmationStep = 2 }) {
+                    Text("Continuar", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { resetConfirmationStep = 0 }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    if (resetConfirmationStep == 2) {
+        AlertDialog(
+            onDismissRequest = { resetConfirmationStep = 0 },
+            title = { Text("Confirmación final (2 de 2)") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "¿Estás completamente seguro? Perderás todo el historial del hogar y la " +
+                            "aplicación volverá a su estado inicial para partir desde cero."
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        resetConfirmationStep = 0
+                        viewModel.resetAllData(
+                            onRequireReauth = onRequireReauth,
+                            onResetCompleted = onResetAllDataCompleted
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("Sí, borrar todo")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { resetConfirmationStep = 0 }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    PullToRefreshBox(
+        isRefreshing = uiState.isLoading,
+        onRefresh = { viewModel.loadMembers(onRequireReauth) },
+        modifier = Modifier.fillMaxSize()
+    ) {
+        AdaptiveContentContainer(maxWidth = 840.dp) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Sección 1: Tema (Claro / Oscuro / Sistema) + Dynamic Color en Android 12+
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "Apariencia",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Text(
+                                text = "Elige entre tema claro, oscuro o seguir la configuración " +
+                                    "del dispositivo.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                ThemeMode.entries.forEachIndexed { index, mode ->
+                                    val icon = when (mode) {
+                                        ThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
+                                        ThemeMode.LIGHT -> Icons.Default.LightMode
+                                        ThemeMode.DARK -> Icons.Default.DarkMode
+                                    }
+                                    SegmentedButton(
+                                        selected = uiState.themeMode == mode,
+                                        onClick = { viewModel.onThemeModeSelected(mode) },
+                                        shape = SegmentedButtonDefaults.itemShape(
+                                            index = index,
+                                            count = ThemeMode.entries.size
+                                        ),
+                                        icon = {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    ) {
+                                        Text(
+                                            text = mode.label,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                HorizontalDivider()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(MaterialTheme.shapes.small)
+                                        .toggleable(
+                                            value = uiState.dynamicColor,
+                                            role = Role.Switch,
+                                            onValueChange = viewModel::onDynamicColorChanged
+                                        )
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Colores dinámicos",
+                                            style = MaterialTheme.typography.bodyLarge
+                                        )
+                                        Text(
+                                            text = "Adapta la paleta de la app a tu fondo de " +
+                                                "pantalla (Material You).",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = uiState.dynamicColor,
+                                        onCheckedChange = null,
+                                        modifier = Modifier.clearAndSetSemantics {}
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Sección 2: Integrantes del hogar
+                item {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Integrantes del hogar",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            text = "${uiState.integrantes.size} de " +
+                                "${Constants.MAX_HOUSEHOLD_MEMBERS} integrantes activos",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (uiState.isSaving) {
+                    item {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+
+                uiState.errorMessage?.let { error ->
+                    item { ErrorBannerCard(message = error) }
+                }
+
+                if (uiState.integrantes.isEmpty() && !uiState.isLoading) {
+                    item {
+                        Text(
+                            text = "No se encontraron integrantes configurados en la planilla.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    itemsIndexed(
+                        items = uiState.integrantes,
+                        key = { index, member -> "${index}_${member.email.lowercase()}" }
+                    ) { _, member ->
+                        val isCurrentUser =
+                            member.email.equals(uiState.currentUserEmail, ignoreCase = true)
+                        MemberCard(
+                            member = member,
+                            isCurrentUser = isCurrentUser,
+                            canDelete = uiState.canRemoveMembers,
+                            enabled = !uiState.isSaving,
+                            onEditClick = { editingMember = member },
+                            onDeleteClick = { deletingMember = member }
+                        )
+                    }
+                }
+
+                item {
+                    Button(
+                        onClick = { showAddDialog = true },
+                        enabled = uiState.canAddMoreMembers &&
+                            !uiState.isLoading &&
+                            !uiState.isSaving,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        if (uiState.isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.PersonAdd,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(
+                                if (uiState.canAddMoreMembers) {
+                                    "Agregar integrante"
+                                } else {
+                                    "Límite de ${Constants.MAX_HOUSEHOLD_MEMBERS} " +
+                                        "integrantes alcanzado"
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Sección 3: Cuenta y cierre de sesión
+                item {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "Cuenta",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            if (uiState.currentUserEmail.isNotBlank()) {
+                                Text(
+                                    text = "Sesión activa: ${uiState.currentUserEmail}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { showSignOutDialog = true },
+                                enabled = !uiState.isSaving,
+                                shape = MaterialTheme.shapes.medium,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text("Cerrar sesión")
+                            }
+                        }
+                    }
+                }
+
+                // Sección 4: Borrar todos los datos y partir de 0
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "Reiniciar aplicación",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Text(
+                                text = "Borra todos los datos de la planilla y del dispositivo " +
+                                    "para partir de 0 con la aplicación.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Button(
+                                onClick = { resetConfirmationStep = 1 },
+                                enabled = !uiState.isLoading && !uiState.isSaving,
+                                shape = MaterialTheme.shapes.medium,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteForever,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text("Borrar todos los datos y partir de 0")
+                            }
+                        }
+                    }
+                }
+
+                item { Spacer(modifier = Modifier.height(16.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemberCard(
+    member: Integrante,
+    isCurrentUser: Boolean,
+    canDelete: Boolean,
+    enabled: Boolean,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = if (isCurrentUser) "${member.displayName} (Tú)" else member.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = member.email,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onEditClick, enabled = enabled) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "Editar ${member.displayName}"
+                )
+            }
+            if (canDelete) {
+                IconButton(onClick = onDeleteClick, enabled = enabled) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Eliminar ${member.displayName}",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MemberEditorDialog(
+    title: String,
+    initialName: String,
+    initialEmail: String,
+    existingEmails: List<String>,
+    isEditing: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (nombre: String, email: String) -> Unit
+) {
+    var nameText by remember(initialName) { mutableStateOf(initialName) }
+    var emailText by remember(initialEmail) { mutableStateOf(initialEmail) }
+
+    val trimmedEmail = emailText.trim()
+    val emailValid = ValidationUtils.isValidEmail(trimmedEmail)
+    val isDuplicate = existingEmails.any { it.equals(trimmedEmail, ignoreCase = true) }
+    val showEmailError = trimmedEmail.isNotEmpty() && (!emailValid || isDuplicate)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = nameText,
+                    onValueChange = { nameText = it },
+                    label = { Text("Nombre") },
+                    placeholder = { Text("Ej: Camila") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = emailText,
+                    onValueChange = { emailText = it },
+                    label = { Text("Correo electrónico") },
+                    placeholder = { Text("ejemplo@correo.cl") },
+                    singleLine = true,
+                    isError = showEmailError,
+                    supportingText = when {
+                        trimmedEmail.isNotEmpty() && !emailValid -> {
+                            { Text("Formato de correo inválido") }
+                        }
+
+                        isDuplicate -> {
+                            { Text("Ese correo ya pertenece a otro integrante") }
+                        }
+
+                        isEditing && !trimmedEmail.equals(initialEmail, ignoreCase = true) -> {
+                            {
+                                Text(
+                                    "Los movimientos ya registrados conservarán el correo anterior."
+                                )
+                            }
+                        }
+
+                        else -> null
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = emailValid && !isDuplicate,
+                onClick = { onConfirm(nameText.trim(), trimmedEmail) }
+            ) {
+                Text("Guardar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}

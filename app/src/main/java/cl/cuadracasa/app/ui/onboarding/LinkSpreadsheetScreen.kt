@@ -1,0 +1,158 @@
+package cl.cuadracasa.app.ui.onboarding
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.ui.components.ErrorBannerCard
+import cl.cuadracasa.app.ui.components.ManualEmailDialog
+import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LinkSpreadsheetScreen(
+    uiState: AuthOnboardingUiState,
+    onBack: () -> Unit,
+    onUpdateLinkUrl: (String) -> Unit,
+    onDismissManualEmail: () -> Unit,
+    onSaveManualEmailAndName: (String, String) -> Unit,
+    onLinkClick: () -> Unit
+) {
+    if (uiState.showManualEmailDialog) {
+        ManualEmailDialog(
+            message = uiState.manualEmailDialogMessage,
+            initialEmail = uiState.userEmail,
+            initialName = uiState.userName,
+            onDismiss = onDismissManualEmail,
+            onConfirm = onSaveManualEmailAndName
+        )
+    }
+
+    val extractedId = ValidationUtils.extractSpreadsheetId(uiState.linkUrl)
+
+    Scaffold(
+        topBar = {
+            Column {
+                TopAppBar(
+                    title = { Text("Vincular planilla existente") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Volver"
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    )
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+    ) { innerPadding ->
+        AdaptiveContentContainer(
+            maxWidth = 640.dp,
+            modifier = Modifier
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                .imePadding()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Pega el enlace completo de Google Sheets que compartió otro " +
+                        "integrante del hogar.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = uiState.linkUrl,
+                    onValueChange = onUpdateLinkUrl,
+                    label = { Text("Enlace de Google Sheets") },
+                    placeholder = { Text("https://docs.google.com/spreadsheets/d/...") },
+                    minLines = 2,
+                    maxLines = 4,
+                    isError = uiState.linkUrl.isNotBlank() && extractedId == null,
+                    supportingText = when {
+                        uiState.linkUrl.isNotBlank() && extractedId == null -> {
+                            { Text("No se detectó un ID válido de Google Sheets en el enlace.") }
+                        }
+
+                        extractedId != null -> {
+                            { Text("ID detectado: $extractedId") }
+                        }
+
+                        else -> null
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                uiState.errorMessage?.let { error ->
+                    ErrorBannerCard(message = error)
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (uiState.isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.semantics {
+                            contentDescription = "Verificando y vinculando planilla"
+                        }
+                    )
+                } else {
+                    Button(
+                        onClick = onLinkClick,
+                        enabled = extractedId != null,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                    ) {
+                        Text("Verificar y vincular")
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,78 @@
+package cl.cuadracasa.app.data.local.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface PendingMovimientoDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: PendingMovimientoEntity)
+
+    @Query("SELECT * FROM pending_movimientos ORDER BY createdAt ASC LIMIT :limit")
+    suspend fun getPendingBatch(limit: Int): List<PendingMovimientoEntity>
+
+    @Query(
+        """
+        UPDATE pending_movimientos
+        SET fecha = :fecha,
+            mesAnio = :mesAnio,
+            pagadoPor = :pagadoPor,
+            categoria = :categoria,
+            descripcion = :descripcion,
+            moneda = :moneda,
+            montoOriginal = :montoOriginal,
+            tipoCambio = :tipoCambio,
+            montoClp = :montoClp,
+            modoReparto = :modoReparto,
+            detalleRepartoJson = :detalleRepartoJson,
+            tipoMovimiento = :tipoMovimiento
+        WHERE idUuid = :idUuid
+        """
+    )
+    suspend fun updatePendingIfUnsynced(
+        idUuid: String,
+        fecha: String,
+        mesAnio: String,
+        pagadoPor: String,
+        categoria: String,
+        descripcion: String,
+        moneda: String,
+        montoOriginal: Double,
+        tipoCambio: Double,
+        montoClp: Long,
+        modoReparto: String,
+        detalleRepartoJson: String,
+        tipoMovimiento: String
+    ): Int
+
+    @Query("DELETE FROM pending_movimientos WHERE idUuid IN (:uuids)")
+    suspend fun deleteByUuids(uuids: List<String>)
+
+    @Query("SELECT COUNT(*) FROM pending_movimientos")
+    suspend fun countPending(): Int
+
+    @Query("SELECT COUNT(*) FROM pending_movimientos")
+    fun observePendingCount(): Flow<Int>
+
+    @Query("SELECT * FROM pending_movimientos ORDER BY createdAt DESC")
+    fun observePending(): Flow<List<PendingMovimientoEntity>>
+
+    @Query(
+        """
+        UPDATE pending_movimientos
+        SET categoria = :newName
+        WHERE LOWER(categoria) = LOWER(:oldName)
+          AND UPPER(tipoMovimiento) = UPPER(:tipoMovimiento)
+        """
+    )
+    suspend fun renameCategory(oldName: String, newName: String, tipoMovimiento: String): Int
+
+    @Query("DELETE FROM pending_movimientos WHERE idUuid = :idUuid")
+    suspend fun deleteByUuid(idUuid: String)
+
+    @Query("DELETE FROM pending_movimientos")
+    suspend fun deleteAll()
+}

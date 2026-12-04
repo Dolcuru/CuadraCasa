@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Silueta monocromática de la casa pixelada con ventanas y puerta caladas -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M48,30H60V34H64V38H68V34H72V46H76V50H80V54H76V78H60V62H48V78H32V54H28V50H32V46H36V42H40V38H44V34H48Z M36,58h8v8h-8z M64,58h8v8h-8z" />
+</vector>

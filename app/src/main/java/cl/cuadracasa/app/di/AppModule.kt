@@ -1,0 +1,58 @@
+package cl.cuadracasa.app.di
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.room.Room
+import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
+import cl.cuadracasa.app.data.local.db.CuadraCasaMigrations
+import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
+import com.google.api.client.http.javanet.NetHttpTransport
+import com.google.api.client.json.gson.GsonFactory
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+private val Context.cuadraCasaDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "cuadracasa_preferences"
+)
+
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+
+    @Provides
+    @Singleton
+    fun provideNetHttpTransport(): NetHttpTransport = NetHttpTransport()
+
+    @Provides
+    @Singleton
+    fun provideGsonFactory(): GsonFactory = GsonFactory.getDefaultInstance()
+
+    @Provides
+    @Singleton
+    fun provideDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
+        context.cuadraCasaDataStore
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): CuadraCasaDatabase =
+        Room.databaseBuilder(
+            context,
+            CuadraCasaDatabase::class.java,
+            "cuadracasa.db"
+        )
+            .addMigrations(
+                CuadraCasaMigrations.MIGRATION_1_2,
+                CuadraCasaMigrations.MIGRATION_2_3
+            )
+            .build()
+
+    @Provides
+    fun providePendingMovimientoDao(db: CuadraCasaDatabase): PendingMovimientoDao =
+        db.pendingMovimientoDao()
+}

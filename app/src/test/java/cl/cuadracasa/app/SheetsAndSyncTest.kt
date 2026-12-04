@@ -1,0 +1,366 @@
+package cl.cuadracasa.app
+
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.work.ListenableWorker
+import cl.cuadracasa.app.core.DateTimeUtils
+import cl.cuadracasa.app.data.auth.TokenRepository
+import cl.cuadracasa.app.data.local.SyncStatus
+import cl.cuadracasa.app.data.local.db.CuadraCasaMigrations
+import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
+import cl.cuadracasa.app.data.remote.ApiHttpException
+import cl.cuadracasa.app.data.remote.GoogleApiProvider
+import cl.cuadracasa.app.data.remote.RetryableApiException
+import cl.cuadracasa.app.data.remote.SheetAccessDeniedException
+import cl.cuadracasa.app.data.remote.SheetsApiExecutor
+import cl.cuadracasa.app.data.remote.SheetsRepository
+import cl.cuadracasa.app.data.remote.UnauthorizedException
+import cl.cuadracasa.app.data.sync.SyncMovimientosWorker
+import cl.cuadracasa.app.data.sync.SyncStepOutcome
+import cl.cuadracasa.app.domain.model.ModoReparto
+import cl.cuadracasa.app.domain.model.Moneda
+import cl.cuadracasa.app.domain.model.TipoMovimiento
+import com.google.api.client.http.javanet.NetHttpTransport
+import com.google.api.client.json.gson.GsonFactory
+import java.io.IOException
+import java.lang.reflect.Proxy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SheetsAndSyncTest {
+
+    @Test
+    fun `sanitizeForUserEntered escapa prefijos de formula y conserva texto normal`() {
+        assertEquals("'=SUM(A1:A2)", SheetsRepository.sanitizeForUserEntered("=SUM(A1:A2)"))
+        assertEquals("'+Bonos", SheetsRepository.sanitizeForUserEntered(" +Bonos "))
+        assertEquals("'-Descuento", SheetsRepository.sanitizeForUserEntered("-Descuento"))
+        assertEquals("'@Casa", SheetsRepository.sanitizeForUserEntered("@Casa"))
+        assertEquals("Supermercado", SheetsRepository.sanitizeForUserEntered(" Supermercado "))
+        assertEquals("", SheetsRepository.sanitizeForUserEntered("   "))
+    }
+
+    @Test
+    fun `buildPresupuestoCategoryRows usa rangos abiertos, excluye INGRESO y escapa formulas`() {
+        val rows = SheetsRepository.buildPresupuestoCategoryRows(
+            mesReferencia = "2026-12",
+            updatedAt = "2026-12-03T12:00:00Z",
+            categories = listOf("Supermercado", "=Hack")
+        )
+
+        assertEquals(2, rows.size)
+        assertEquals("Supermercado", rows[0][0])
+        assertEquals("'=Hack", rows[1][0])
+        assertEquals("'2026-12", rows[0][2])
+
+        val sumifs = rows[0][3].toString()
+        assertFalse("No debe truncar en fila 5000", sumifs.contains("5000"))
+        assertTrue("Debe usar INDEX(..., ROW())", sumifs.contains("INDEX(A:A, ROW())"))
+        assertTrue("Debe excluir ingresos", sumifs.contains("\"<>INGRESO\""))
+    }
+
+    @Test
+    fun `parseCellToDouble interpreta numeros y textos con separadores de miles o decimales`() {
+        assertEquals(1000.0, SheetsRepository.parseCellToDouble(1000), 0.0001)
+        assertEquals(1000.0, SheetsRepository.parseCellToDouble("1,000"), 0.0001)
+        assertEquals(1000.0, SheetsRepository.parseCellToDouble("1.000"), 0.0001)
+        assertEquals(1250000.0, SheetsRepository.parseCellToDouble("$1.250.000"), 0.0001)
+        assertEquals(950.25, SheetsRepository.parseCellToDouble("950,25"), 0.0001)
+        assertEquals(950.25, SheetsRepository.parseCellToDouble("950.25"), 0.0001)
+        assertEquals(1250.5, SheetsRepository.parseCellToDouble("1.250,50"), 0.0001)
+        assertEquals(1250.5, SheetsRepository.parseCellToDouble("1,250.50"), 0.0001)
+        assertEquals(0.0, SheetsRepository.parseCellToDouble("invalido"), 0.0001)
+    }
+
+    @Test
+    fun `parseMovimientoRow parsea gasto USD y fila historica sin columna Tipo_Movimiento`() {
+        val usdRow = listOf<Any>(
+            "uuid-1",
+            "2026-12-03",
+            "'2026-12",
+            "ana@hogar.cl",
+            "Suscripciones",
+            "Streaming",
+            "USD",
+            10.5,
+            950.0,
+            9975L,
+            "Partes iguales",
+            """{"ana@hogar.cl":50.0,"beto@hogar.cl":50.0}""",
+            "ana@hogar.cl",
+            "GASTO"
+        )
+        val parsedUsd = requireNotNull(SheetsRepository.parseMovimientoRow(usdRow))
+        assertEquals("2026-12", parsedUsd.mesAnio)
+        assertEquals(Moneda.USD, parsedUsd.moneda)
+        assertEquals(10.5, parsedUsd.montoOriginal, 0.001)
+        assertEquals(950.0, parsedUsd.tipoCambio, 0.001)
+        assertEquals(9975L, parsedUsd.montoClp)
+        assertEquals(ModoReparto.IGUALES, parsedUsd.modoReparto)
+        assertEquals(TipoMovimiento.GASTO, parsedUsd.tipoMovimiento)
+
+        // Fila legada de 13 columnas (sin columna N) y tipoCambio 0 -> debe caer a GASTO y tipoCambio 1.0
+        val legacyRow = listOf<Any>(
+            "uuid-legacy",
+            "2026-11-10",
+            "2026-11",
+            "ana@hogar.cl",
+            "Supermercado",
+            "Compra",
+            "CLP",
+            "50.000",
+            0,
+            "50.000",
+            "Personal",
+            """{"ana@hogar.cl":100.0}""",
+            "ana@hogar.cl"
+        )
+        val parsedLegacy = requireNotNull(SheetsRepository.parseMovimientoRow(legacyRow))
+        assertEquals(TipoMovimiento.GASTO, parsedLegacy.tipoMovimiento)
+        assertEquals(ModoReparto.PERSONAL, parsedLegacy.modoReparto)
+        assertEquals(1.0, parsedLegacy.tipoCambio, 0.001)
+        assertEquals(50_000L, parsedLegacy.montoClp)
+
+        // Fila sin UUID se descarta
+        assertNull(SheetsRepository.parseMovimientoRow(listOf("   ", "2026-12-03")))
+    }
+
+    @Test
+    fun `parsePresupuestoRow limpia apostrofo en Mes_Referencia y descarta filas vacias`() {
+        val row = listOf<Any>(
+            "Supermercado",
+            250000L,
+            "'2026-12",
+            100000L,
+            150000L,
+            0.4,
+            "2026-12-03T15:00:00Z"
+        )
+        val item = requireNotNull(SheetsRepository.parsePresupuestoRow(rowNumber = 2, row = row))
+        assertEquals(2, item.rowNumber)
+        assertEquals("Supermercado", item.categoria)
+        assertEquals(250_000L, item.presupuestoMensualClp)
+        assertEquals("2026-12", item.mesReferencia)
+        assertEquals(100_000L, item.gastadoMesClp)
+        assertEquals(150_000L, item.disponibleClp)
+        assertEquals(0.4, item.porcentajeUso, 0.0001)
+
+        assertNull(SheetsRepository.parsePresupuestoRow(rowNumber = 3, row = listOf("", 0)))
+    }
+
+    @Test
+    fun `DateTimeUtils isRemoteNewer detecta conflictos de presupuesto`() {
+        assertTrue(
+            DateTimeUtils.isRemoteNewer(
+                remoteIso = "2026-12-03T16:00:01Z",
+                localIso = "2026-12-03T16:00:00Z"
+            )
+        )
+        assertFalse(
+            DateTimeUtils.isRemoteNewer(
+                remoteIso = "2026-12-03T16:00:00Z",
+                localIso = "2026-12-03T16:00:00Z"
+            )
+        )
+        assertFalse(
+            DateTimeUtils.isRemoteNewer(
+                remoteIso = "2026-12-03T15:59:59Z",
+                localIso = "2026-12-03T16:00:00Z"
+            )
+        )
+        assertTrue(DateTimeUtils.isRemoteNewer(remoteIso = "2026-12-03T16:00:00Z", localIso = ""))
+        assertFalse(DateTimeUtils.isRemoteNewer(remoteIso = "", localIso = "2026-12-03T16:00:00Z"))
+        assertFalse(DateTimeUtils.isRemoteNewer(remoteIso = null, localIso = null))
+    }
+
+    @Test
+    fun `SyncMovimientosWorker deduplica pendientes y limita reintentos`() {
+        fun pending(id: String) = PendingMovimientoEntity(
+            idUuid = id,
+            fecha = "2026-12-03",
+            mesAnio = "2026-12",
+            pagadoPor = "ana@hogar.cl",
+            categoria = "Supermercado",
+            descripcion = "Compra $id",
+            moneda = "CLP",
+            montoOriginal = 10000.0,
+            tipoCambio = 1.0,
+            montoClp = 10000L,
+            modoReparto = ModoReparto.IGUALES.sheetValue,
+            detalleRepartoJson = """{"ana@hogar.cl":100.0}""",
+            registradoPor = "ana@hogar.cl"
+        )
+
+        val plan = SyncMovimientosWorker.planPendingBatch(
+            batch = listOf(pending("u1"), pending("u2"), pending("u3")),
+            existingUuids = setOf("u1", "u3")
+        )
+        assertEquals(listOf("u1", "u3"), plan.alreadyInSheetUuids)
+        assertEquals(listOf("u2"), plan.toSendEntities.map { it.idUuid })
+
+        assertTrue(SyncMovimientosWorker.shouldRetry(0))
+        assertTrue(SyncMovimientosWorker.shouldRetry(2))
+        assertFalse(SyncMovimientosWorker.shouldRetry(SyncMovimientosWorker.MAX_RETRY_ATTEMPTS))
+        assertFalse(SyncMovimientosWorker.shouldRetry(SyncMovimientosWorker.MAX_RETRY_ATTEMPTS + 1))
+    }
+
+    @Test
+    fun `findCategoryRenameRowNumbers filtra por TipoMovimiento y columna N vacia es GASTO`() {
+        // Columnas E..N -> índice 0 es Categoria, índice 9 es Tipo_Movimiento
+        fun row(cat: String, tipo: String? = null): List<Any> {
+            val list = MutableList<Any>(if (tipo == null) 5 else 10) { "" }
+            list[0] = cat
+            if (tipo != null) list[9] = tipo
+            return list
+        }
+
+        val rows = listOf(
+            row("Otros", "GASTO"), // fila 2
+            row("Otros", "INGRESO"), // fila 3
+            row(" otros ", null), // fila 4 (legada -> GASTO)
+            row("Supermercado", "GASTO"), // fila 5
+            row("OTROS", "INGRESO") // fila 6
+        )
+
+        assertEquals(
+            listOf(2, 4),
+            SheetsRepository.findCategoryRenameRowNumbers(rows, "Otros", TipoMovimiento.GASTO)
+        )
+        assertEquals(
+            listOf(3, 6),
+            SheetsRepository.findCategoryRenameRowNumbers(rows, "Otros", TipoMovimiento.INGRESO)
+        )
+    }
+
+    @Test
+    fun `SheetsApiExecutor mapea codigos HTTP y envuelve IOException como RetryableApiException`() =
+        runBlocking {
+            val executor = SheetsApiExecutor(
+                googleApiProvider = GoogleApiProvider(
+                    NetHttpTransport(),
+                    GsonFactory.getDefaultInstance()
+                ),
+                tokenRepository = TokenRepository()
+            )
+            val cause = RuntimeException("boom")
+
+            assertTrue(executor.mapHttpException(401, "unauth", cause) is UnauthorizedException)
+            assertTrue(
+                executor.mapHttpException(403, "denied", cause) is SheetAccessDeniedException
+            )
+            assertTrue(
+                executor.mapHttpException(404, "missing", cause) is SheetAccessDeniedException
+            )
+            assertTrue(executor.mapHttpException(429, "quota", cause) is RetryableApiException)
+            assertTrue(executor.mapHttpException(500, "err", cause) is RetryableApiException)
+            assertTrue(executor.mapHttpException(503, "unavail", cause) is RetryableApiException)
+            assertTrue(executor.mapHttpException(400, "bad", cause) is ApiHttpException)
+
+            val caught = try {
+                executor.executeApi<Unit> { throw IOException("network down") }
+                null
+            } catch (e: RetryableApiException) {
+                e
+            }
+            assertEquals(0, caught?.statusCode)
+        }
+
+    @Test
+    fun `SyncMovimientosWorker runSyncStep maneja reintentos, 401, errores y cancelacion`() =
+        runBlocking {
+            val statuses = mutableListOf<SyncStatus>()
+            val noopLog: (String, Throwable) -> Unit = { _, _ -> }
+
+            // 1. UnauthorizedException -> REQUIERE_REAUTORIZACION + failure
+            val unauth = SyncMovimientosWorker.runSyncStep<Unit>(
+                stepName = "test",
+                runAttemptCount = 0,
+                setStatus = { statuses.add(it) },
+                logWarn = noopLog,
+                logError = noopLog
+            ) { throw UnauthorizedException("expired") }
+            assertEquals(SyncStatus.REQUIERE_REAUTORIZACION, statuses.last())
+            assertEquals(
+                ListenableWorker.Result.failure(),
+                (unauth as SyncStepOutcome.Terminal).result
+            )
+
+            // 2. RetryableApiException con intentos disponibles -> INACTIVO + retry
+            val retried = SyncMovimientosWorker.runSyncStep<Unit>(
+                stepName = "test",
+                runAttemptCount = 1,
+                setStatus = { statuses.add(it) },
+                logWarn = noopLog,
+                logError = noopLog
+            ) { throw RetryableApiException(429, "rate limit") }
+            assertEquals(SyncStatus.INACTIVO, statuses.last())
+            assertEquals(
+                ListenableWorker.Result.retry(),
+                (retried as SyncStepOutcome.Terminal).result
+            )
+
+            // 3. RetryableApiException agotado -> ERROR_REINTENTAR_MANUAL + failure
+            val exhausted = SyncMovimientosWorker.runSyncStep<Unit>(
+                stepName = "test",
+                runAttemptCount = SyncMovimientosWorker.MAX_RETRY_ATTEMPTS,
+                setStatus = { statuses.add(it) },
+                logWarn = noopLog,
+                logError = noopLog
+            ) { throw RetryableApiException(503, "unavailable") }
+            assertEquals(SyncStatus.ERROR_REINTENTAR_MANUAL, statuses.last())
+            assertEquals(
+                ListenableWorker.Result.failure(),
+                (exhausted as SyncStepOutcome.Terminal).result
+            )
+
+            // 4. CancellationException -> restablece INACTIVO y relanza
+            statuses.clear()
+            var rethrown = false
+            try {
+                SyncMovimientosWorker.runSyncStep<Unit>(
+                    stepName = "test",
+                    runAttemptCount = 0,
+                    setStatus = { statuses.add(it) },
+                    logWarn = noopLog,
+                    logError = noopLog
+                ) { throw CancellationException("cancelled") }
+            } catch (_: CancellationException) {
+                rethrown = true
+            }
+            assertTrue(rethrown)
+            assertEquals(listOf(SyncStatus.INACTIVO), statuses)
+        }
+
+    @Test
+    fun `CuadraCasaMigrations ejecuta SQL esperado para v1-v2 y v2-v3 preservando pendientes`() {
+        val executedSql = mutableListOf<String>()
+        val fakeDb = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            if (method.name == "execSQL" && args != null && args.isNotEmpty()) {
+                executedSql.add(args[0].toString())
+            }
+            null
+        } as SupportSQLiteDatabase
+
+        CuadraCasaMigrations.MIGRATION_1_2.migrate(fakeDb)
+        assertEquals(1, executedSql.size)
+        assertTrue(executedSql[0].contains("ADD COLUMN tipoMovimiento"))
+
+        executedSql.clear()
+        CuadraCasaMigrations.MIGRATION_2_3.migrate(fakeDb)
+        assertEquals(4, executedSql.size)
+        assertTrue(executedSql[0].contains("CREATE TABLE pending_movimientos_new"))
+        assertFalse(executedSql[0].contains("isSynced"))
+        assertTrue(executedSql[1].contains("WHERE isSynced = 0"))
+        assertEquals("DROP TABLE pending_movimientos", executedSql[2])
+        assertEquals(
+            "ALTER TABLE pending_movimientos_new RENAME TO pending_movimientos",
+            executedSql[3]
+        )
+    }
+}

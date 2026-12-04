@@ -1,0 +1,535 @@
+package cl.cuadracasa.app.ui.onboarding
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.core.NetworkChecker
+import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.auth.GoogleAuthManager
+import cl.cuadracasa.app.data.auth.TokenRepository
+import cl.cuadracasa.app.data.auth.UserInfoResult
+import cl.cuadracasa.app.data.local.PreferencesRepository
+import cl.cuadracasa.app.data.local.SyncStatus
+import cl.cuadracasa.app.data.local.SyncStatusRepository
+import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
+import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
+import cl.cuadracasa.app.data.remote.HouseholdFullException
+import cl.cuadracasa.app.data.remote.MissingEmailException
+import cl.cuadracasa.app.data.remote.SheetAccessDeniedException
+import cl.cuadracasa.app.data.remote.UnauthorizedException
+import cl.cuadracasa.app.data.sync.SyncScheduler
+import cl.cuadracasa.app.ui.common.launchWithReauthRetry
+import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
+import com.google.android.gms.auth.api.identity.AuthorizationResult
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class AuthOnboardingUiState(
+    val isLoading: Boolean = false,
+    val isAuthorized: Boolean = false,
+    val spreadsheetId: String? = null,
+    val isPreferencesLoaded: Boolean = false,
+    val userEmail: String = "",
+    val userName: String = "",
+    val needsManualName: Boolean = false,
+    val showManualEmailDialog: Boolean = false,
+    val manualEmailDialogMessage: String = DEFAULT_MANUAL_EMAIL_MESSAGE,
+    val missingScopes: List<String> = emptyList(),
+    val additionalEmails: List<String> = emptyList(),
+    val linkUrl: String = "",
+    val errorMessage: String? = null
+) {
+    val canAddMoreMembers: Boolean
+        get() = additionalEmails.size < Constants.MAX_ADDITIONAL_MEMBERS
+
+    companion object {
+        const val USERINFO_403_MANUAL_EMAIL_MESSAGE =
+            "No pudimos verificar tu cuenta con Google. Ingresa el correo con el que figuras en la planilla del hogar."
+        const val DEFAULT_MANUAL_EMAIL_MESSAGE =
+            "Ingresa el correo con el que figuras en la planilla del hogar para poder registrar gastos y vincularte."
+    }
+}
+
+sealed interface OnboardingEvent {
+    data class ShowSnackbar(val message: String) : OnboardingEvent
+    data object NavigateToMain : OnboardingEvent
+    data object NavigateToLogin : OnboardingEvent
+}
+
+@HiltViewModel
+class AuthOnboardingViewModel @Inject constructor(
+    private val googleAuthManager: GoogleAuthManager,
+    private val tokenRepository: TokenRepository,
+    private val preferencesRepository: PreferencesRepository,
+    private val householdConfigRepository: HouseholdConfigRepository,
+    private val pendingMovimientoDao: PendingMovimientoDao,
+    private val syncScheduler: SyncScheduler,
+    private val syncStatusRepository: SyncStatusRepository,
+    private val networkChecker: NetworkChecker,
+    private val topBarStateRepository: TopBarStateRepository
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(AuthOnboardingUiState())
+    val uiState: StateFlow<AuthOnboardingUiState> = _uiState.asStateFlow()
+
+    private val _events = MutableSharedFlow<OnboardingEvent>()
+    val events: SharedFlow<OnboardingEvent> = _events.asSharedFlow()
+
+    private val authQueue = AuthResolutionQueue()
+    private var consecutiveUserInfo403Count = 0
+
+    val isAuthResolutionInFlight: Boolean
+        get() = authQueue.isInFlight
+
+    init {
+        viewModelScope.launch {
+            combine(
+                preferencesRepository.spreadsheetIdFlow,
+                preferencesRepository.userEmailFlow,
+                preferencesRepository.userNameFlow,
+                tokenRepository.isAuthorized
+            ) { spreadsheetId, email, name, isAuthorized ->
+                Quad(spreadsheetId, email.orEmpty(), name.orEmpty(), isAuthorized)
+            }.collect { (spreadsheetId, email, name, isAuthorized) ->
+                _uiState.update { state ->
+                    state.copy(
+                        spreadsheetId = spreadsheetId,
+                        userEmail = email,
+                        userName = name,
+                        isAuthorized = isAuthorized,
+                        isPreferencesLoaded = true
+                    )
+                }
+            }
+        }
+    }
+
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
+    fun handleAuthorizationSuccess(result: AuthorizationResult) {
+        val missing = googleAuthManager.findMissingScopes(result.grantedScopes)
+        if (missing.isNotEmpty()) {
+            _uiState.update { it.copy(missingScopes = missing, isLoading = false) }
+            return
+        }
+
+        val token = result.accessToken
+        if (token.isNullOrBlank()) {
+            viewModelScope.launch {
+                _events.emit(
+                    OnboardingEvent.ShowSnackbar("No se obtuvo un token de acceso válido.")
+                )
+            }
+            return
+        }
+
+        tokenRepository.setAccessToken(token)
+        _uiState.update { it.copy(missingScopes = emptyList(), errorMessage = null) }
+
+        viewModelScope.launch {
+            val currentSyncStatus = syncStatusRepository.syncStatus.first()
+            if (pendingMovimientoDao.countPending() > 0 ||
+                currentSyncStatus != SyncStatus.INACTIVO
+            ) {
+                syncScheduler.enqueueSync()
+            }
+            fetchUserProfile(token)
+        }
+    }
+
+    fun enqueuePendingAuthCallback(callback: () -> Unit) {
+        authQueue.enqueue(callback)
+    }
+
+    /**
+     * Registra [callback] y devuelve `true` solo si no hay ya una resolución OAuth en curso
+     * (evitando lanzar dos diálogos superpuestos cuando varias pantallas reciben 401 a la vez).
+     */
+    fun beginAuthResolutionIfIdle(callback: () -> Unit): Boolean = authQueue.beginIfIdle(callback)
+
+    fun consumeAndRunPendingAuthCallbacks() {
+        authQueue.consumeAndRun()
+    }
+
+    fun clearPendingAuthCallbacks() {
+        authQueue.clear()
+    }
+
+    fun retryFetchUserInfo() {
+        val token = tokenRepository.accessToken ?: return
+        viewModelScope.launch {
+            fetchUserProfile(token)
+        }
+    }
+
+    private suspend fun fetchUserProfile(accessToken: String) {
+        _uiState.update { it.copy(isLoading = true) }
+        when (val result = googleAuthManager.fetchUserInfo(accessToken)) {
+            is UserInfoResult.Success -> {
+                consecutiveUserInfo403Count = 0
+                preferencesRepository.saveUserProfile(
+                    email = result.email,
+                    name = result.name
+                )
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        needsManualName = false
+                    )
+                }
+            }
+
+            is UserInfoResult.HttpError -> {
+                if (result.statusCode == 403) {
+                    consecutiveUserInfo403Count++
+                    if (consecutiveUserInfo403Count >= 2) {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                needsManualName = true,
+                                showManualEmailDialog = true,
+                                manualEmailDialogMessage =
+                                    AuthOnboardingUiState.USERINFO_403_MANUAL_EMAIL_MESSAGE
+                            )
+                        }
+                    } else {
+                        _uiState.update { it.copy(isLoading = false, needsManualName = true) }
+                        _events.emit(
+                            OnboardingEvent.ShowSnackbar(
+                                "No pudimos obtener tu perfil de Google (403). Puedes ingresar tu nombre o reintentar."
+                            )
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(isLoading = false, needsManualName = true) }
+                    _events.emit(
+                        OnboardingEvent.ShowSnackbar(
+                            "No pudimos consultar tu perfil (${result.statusCode}). Puedes continuar ingresando tu nombre."
+                        )
+                    )
+                }
+            }
+
+            is UserInfoResult.NetworkError -> {
+                _uiState.update { it.copy(isLoading = false, needsManualName = true) }
+                _events.emit(
+                    OnboardingEvent.ShowSnackbar(
+                        "Error de red al consultar tu perfil. Puedes continuar ingresando tu nombre."
+                    )
+                )
+            }
+        }
+    }
+
+    fun dismissMissingScopesDialog() {
+        _uiState.update { it.copy(missingScopes = emptyList()) }
+    }
+
+    fun openManualEmailDialog(
+        message: String = AuthOnboardingUiState.DEFAULT_MANUAL_EMAIL_MESSAGE
+    ) {
+        _uiState.update {
+            it.copy(
+                showManualEmailDialog = true,
+                manualEmailDialogMessage = message
+            )
+        }
+    }
+
+    fun dismissManualEmailDialog() {
+        _uiState.update { it.copy(showManualEmailDialog = false) }
+    }
+
+    fun saveManualEmailAndName(email: String, name: String) {
+        if (!ValidationUtils.isValidEmail(email)) return
+        viewModelScope.launch {
+            val cleanName = name.trim().ifBlank { ValidationUtils.localPartOfEmail(email) }
+            preferencesRepository.saveUserProfile(email = email.trim(), name = cleanName)
+            _uiState.update {
+                it.copy(
+                    showManualEmailDialog = false,
+                    needsManualName = false,
+                    errorMessage = null
+                )
+            }
+            _events.emit(OnboardingEvent.ShowSnackbar("Correo guardado correctamente."))
+        }
+    }
+
+    fun saveManualName(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            preferencesRepository.saveUserName(name.trim())
+            _events.emit(OnboardingEvent.ShowSnackbar("Nombre guardado."))
+        }
+    }
+
+    fun addAdditionalMemberField() {
+        _uiState.update { state ->
+            if (!state.canAddMoreMembers) return@update state
+            state.copy(
+                additionalEmails = state.additionalEmails + "",
+                errorMessage = null
+            )
+        }
+    }
+
+    fun removeAdditionalMemberField(index: Int) {
+        _uiState.update { state ->
+            if (index !in state.additionalEmails.indices) return@update state
+            val updated = state.additionalEmails.toMutableList().apply { removeAt(index) }
+            state.copy(additionalEmails = updated, errorMessage = null)
+        }
+    }
+
+    fun updateAdditionalEmail(index: Int, value: String) {
+        _uiState.update { state ->
+            val updated = state.additionalEmails.toMutableList()
+            if (index in updated.indices) {
+                updated[index] = value
+            }
+            state.copy(additionalEmails = updated, errorMessage = null)
+        }
+    }
+
+    fun updateLinkUrl(value: String) {
+        _uiState.update { it.copy(linkUrl = value, errorMessage = null) }
+    }
+
+    fun createSpreadsheet(onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+        val state = _uiState.value
+        if (state.isLoading) return
+        if (state.userEmail.isBlank()) {
+            openManualEmailDialog(
+                "Necesitamos tu correo para crear la planilla del hogar y registrarte como integrante."
+            )
+            return
+        }
+
+        val nonBlankAdditional = state.additionalEmails.map { it.trim() }.filter { it.isNotBlank() }
+        val invalid = nonBlankAdditional.firstOrNull { !ValidationUtils.isValidEmail(it) }
+        if (invalid != null) {
+            _uiState.update { it.copy(errorMessage = "Correo inválido: $invalid") }
+            return
+        }
+
+        if (!networkChecker.isOnline()) {
+            viewModelScope.launch {
+                _events.emit(
+                    OnboardingEvent.ShowSnackbar(
+                        "Necesitas conexión a internet para crear la planilla del hogar. Inténtalo cuando vuelvas a estar en línea."
+                    )
+                )
+            }
+            return
+        }
+
+        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        viewModelScope.launchWithReauthRetry(
+            onRequireReauth = onRequireReauth,
+            onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } },
+            onAuthExpired = {
+                _events.emit(
+                    OnboardingEvent.ShowSnackbar("Sesión expirada. No se pudo crear la planilla.")
+                )
+            }
+        ) {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                val result = householdConfigRepository.createHouseholdSpreadsheet(
+                    creatorEmail = state.userEmail,
+                    creatorName = state.userName,
+                    additionalEmails = nonBlankAdditional
+                )
+                _uiState.update { it.copy(isLoading = false) }
+                if (result.unsharedEmails.isNotEmpty()) {
+                    _events.emit(
+                        OnboardingEvent.ShowSnackbar(
+                            "Planilla creada. Comparte el enlace manualmente con " +
+                                "${result.unsharedEmails.joinToString()}."
+                        )
+                    )
+                }
+                _events.emit(OnboardingEvent.NavigateToMain)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: UnauthorizedException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = e.message ?: "Error al crear la planilla en Google Drive."
+                    )
+                }
+            }
+        }
+    }
+
+    fun linkSpreadsheet(onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+        val state = _uiState.value
+        if (state.isLoading) return
+        val extractedId = ValidationUtils.extractSpreadsheetId(state.linkUrl)
+        if (extractedId == null) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "El enlace no corresponde a una planilla válida de " +
+                        "Google Sheets."
+                )
+            }
+            return
+        }
+
+        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        viewModelScope.launchWithReauthRetry(
+            onRequireReauth = onRequireReauth,
+            onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } },
+            onAuthExpired = {
+                _events.emit(
+                    OnboardingEvent.ShowSnackbar(
+                        "Sesión expirada. No se pudo vincular la planilla."
+                    )
+                )
+            }
+        ) {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                householdConfigRepository.linkExistingSpreadsheet(
+                    spreadsheetId = extractedId,
+                    userEmail = state.userEmail,
+                    userName = state.userName
+                )
+                _uiState.update { it.copy(isLoading = false) }
+                _events.emit(OnboardingEvent.NavigateToMain)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: UnauthorizedException) {
+                throw e
+            } catch (_: SheetAccessDeniedException) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = "La planilla no está disponible para tu cuenta. " +
+                            "El creador debe compartirla contigo como Editor y abrirla una vez " +
+                            "con CuadraCasa antes de pegar el enlace."
+                    )
+                }
+            } catch (_: MissingEmailException) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = "Necesitamos tu correo para agregarte al hogar. " +
+                            "Ingrésalo para continuar."
+                    )
+                }
+                openManualEmailDialog(
+                    "Necesitamos tu correo para agregarte al hogar. Ingrésalo para continuar."
+                )
+            } catch (e: HouseholdFullException) {
+                val defaultMsg = "La planilla ya tiene ${Constants.MAX_HOUSEHOLD_MEMBERS} " +
+                    "integrantes. Pide al creador que libere un lugar antes de vincularte."
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = e.message ?: defaultMsg
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = e.message ?: "Error al vincular la planilla."
+                    )
+                }
+            }
+        }
+    }
+
+    fun signOut() {
+        resetLocalSession(
+            clearAllPreferences = false,
+            snackbarMessage = "Sesión cerrada."
+        )
+    }
+
+    fun completeAppReset() {
+        resetLocalSession(
+            clearAllPreferences = true,
+            snackbarMessage = "Todos los datos fueron borrados. La aplicación inició desde cero."
+        )
+    }
+
+    private fun resetLocalSession(clearAllPreferences: Boolean, snackbarMessage: String) {
+        tokenRepository.clearToken()
+        syncScheduler.cancelSync()
+        topBarStateRepository.clear()
+        authQueue.clear()
+        consecutiveUserInfo403Count = 0
+        _uiState.update { state ->
+            state.copy(
+                isLoading = false,
+                isAuthorized = false,
+                spreadsheetId = null,
+                userEmail = "",
+                userName = "",
+                needsManualName = false,
+                showManualEmailDialog = false,
+                missingScopes = emptyList(),
+                additionalEmails = emptyList(),
+                linkUrl = "",
+                errorMessage = null
+            )
+        }
+        viewModelScope.launch {
+            pendingMovimientoDao.deleteAll()
+            if (clearAllPreferences) {
+                preferencesRepository.clearAll()
+            } else {
+                preferencesRepository.clearSession()
+            }
+            syncStatusRepository.setSyncStatus(SyncStatus.INACTIVO)
+            _events.emit(OnboardingEvent.NavigateToLogin)
+            _events.emit(OnboardingEvent.ShowSnackbar(snackbarMessage))
+        }
+    }
+}
+
+internal class AuthResolutionQueue {
+    private val callbacks = mutableListOf<() -> Unit>()
+    var isInFlight: Boolean = false
+        private set
+
+    fun enqueue(callback: () -> Unit) {
+        callbacks.add(callback)
+    }
+
+    fun beginIfIdle(callback: () -> Unit): Boolean {
+        callbacks.add(callback)
+        if (isInFlight) return false
+        isInFlight = true
+        return true
+    }
+
+    fun consumeAndRun() {
+        isInFlight = false
+        val snapshot = callbacks.toList()
+        callbacks.clear()
+        snapshot.forEach { it() }
+    }
+
+    fun clear() {
+        isInFlight = false
+        callbacks.clear()
+    }
+}

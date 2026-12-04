@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="128dp"
+    android:height="96dp"
+    android:viewportWidth="128"
+    android:viewportHeight="96">
+
+    <!-- Base/suelo pixelado Teal de CuadraCasa -->
+    <path
+        android:fillColor="#0F766E"
+        android:pathData="M4,84h120v4h-120z" />
+    <path
+        android:fillColor="#134E4A"
+        android:pathData="M12,88h104v4h-104z" />
+
+    <!-- Destellos pixelados decorativos -->
+    <path
+        android:fillColor="#5EEAD4"
+        android:pathData="M28,8h4v4h-4z" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M16,44h4v4h-4z M108,44h4v4h-4z" />
+
+    <!-- Billete flotante superior izquierdo (7x4 bloques) -->
+    <path
+        android:fillColor="#15803D"
+        android:pathData="M8,20h28v16h-28z" />
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M12,24h20v8h-20z" />
+    <path
+        android:fillColor="#DCFCE7"
+        android:pathData="M20,24h4v8h-4z" />
+
+    <!-- Billete flotante superior derecho (7x4 bloques) -->
+    <path
+        android:fillColor="#15803D"
+        android:pathData="M92,8h28v16h-28z" />
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M96,12h20v8h-20z" />
+    <path
+        android:fillColor="#DCFCE7"
+        android:pathData="M104,12h4v8h-4z" />
+
+    <!-- Chimenea pixelada -->
+    <path
+        android:fillColor="#B45309"
+        android:pathData="M76,24h4v12h-4z" />
+
+    <!-- Techo pixelado escalonado (paleta ámbar) -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M56,24h12v4h-12z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M52,28h20v4h-20z M48,32h28v4h-28z M44,36h36v4h-36z M40,40h44v4h-44z" />
+    <path
+        android:fillColor="#D97706"
+        android:pathData="M32,44h60v4h-60z" />
+
+    <!-- Borde lateral pizarra de la casa (visible en tema claro y oscuro) -->
+    <path
+        android:fillColor="#475569"
+        android:pathData="M36,48h4v36h-4z M84,48h4v36h-4z" />
+
+    <!-- Fachada blanca cuadrada -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M40,48h44v36h-44z" />
+
+    <!-- Sombra bajo el alero -->
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M40,48h44v4h-44z" />
+
+    <!-- Ventanas pixeladas Teal con reflejo -->
+    <path
+        android:fillColor="#0F766E"
+        android:pathData="M44,52h8v8h-8z M72,52h8v8h-8z" />
+    <path
+        android:fillColor="#5EEAD4"
+        android:pathData="M44,52h4v4h-4z M72,52h4v4h-4z" />
+
+    <!-- Puerta pixelada y manilla -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M56,64h12v20h-12z" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M64,72h4v4h-4z" />
+
+    <!-- Fajo de billetes apilados a la izquierda -->
+    <path
+        android:fillColor="#166534"
+        android:pathData="M4,72h32v12h-32z" />
+    <path
+        android:fillColor="#22C55E"
+        android:pathData="M8,76h24v4h-24z" />
+    <path
+        android:fillColor="#15803D"
+        android:pathData="M8,60h28v16h-28z" />
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M12,64h20v8h-20z" />
+    <!-- Banda dorada sujetando el fajo de billetes -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M20,60h4v20h-4z" />
+    <path
+        android:fillColor="#D97706"
+        android:pathData="M20,80h4v4h-4z" />
+
+    <!-- Billete grande pixelado a la derecha (9x5 bloques con medallón central) -->
+    <path
+        android:fillColor="#15803D"
+        android:pathData="M88,64h36v20h-36z" />
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M92,68h28v12h-28z" />
+    <path
+        android:fillColor="#DCFCE7"
+        android:pathData="M100,68h12v12h-12z" />
+    <path
+        android:fillColor="#15803D"
+        android:pathData="M104,72h4v4h-4z" />
+</vector>
