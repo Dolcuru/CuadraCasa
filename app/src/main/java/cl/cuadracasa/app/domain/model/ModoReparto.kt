@@ -5,7 +5,8 @@ enum class ModoReparto(val sheetValue: String) {
     PORCENTAJE("Porcentaje"),
     CIEN_COMUN("100% Común"),
     PERSONAL("Individual"),
-    INGRESO("Ingreso");
+    INGRESO("Ingreso"),
+    TRANSFERENCIA("Transferencia");
 
     companion object {
         val selectableModes: List<ModoReparto> = listOf(IGUALES, PORCENTAJE, PERSONAL)

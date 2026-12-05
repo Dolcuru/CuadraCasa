@@ -98,6 +98,8 @@ object Constants {
         "Otro Ingreso"
     )
 
+    const val CATEGORY_TRANSFERENCIA = "Transferencia"
+
     const val SYNC_UNIQUE_WORK_NAME = "sync_gastos"
     const val MAX_HOUSEHOLD_MEMBERS = 11
     const val MAX_ADDITIONAL_MEMBERS = 10

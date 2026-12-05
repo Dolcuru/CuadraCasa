@@ -2,7 +2,8 @@ package cl.cuadracasa.app.domain.model
 
 enum class TipoMovimiento(val sheetValue: String) {
     GASTO("GASTO"),
-    INGRESO("INGRESO");
+    INGRESO("INGRESO"),
+    TRANSFERENCIA("TRANSFERENCIA");
 
     companion object {
         fun fromSheetValue(value: String?): TipoMovimiento {

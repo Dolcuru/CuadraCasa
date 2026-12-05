@@ -67,7 +67,7 @@ object RepartoCalculator {
                 result
             }
 
-            ModoReparto.PERSONAL, ModoReparto.INGRESO -> {
+            ModoReparto.PERSONAL, ModoReparto.INGRESO, ModoReparto.TRANSFERENCIA -> {
                 val payer = pagadoPorEmail.trim()
                 require(payer.isNotBlank()) { "El integrante debe tener un correo válido." }
                 linkedMapOf(payer to 100.0)

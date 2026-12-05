@@ -585,6 +585,7 @@ private fun MainTabsScaffold(
                     }
                     composable(Routes.TAB_SALDOS) {
                         SaldosMovimientosScreen(
+                            onShowSnackbar = onShowSnackbar,
                             onRequireReauth = onRequireReauth
                         )
                     }

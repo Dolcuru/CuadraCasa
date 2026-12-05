@@ -44,6 +44,8 @@ data class NuevoGastoUiState(
     val isLoadingMembers: Boolean = false,
     val membersError: String? = null,
     val pagadoPorEmail: String = "",
+    val transferRecipientEmails: Set<String> = emptySet(),
+    val transferRecipientAmounts: Map<String, String> = emptyMap(),
     val expenseCategories: List<String> = Constants.DEFAULT_CATEGORIES,
     val incomeCategories: List<String> = Constants.INCOME_CATEGORIES,
     val categoria: String = Constants.DEFAULT_CATEGORIES.first(),
@@ -70,6 +72,18 @@ data class NuevoGastoUiState(
             expenseCategories
         }
 
+    val availableTransferRecipients: List<Integrante>
+        get() = integrantes.filterNot { it.email.equals(pagadoPorEmail, ignoreCase = true) }
+
+    val selectedTransferRecipients: List<Integrante>
+        get() = availableTransferRecipients.filter { member ->
+            transferRecipientEmails.any { it.equals(member.email, ignoreCase = true) }
+        }
+
+    val isMultiRecipientTransfer: Boolean
+        get() = tipoMovimiento == TipoMovimiento.TRANSFERENCIA &&
+            selectedTransferRecipients.size >= 2
+
     val canAddCategory: Boolean
         get() = availableCategories.size < Constants.MAX_CATEGORIES_PER_TYPE
 
@@ -89,11 +103,27 @@ data class NuevoGastoUiState(
     }
 
     val montoClpPreview: Long by lazy {
-        val raw = montoOriginalParsed * tipoCambioEffective
-        if (raw.isFinite() && raw <= Long.MAX_VALUE.toDouble()) {
-            raw.roundToLong().coerceAtLeast(0L)
+        if (isMultiRecipientTransfer) {
+            var total = 0L
+            for (member in selectedTransferRecipients) {
+                val parsed = ValidationUtils.parseNumber(
+                    transferRecipientAmounts[member.email].orEmpty()
+                ) ?: 0.0
+                if (parsed <= 0.0) continue
+                val raw = parsed * tipoCambioEffective
+                if (raw.isFinite() && raw <= Long.MAX_VALUE.toDouble()) {
+                    val clp = raw.roundToLong().coerceAtLeast(0L)
+                    total = if (Long.MAX_VALUE - total >= clp) total + clp else Long.MAX_VALUE
+                }
+            }
+            total
         } else {
-            0L
+            val raw = montoOriginalParsed * tipoCambioEffective
+            if (raw.isFinite() && raw <= Long.MAX_VALUE.toDouble()) {
+                raw.roundToLong().coerceAtLeast(0L)
+            } else {
+                0L
+            }
         }
     }
 
@@ -256,19 +286,26 @@ class NuevoGastoViewModel @Inject constructor(
                     }
                     val nextExpenseCats = categories?.gastos ?: state.expenseCategories
                     val nextIncomeCats = categories?.ingresos ?: state.incomeCategories
-                    val activeCats = if (state.tipoMovimiento == TipoMovimiento.INGRESO) {
-                        nextIncomeCats
+                    val nextCategoria = if (state.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
+                        Constants.CATEGORY_TRANSFERENCIA
                     } else {
-                        nextExpenseCats
-                    }
-                    val nextCategoria = if (activeCats.any {
-                            it.equals(state.categoria, ignoreCase = true)
+                        val activeCats = if (state.tipoMovimiento == TipoMovimiento.INGRESO) {
+                            nextIncomeCats
+                        } else {
+                            nextExpenseCats
                         }
-                    ) {
-                        activeCats.first { it.equals(state.categoria, ignoreCase = true) }
-                    } else {
-                        activeCats.firstOrNull().orEmpty()
+                        if (activeCats.any { it.equals(state.categoria, ignoreCase = true) }) {
+                            activeCats.first { it.equals(state.categoria, ignoreCase = true) }
+                        } else {
+                            activeCats.firstOrNull().orEmpty()
+                        }
                     }
+                    val validRecipients = resolveTransferRecipients(
+                        members = members,
+                        payerEmail = defaultPayer,
+                        currentRecipients = state.transferRecipientEmails,
+                        autoSelectSingle = state.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
+                    )
                     state.copy(
                         integrantes = members,
                         expenseCategories = nextExpenseCats,
@@ -277,6 +314,7 @@ class NuevoGastoViewModel @Inject constructor(
                         isLoadingMembers = false,
                         membersError = null,
                         pagadoPorEmail = defaultPayer,
+                        transferRecipientEmails = validRecipients,
                         porcentajesInput = defaultPercentages
                     )
                 }
@@ -307,14 +345,29 @@ class NuevoGastoViewModel @Inject constructor(
     fun onTipoMovimientoSelected(tipo: TipoMovimiento) {
         _uiState.update { state ->
             if (state.tipoMovimiento == tipo) return@update state
-            val defaultCategory = if (tipo == TipoMovimiento.INGRESO) {
-                state.incomeCategories.firstOrNull() ?: Constants.INCOME_CATEGORIES.first()
+            val defaultCategory = when (tipo) {
+                TipoMovimiento.INGRESO ->
+                    state.incomeCategories.firstOrNull() ?: Constants.INCOME_CATEGORIES.first()
+
+                TipoMovimiento.TRANSFERENCIA -> Constants.CATEGORY_TRANSFERENCIA
+
+                TipoMovimiento.GASTO ->
+                    state.expenseCategories.firstOrNull() ?: Constants.DEFAULT_CATEGORIES.first()
+            }
+            val nextRecipients = if (tipo == TipoMovimiento.TRANSFERENCIA) {
+                resolveTransferRecipients(
+                    members = state.integrantes,
+                    payerEmail = state.pagadoPorEmail,
+                    currentRecipients = state.transferRecipientEmails,
+                    autoSelectSingle = true
+                )
             } else {
-                state.expenseCategories.firstOrNull() ?: Constants.DEFAULT_CATEGORIES.first()
+                state.transferRecipientEmails
             }
             state.copy(
                 tipoMovimiento = tipo,
                 categoria = defaultCategory,
+                transferRecipientEmails = nextRecipients,
                 validationError = null
             )
         }
@@ -326,7 +379,95 @@ class NuevoGastoViewModel @Inject constructor(
     }
 
     fun onPayerSelected(email: String) {
-        _uiState.update { it.copy(pagadoPorEmail = email, validationError = null) }
+        _uiState.update { state ->
+            val filteredRecipients = state.transferRecipientEmails
+                .filterNot { it.equals(email, ignoreCase = true) }
+                .toSet()
+            val nextRecipients = resolveTransferRecipients(
+                members = state.integrantes,
+                payerEmail = email,
+                currentRecipients = filteredRecipients,
+                autoSelectSingle = state.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
+            )
+            val filteredAmounts = state.transferRecipientAmounts
+                .filterKeys { !it.equals(email, ignoreCase = true) }
+            state.copy(
+                pagadoPorEmail = email,
+                transferRecipientEmails = nextRecipients,
+                transferRecipientAmounts = filteredAmounts,
+                validationError = null
+            )
+        }
+    }
+
+    fun onTransferRecipientToggled(email: String) {
+        _uiState.update { state ->
+            if (email.equals(state.pagadoPorEmail, ignoreCase = true)) return@update state
+            val prevSelected = state.selectedTransferRecipients.map { it.email }
+            val alreadySelected = state.transferRecipientEmails.any {
+                it.equals(email, ignoreCase = true)
+            }
+            val nextSet = if (alreadySelected) {
+                state.transferRecipientEmails.filterNot {
+                    it.equals(email, ignoreCase = true)
+                }.toSet()
+            } else {
+                state.transferRecipientEmails + email
+            }
+            var nextAmounts = state.transferRecipientAmounts
+            var nextMontoInput = state.montoInput
+            val nextSelected = state.availableTransferRecipients
+                .filter { member -> nextSet.any { it.equals(member.email, ignoreCase = true) } }
+                .map { it.email }
+
+            if (prevSelected.size == 1 && nextSelected.size == 2 && state.montoInput.isNotBlank()) {
+                val firstEmail = prevSelected.first()
+                if (nextAmounts[firstEmail].isNullOrBlank()) {
+                    nextAmounts = nextAmounts + (firstEmail to state.montoInput)
+                }
+            } else if (prevSelected.size == 2 && nextSelected.size == 1) {
+                val remaining = nextSelected.first()
+                val carried = nextAmounts[remaining]
+                if (!carried.isNullOrBlank()) {
+                    nextMontoInput = carried
+                }
+            }
+            state.copy(
+                transferRecipientEmails = nextSet,
+                transferRecipientAmounts = nextAmounts,
+                montoInput = nextMontoInput,
+                validationError = null
+            )
+        }
+    }
+
+    fun onTransferRecipientAmountChanged(email: String, value: String) {
+        _uiState.update { state ->
+            state.copy(
+                transferRecipientAmounts = state.transferRecipientAmounts + (email to value),
+                validationError = null
+            )
+        }
+    }
+
+    private fun resolveTransferRecipients(
+        members: List<Integrante>,
+        payerEmail: String,
+        currentRecipients: Set<String>,
+        autoSelectSingle: Boolean
+    ): Set<String> {
+        val others = members.filterNot { it.email.equals(payerEmail, ignoreCase = true) }
+        val kept = others
+            .filter { member ->
+                currentRecipients.any { it.equals(member.email, ignoreCase = true) }
+            }
+            .map { it.email }
+            .toSet()
+        return if (kept.isEmpty() && autoSelectSingle && others.size == 1) {
+            setOf(others.first().email)
+        } else {
+            kept
+        }
     }
 
     fun onCategorySelected(category: String) {
@@ -452,21 +593,30 @@ class NuevoGastoViewModel @Inject constructor(
                 syncScheduler.enqueueSync()
                 val reloaded = result.integrantes
                 _uiState.update { state ->
-                    val selectedEmail = reloaded.firstOrNull {
+                    val addedEmail = reloaded.firstOrNull {
                         it.email.equals(cleanEmail, ignoreCase = true)
                     }?.email ?: cleanEmail
+                    val keepExistingPayer = state.tipoMovimiento == TipoMovimiento.TRANSFERENCIA &&
+                        state.pagadoPorEmail.isNotBlank()
+                    val nextPayer = if (keepExistingPayer) state.pagadoPorEmail else addedEmail
+                    val nextRecipients = if (keepExistingPayer) {
+                        state.transferRecipientEmails + addedEmail
+                    } else {
+                        state.transferRecipientEmails
+                    }
                     val equalPercentages = if (reloaded.isNotEmpty()) {
                         RepartoCalculator.calcularDetalleReparto(
                             modo = ModoReparto.IGUALES,
                             integrantes = reloaded,
-                            pagadoPorEmail = selectedEmail
+                            pagadoPorEmail = nextPayer
                         ).mapValues { (_, v) -> "%.2f".format(v).replace(",", ".") }
                     } else {
                         state.porcentajesInput
                     }
                     state.copy(
                         integrantes = reloaded,
-                        pagadoPorEmail = selectedEmail,
+                        pagadoPorEmail = nextPayer,
+                        transferRecipientEmails = nextRecipients,
                         porcentajesInput = equalPercentages,
                         isSavingMember = false,
                         membersError = null
@@ -601,12 +751,16 @@ class NuevoGastoViewModel @Inject constructor(
     }
 
     /**
-     * Guarda el gasto o ingreso localmente en Room y encola SyncMovimientosWorker.
+     * Guarda el gasto, ingreso o transferencia localmente en Room y encola SyncMovimientosWorker.
      * Nunca llama directamente a Google Sheets ni recalcula Liquidación desde la UI.
      */
     fun guardarGasto() {
         val state = _uiState.value
         if (state.isSaving) return
+        if (state.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
+            guardarTransferencia(state)
+            return
+        }
         val isIngreso = state.tipoMovimiento == TipoMovimiento.INGRESO
 
         if (state.userEmail.isBlank()) {
@@ -729,6 +883,133 @@ class NuevoGastoViewModel @Inject constructor(
                     "Ingreso guardado. Sincronización encolada."
                 } else {
                     "Gasto guardado. Sincronización encolada."
+                }
+                _snackbarMessages.emit(message)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        validationError = "No se pudo guardar localmente: ${e.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun guardarTransferencia(state: NuevoGastoUiState) {
+        if (state.userEmail.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    validationError = "Necesitas un correo configurado para registrar movimientos.",
+                    showManualEmailDialog = true
+                )
+            }
+            return
+        }
+
+        val remitente = state.pagadoPorEmail.trim()
+        if (remitente.isBlank()) {
+            _uiState.update {
+                it.copy(validationError = "Selecciona el remitente (quien paga).")
+            }
+            return
+        }
+
+        val recipients = state.selectedTransferRecipients
+        if (recipients.isEmpty()) {
+            _uiState.update {
+                it.copy(validationError = "Selecciona al menos un receptor (quien recibe).")
+            }
+            return
+        }
+
+        val tipoCambio = state.tipoCambioEffective
+        if (tipoCambio <= 0.0) {
+            _uiState.update {
+                it.copy(validationError = "Ingresa un tipo de cambio válido mayor a 0.")
+            }
+            return
+        }
+
+        val mesAnio = DateTimeUtils.deriveMesAnio(state.fechaIso)
+        val entities = mutableListOf<PendingMovimientoEntity>()
+        val isMulti = recipients.size >= 2
+
+        for (recipient in recipients) {
+            val rawInput = if (isMulti) {
+                state.transferRecipientAmounts[recipient.email].orEmpty()
+            } else {
+                state.montoInput
+            }
+            val montoOriginal = ValidationUtils.parseNumber(rawInput) ?: 0.0
+            if (montoOriginal <= 0.0) {
+                val msg = if (isMulti) {
+                    "Ingresa un monto válido mayor a 0 para ${recipient.displayName}."
+                } else {
+                    "Ingresa un monto válido mayor a 0."
+                }
+                _uiState.update { it.copy(validationError = msg) }
+                return
+            }
+            val montoClpRaw = montoOriginal * tipoCambio
+            if (!montoClpRaw.isFinite() || montoClpRaw > Long.MAX_VALUE.toDouble()) {
+                _uiState.update {
+                    it.copy(validationError = "El monto equivalente en CLP es demasiado grande.")
+                }
+                return
+            }
+            val montoClp = montoClpRaw.roundToLong()
+            if (montoClp <= 0L) {
+                _uiState.update {
+                    it.copy(validationError = "El monto equivalente en CLP debe ser mayor a \$0.")
+                }
+                return
+            }
+
+            val descripcion = state.descripcion.trim()
+                .ifBlank { "Transferencia a ${recipient.displayName}" }
+            entities.add(
+                PendingMovimientoEntity(
+                    idUuid = UUID.randomUUID().toString(),
+                    fecha = state.fechaIso,
+                    mesAnio = mesAnio,
+                    pagadoPor = remitente,
+                    categoria = Constants.CATEGORY_TRANSFERENCIA,
+                    descripcion = descripcion,
+                    moneda = state.moneda.code,
+                    montoOriginal = montoOriginal,
+                    tipoCambio = tipoCambio,
+                    montoClp = montoClp,
+                    modoReparto = ModoReparto.TRANSFERENCIA.sheetValue,
+                    detalleRepartoJson = RepartoCalculator.toJson(
+                        linkedMapOf(recipient.email.trim() to 100.0)
+                    ),
+                    registradoPor = state.userEmail.trim(),
+                    tipoMovimiento = TipoMovimiento.TRANSFERENCIA.sheetValue
+                )
+            )
+        }
+
+        _uiState.update { it.copy(isSaving = true, validationError = null) }
+        viewModelScope.launch {
+            try {
+                pendingMovimientoDao.insertAll(entities)
+                syncScheduler.enqueueSync()
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        descripcion = "",
+                        montoInput = "",
+                        transferRecipientAmounts = emptyMap(),
+                        validationError = null
+                    )
+                }
+                val message = if (entities.size == 1) {
+                    "Transferencia guardada. Sincronización encolada."
+                } else {
+                    "${entities.size} transferencias guardadas. Sincronización encolada."
                 }
                 _snackbarMessages.emit(message)
             } catch (e: CancellationException) {

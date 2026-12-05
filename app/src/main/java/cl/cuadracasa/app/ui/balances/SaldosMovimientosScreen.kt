@@ -16,22 +16,32 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -42,24 +52,122 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.domain.model.TransferenciaSugerida
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.MovimientoCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.LocalWindowSizeClass
 import cl.cuadracasa.app.ui.theme.semanticColors
 
+private sealed interface SettlementConfirmation {
+    data class Single(val transferencia: TransferenciaSugerida) : SettlementConfirmation
+    data class All(val transferencias: List<TransferenciaSugerida>) : SettlementConfirmation
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SaldosMovimientosScreen(
+    onShowSnackbar: (String) -> Unit,
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     viewModel: SaldosMovimientosViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val windowSizeClass = LocalWindowSizeClass.current
     val isExpanded = windowSizeClass.widthSizeClass == WindowWidthSizeClass.Expanded
+    var pendingConfirm by remember { mutableStateOf<SettlementConfirmation?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.refresh(onRequireReauth, force = false)
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.snackbarMessages.collect { message ->
+            onShowSnackbar(message)
+        }
+    }
+
+    pendingConfirm?.let { confirm ->
+        when (confirm) {
+            is SettlementConfirmation.Single -> {
+                val t = confirm.transferencia
+                val remitente = uiState.displayNameFor(t.deudor)
+                val receptor = uiState.displayNameFor(t.acreedor)
+                AlertDialog(
+                    onDismissRequest = { pendingConfirm = null },
+                    title = { Text("Saldar transferencia") },
+                    text = {
+                        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                            Text(
+                                text = "¿Registrar transferencia de $remitente a $receptor por " +
+                                    "${ValidationUtils.formatClp(t.montoClp)}? Se guardará en " +
+                                    "Movimientos con categoría Transferencia y se actualizarán " +
+                                    "los saldos del hogar."
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                viewModel.settleTransfer(t)
+                                pendingConfirm = null
+                            }
+                        ) {
+                            Text("Confirmar")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingConfirm = null }) {
+                            Text("Cancelar")
+                        }
+                    }
+                )
+            }
+
+            is SettlementConfirmation.All -> {
+                val totalClp = confirm.transferencias.sumOf { it.montoClp }
+                AlertDialog(
+                    onDismissRequest = { pendingConfirm = null },
+                    title = { Text("Saldar todas las deudas") },
+                    text = {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Se registrarán ${confirm.transferencias.size} " +
+                                    "transferencias por un total de " +
+                                    "${ValidationUtils.formatClp(totalClp)}:"
+                            )
+                            confirm.transferencias.forEach { t ->
+                                Text(
+                                    text = "• ${uiState.displayNameFor(t.deudor)} → " +
+                                        "${uiState.displayNameFor(t.acreedor)}: " +
+                                        ValidationUtils.formatClp(t.montoClp),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFeatureSettings = "tnum"
+                                    )
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                viewModel.settleAllTransfers()
+                                pendingConfirm = null
+                            }
+                        ) {
+                            Text("Saldar todas")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingConfirm = null }) {
+                            Text("Cancelar")
+                        }
+                    }
+                )
+            }
+        }
     }
 
     PullToRefreshBox(
@@ -80,7 +188,17 @@ fun SaldosMovimientosScreen(
                         contentPadding = PaddingValues(vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        settlementSectionItems(uiState = uiState)
+                        settlementSectionItems(
+                            uiState = uiState,
+                            onSettleSingle = {
+                                pendingConfirm = SettlementConfirmation.Single(it)
+                            },
+                            onSettleAll = {
+                                pendingConfirm = SettlementConfirmation.All(
+                                    uiState.actionableTransfers
+                                )
+                            }
+                        )
                         item { Spacer(modifier = Modifier.height(16.dp)) }
                     }
                     LazyColumn(
@@ -104,7 +222,17 @@ fun SaldosMovimientosScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    settlementSectionItems(uiState = uiState)
+                    settlementSectionItems(
+                        uiState = uiState,
+                        onSettleSingle = {
+                            pendingConfirm = SettlementConfirmation.Single(it)
+                        },
+                        onSettleAll = {
+                            pendingConfirm = SettlementConfirmation.All(
+                                uiState.actionableTransfers
+                            )
+                        }
+                    )
                     movementsSectionItems(
                         uiState = uiState,
                         showLeadingDivider = true,
@@ -117,7 +245,11 @@ fun SaldosMovimientosScreen(
     }
 }
 
-private fun LazyListScope.settlementSectionItems(uiState: SaldosMovimientosUiState) {
+private fun LazyListScope.settlementSectionItems(
+    uiState: SaldosMovimientosUiState,
+    onSettleSingle: (TransferenciaSugerida) -> Unit,
+    onSettleAll: () -> Unit
+) {
     item {
         Text(
             text = "Liquidación del hogar",
@@ -143,7 +275,7 @@ private fun LazyListScope.settlementSectionItems(uiState: SaldosMovimientosUiSta
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
                     text = "Transferencias sugeridas",
@@ -167,42 +299,74 @@ private fun LazyListScope.settlementSectionItems(uiState: SaldosMovimientosUiSta
                     }
                 } else {
                     uiState.liquidacion.transferencias.forEach { t ->
+                        val isPending = uiState.isPendingSettlement(t)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.weight(1f)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = uiState.displayNameFor(t.deudor),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = "paga a",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = uiState.displayNameFor(t.acreedor),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                }
                                 Text(
-                                    text = uiState.displayNameFor(t.deudor),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                    contentDescription = "paga a",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = uiState.displayNameFor(t.acreedor),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
+                                    text = ValidationUtils.formatClp(t.montoClp),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFeatureSettings = "tnum"
+                                    )
                                 )
                             }
-                            Text(
-                                text = ValidationUtils.formatClp(t.montoClp),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFeatureSettings = "tnum"
-                                )
-                            )
+                            FilledTonalButton(
+                                onClick = { onSettleSingle(t) },
+                                enabled = !uiState.isSettling && !isPending,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    contentColor = MaterialTheme.colorScheme.primary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                shape = MaterialTheme.shapes.small
+                            ) {
+                                Text(if (isPending) "Pendiente" else "Saldar")
+                            }
+                        }
+                    }
+
+                    val actionableCount = uiState.actionableTransfers.size
+                    if (uiState.liquidacion.transferencias.size >= 2 && actionableCount >= 2) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f)
+                        )
+                        Button(
+                            onClick = onSettleAll,
+                            enabled = !uiState.isSettling,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Saldar todas ($actionableCount)")
                         }
                     }
                 }
@@ -327,8 +491,13 @@ private fun LazyListScope.movementsSectionItems(
         item {
             val emptyText = when (uiState.selectedFilter) {
                 MovimientoFilter.TODOS -> "Aún no hay movimientos sincronizados en la planilla."
+
                 MovimientoFilter.GASTOS -> "No hay gastos registrados en la planilla."
+
                 MovimientoFilter.INGRESOS -> "No hay ingresos registrados en la planilla."
+
+                MovimientoFilter.TRANSFERENCIAS ->
+                    "No hay transferencias registradas en la planilla."
             }
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -354,7 +523,8 @@ private fun LazyListScope.movementsSectionItems(
         ) { _, mov ->
             MovimientoCard(
                 movimiento = mov,
-                payerDisplayName = uiState.displayNameFor(mov.pagadoPor)
+                payerDisplayName = uiState.displayNameFor(mov.pagadoPor),
+                recipientDisplayName = uiState.recipientDisplayNameFor(mov)
             )
         }
     }

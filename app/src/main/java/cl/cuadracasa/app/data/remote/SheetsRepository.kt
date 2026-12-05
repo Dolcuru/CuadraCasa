@@ -144,12 +144,14 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
             if (uuid.isBlank()) return null
             val tipoMovimiento = TipoMovimiento.fromSheetValue(row.getOrNull(13)?.toString())
             val rawModoReparto = row.getOrNull(10)?.toString().orEmpty()
-            val modoReparto = if (tipoMovimiento == TipoMovimiento.INGRESO &&
-                rawModoReparto.isBlank()
-            ) {
-                ModoReparto.INGRESO
-            } else {
-                ModoReparto.fromSheetValue(rawModoReparto)
+            val modoReparto = when {
+                tipoMovimiento == TipoMovimiento.INGRESO && rawModoReparto.isBlank() ->
+                    ModoReparto.INGRESO
+
+                tipoMovimiento == TipoMovimiento.TRANSFERENCIA && rawModoReparto.isBlank() ->
+                    ModoReparto.TRANSFERENCIA
+
+                else -> ModoReparto.fromSheetValue(rawModoReparto)
             }
             return Movimiento(
                 idUuid = uuid,
@@ -191,7 +193,9 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
                 0,
                 "'$mesReferencia",
                 "=SUMIFS(Movimientos!\$J\$2:\$J, Movimientos!\$E\$2:\$E, INDEX(A:A, ROW()), " +
-                    "Movimientos!\$C\$2:\$C, INDEX(C:C, ROW()), Movimientos!\$N\$2:\$N, \"<>INGRESO\")",
+                    "Movimientos!\$C\$2:\$C, INDEX(C:C, ROW()), " +
+                    "Movimientos!\$N\$2:\$N, \"<>INGRESO\", " +
+                    "Movimientos!\$N\$2:\$N, \"<>TRANSFERENCIA\")",
                 "=INDEX(B:B, ROW())-INDEX(D:D, ROW())",
                 "=IF(INDEX(B:B, ROW())=0, 0, INDEX(D:D, ROW())/INDEX(B:B, ROW()))",
                 updatedAt

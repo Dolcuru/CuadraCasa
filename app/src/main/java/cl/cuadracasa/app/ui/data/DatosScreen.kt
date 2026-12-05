@@ -241,6 +241,7 @@ fun DatosScreen(
                         MovimientoCard(
                             movimiento = mov,
                             payerDisplayName = uiState.displayNameFor(mov.pagadoPor),
+                            recipientDisplayName = uiState.recipientDisplayNameFor(mov),
                             isPending = true,
                             actionsEnabled = !uiState.isSaving,
                             onEditClick = { editingRecord = EditingRecord(mov, isPending = true) },
@@ -302,6 +303,7 @@ fun DatosScreen(
                         MovimientoCard(
                             movimiento = mov,
                             payerDisplayName = uiState.displayNameFor(mov.pagadoPor),
+                            recipientDisplayName = uiState.recipientDisplayNameFor(mov),
                             isPending = false,
                             actionsEnabled = !uiState.isSaving,
                             onEditClick = { editingRecord = EditingRecord(mov, isPending = false) },

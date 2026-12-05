@@ -39,9 +39,12 @@ object LiquidacionCalculator {
             correspondeMap[key] = 0.0
         }
 
-        val gastos = movimientos.filter { it.tipoMovimiento == TipoMovimiento.GASTO }
+        val movimientosLiquidables = movimientos.filter {
+            it.tipoMovimiento == TipoMovimiento.GASTO ||
+                it.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
+        }
 
-        for (mov in gastos) {
+        for (mov in movimientosLiquidables) {
             val payerKey = emailKeyToCanonical[mov.pagadoPor.trim().lowercase()]
             if (payerKey != null) {
                 pagadoMap[payerKey] = (pagadoMap[payerKey] ?: 0.0) + mov.montoClp.toDouble()

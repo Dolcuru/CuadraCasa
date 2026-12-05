@@ -11,6 +11,9 @@ interface PendingMovimientoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: PendingMovimientoEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entities: List<PendingMovimientoEntity>)
+
     @Query("SELECT * FROM pending_movimientos ORDER BY createdAt ASC LIMIT :limit")
     suspend fun getPendingBatch(limit: Int): List<PendingMovimientoEntity>
 

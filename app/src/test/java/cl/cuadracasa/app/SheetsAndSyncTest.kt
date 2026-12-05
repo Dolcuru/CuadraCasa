@@ -60,6 +60,7 @@ class SheetsAndSyncTest {
         assertFalse("No debe truncar en fila 5000", sumifs.contains("5000"))
         assertTrue("Debe usar INDEX(..., ROW())", sumifs.contains("INDEX(A:A, ROW())"))
         assertTrue("Debe excluir ingresos", sumifs.contains("\"<>INGRESO\""))
+        assertTrue("Debe excluir transferencias", sumifs.contains("\"<>TRANSFERENCIA\""))
     }
 
     @Test
@@ -123,6 +124,27 @@ class SheetsAndSyncTest {
         assertEquals(ModoReparto.PERSONAL, parsedLegacy.modoReparto)
         assertEquals(1.0, parsedLegacy.tipoCambio, 0.001)
         assertEquals(50_000L, parsedLegacy.montoClp)
+
+        // Fila de transferencia sin modoReparto -> debe parsear como TRANSFERENCIA
+        val transferRow = listOf<Any>(
+            "uuid-transfer",
+            "2026-12-04",
+            "'2026-12",
+            "beto@hogar.cl",
+            "Transferencia",
+            "Liquidación a Ana",
+            "CLP",
+            10_000.0,
+            1.0,
+            10_000L,
+            "",
+            """{"ana@hogar.cl":100.0}""",
+            "beto@hogar.cl",
+            "TRANSFERENCIA"
+        )
+        val parsedTransfer = requireNotNull(SheetsRepository.parseMovimientoRow(transferRow))
+        assertEquals(TipoMovimiento.TRANSFERENCIA, parsedTransfer.tipoMovimiento)
+        assertEquals(ModoReparto.TRANSFERENCIA, parsedTransfer.modoReparto)
 
         // Fila sin UUID se descarta
         assertNull(SheetsRepository.parseMovimientoRow(listOf("   ", "2026-12-03")))

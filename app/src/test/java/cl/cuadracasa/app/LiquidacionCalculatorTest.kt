@@ -260,4 +260,86 @@ class LiquidacionCalculatorTest {
         assertEquals(1, result.transferencias.size)
         assertEquals(10_000L, result.transferencias[0].montoClp)
     }
+
+    @Test
+    fun `transferencias saldan deudas entre dos o mas integrantes`() {
+        val miembros = listOf(
+            Integrante("a@x.cl", "Ana"),
+            Integrante("b@x.cl", "Beto"),
+            Integrante("c@x.cl", "Cata")
+        )
+        val movimientos = listOf(
+            // Ana paga 15.000 (5.000 cada uno), Beto paga 15.000 (5.000 cada uno)
+            // Antes de transferencias: Ana +5.000, Beto +5.000, Cata -10.000
+            Movimiento(
+                idUuid = "g1",
+                fecha = "2026-12-01",
+                mesAnio = "2026-12",
+                pagadoPor = "a@x.cl",
+                categoria = "Supermercado",
+                descripcion = "Compras 1",
+                moneda = Moneda.CLP,
+                montoOriginal = 15_000.0,
+                tipoCambio = 1.0,
+                montoClp = 15_000L,
+                modoReparto = ModoReparto.PORCENTAJE,
+                detalleRepartoJson = """{"a@x.cl":33.33,"b@x.cl":33.33,"c@x.cl":33.34}""",
+                registradoPor = "a@x.cl",
+                tipoMovimiento = TipoMovimiento.GASTO
+            ),
+            Movimiento(
+                idUuid = "g2",
+                fecha = "2026-12-02",
+                mesAnio = "2026-12",
+                pagadoPor = "b@x.cl",
+                categoria = "Cuentas",
+                descripcion = "Luz",
+                moneda = Moneda.CLP,
+                montoOriginal = 15_000.0,
+                tipoCambio = 1.0,
+                montoClp = 15_000L,
+                modoReparto = ModoReparto.PORCENTAJE,
+                detalleRepartoJson = """{"a@x.cl":33.33,"b@x.cl":33.33,"c@x.cl":33.34}""",
+                registradoPor = "b@x.cl",
+                tipoMovimiento = TipoMovimiento.GASTO
+            ),
+            // Cata transfiere a 2 personas (Ana y Beto) para saldar
+            Movimiento(
+                idUuid = "t1",
+                fecha = "2026-12-03",
+                mesAnio = "2026-12",
+                pagadoPor = "c@x.cl",
+                categoria = "Transferencia",
+                descripcion = "Transferencia a Ana",
+                moneda = Moneda.CLP,
+                montoOriginal = 5_000.0,
+                tipoCambio = 1.0,
+                montoClp = 5_000L,
+                modoReparto = ModoReparto.TRANSFERENCIA,
+                detalleRepartoJson = """{"a@x.cl":100.0}""",
+                registradoPor = "c@x.cl",
+                tipoMovimiento = TipoMovimiento.TRANSFERENCIA
+            ),
+            Movimiento(
+                idUuid = "t2",
+                fecha = "2026-12-03",
+                mesAnio = "2026-12",
+                pagadoPor = "c@x.cl",
+                categoria = "Transferencia",
+                descripcion = "Transferencia a Beto",
+                moneda = Moneda.CLP,
+                montoOriginal = 5_000.0,
+                tipoCambio = 1.0,
+                montoClp = 5_000L,
+                modoReparto = ModoReparto.TRANSFERENCIA,
+                detalleRepartoJson = """{"b@x.cl":100.0}""",
+                registradoPor = "c@x.cl",
+                tipoMovimiento = TipoMovimiento.TRANSFERENCIA
+            )
+        )
+
+        val result = LiquidacionCalculator.calcular(miembros, movimientos)
+        assertTrue(result.transferencias.isEmpty())
+        assertTrue(result.saldos.all { kotlin.math.abs(it.saldoNetoClp) <= 2L })
+    }
 }

@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
@@ -84,6 +85,7 @@ internal fun MovimientoEditorDialog(
         when (initial.modoReparto) {
             ModoReparto.INGRESO -> ModoReparto.PERSONAL
             ModoReparto.CIEN_COMUN -> ModoReparto.IGUALES
+            ModoReparto.TRANSFERENCIA -> ModoReparto.IGUALES
             else -> initial.modoReparto
         }
     }
@@ -96,10 +98,19 @@ internal fun MovimientoEditorDialog(
             member.email to (pct?.let { "%.2f".format(it).replace(",", ".") } ?: "")
         }
     }
+    val initialReceptorEmail = remember(initial.idUuid, effectiveMembers) {
+        RepartoCalculator.fromJson(initial.detalleRepartoJson)
+            .keys
+            .firstOrNull { !it.equals(initial.pagadoPor, ignoreCase = true) }
+            ?: effectiveMembers.firstOrNull {
+                !it.email.equals(initial.pagadoPor, ignoreCase = true)
+            }?.email.orEmpty()
+    }
 
     var tipo by remember(initial.idUuid) { mutableStateOf(initial.tipoMovimiento) }
     var fechaIso by remember(initial.idUuid) { mutableStateOf(initial.fecha) }
     var pagadoPor by remember(initial.idUuid) { mutableStateOf(initial.pagadoPor) }
+    var receptorEmail by remember(initial.idUuid) { mutableStateOf(initialReceptorEmail) }
     var categoria by remember(initial.idUuid) { mutableStateOf(initial.categoria) }
     var descripcion by remember(initial.idUuid) { mutableStateOf(initial.descripcion) }
     var moneda by remember(initial.idUuid) { mutableStateOf(initial.moneda) }
@@ -120,6 +131,10 @@ internal fun MovimientoEditorDialog(
     var showDatePicker by remember { mutableStateOf(false) }
     var categoryExpanded by remember { mutableStateOf(false) }
 
+    val isTransferencia = tipo == TipoMovimiento.TRANSFERENCIA
+    val availableReceptores = remember(effectiveMembers, pagadoPor) {
+        effectiveMembers.filterNot { it.email.equals(pagadoPor, ignoreCase = true) }
+    }
     val availableCategories = remember(tipo, categoria, expenseCategories, incomeCategories) {
         val base = if (tipo == TipoMovimiento.INGRESO) incomeCategories else expenseCategories
         if (categoria.isNotBlank() && base.none { it.equals(categoria, ignoreCase = true) }) {
@@ -144,16 +159,19 @@ internal fun MovimientoEditorDialog(
     }
     val hasNegativePorcentaje = parsedPorcentajes.values.any { it < 0.0 }
     val porcentajeSum = parsedPorcentajes.values.sum()
-    val isPorcentajeValid = modoReparto != ModoReparto.PORCENTAJE ||
+    val isPorcentajeValid = isTransferencia ||
+        modoReparto != ModoReparto.PORCENTAJE ||
         (!hasNegativePorcentaje && abs(porcentajeSum - 100.0) <= 0.01)
+    val isReceptorValid = !isTransferencia ||
+        (receptorEmail.isNotBlank() && !receptorEmail.equals(pagadoPor, ignoreCase = true))
 
     val canSave = montoParsed > 0.0 &&
         tipoCambioEffective > 0.0 &&
         isMontoClpValid &&
         montoClp > 0L &&
         pagadoPor.isNotBlank() &&
-        categoria.isNotBlank() &&
-        descripcion.isNotBlank() &&
+        isReceptorValid &&
+        (isTransferencia || (categoria.isNotBlank() && descripcion.isNotBlank())) &&
         isPorcentajeValid
 
     if (showDatePicker) {
@@ -197,7 +215,8 @@ internal fun MovimientoEditorDialog(
             ) {
                 val tipoOptions = listOf(
                     TipoMovimiento.GASTO to "Gasto",
-                    TipoMovimiento.INGRESO to "Ingreso"
+                    TipoMovimiento.INGRESO to "Ingreso",
+                    TipoMovimiento.TRANSFERENCIA to "Transferencia"
                 )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     tipoOptions.forEachIndexed { index, (option, label) ->
@@ -206,13 +225,36 @@ internal fun MovimientoEditorDialog(
                             onClick = {
                                 if (tipo != option) {
                                     tipo = option
-                                    val nextCats = if (option == TipoMovimiento.INGRESO) {
-                                        incomeCategories
-                                    } else {
-                                        expenseCategories
-                                    }
-                                    if (nextCats.none { it.equals(categoria, ignoreCase = true) }) {
-                                        categoria = nextCats.firstOrNull().orEmpty()
+                                    when (option) {
+                                        TipoMovimiento.TRANSFERENCIA -> {
+                                            categoria = Constants.CATEGORY_TRANSFERENCIA
+                                            if (receptorEmail.isBlank() ||
+                                                receptorEmail.equals(pagadoPor, ignoreCase = true)
+                                            ) {
+                                                receptorEmail = effectiveMembers.firstOrNull {
+                                                    !it.email.equals(pagadoPor, ignoreCase = true)
+                                                }?.email.orEmpty()
+                                            }
+                                        }
+
+                                        TipoMovimiento.INGRESO -> {
+                                            if (incomeCategories.none {
+                                                    it.equals(categoria, ignoreCase = true)
+                                                }
+                                            ) {
+                                                categoria = incomeCategories.firstOrNull().orEmpty()
+                                            }
+                                        }
+
+                                        TipoMovimiento.GASTO -> {
+                                            if (expenseCategories.none {
+                                                    it.equals(categoria, ignoreCase = true)
+                                                }
+                                            ) {
+                                                categoria =
+                                                    expenseCategories.firstOrNull().orEmpty()
+                                            }
+                                        }
                                     }
                                 }
                             },
@@ -242,7 +284,11 @@ internal fun MovimientoEditorDialog(
                 }
 
                 Text(
-                    text = if (tipo == TipoMovimiento.INGRESO) "Aportado por" else "Pagado por",
+                    text = when (tipo) {
+                        TipoMovimiento.TRANSFERENCIA -> "Remitente (quien paga)"
+                        TipoMovimiento.INGRESO -> "Aportado por"
+                        TipoMovimiento.GASTO -> "Pagado por"
+                    },
                     style = MaterialTheme.typography.labelLarge
                 )
                 FlowRow(
@@ -254,6 +300,11 @@ internal fun MovimientoEditorDialog(
                             selected = pagadoPor.equals(member.email, ignoreCase = true),
                             onClick = {
                                 pagadoPor = member.email
+                                if (receptorEmail.equals(member.email, ignoreCase = true)) {
+                                    receptorEmail = effectiveMembers.firstOrNull {
+                                        !it.email.equals(member.email, ignoreCase = true)
+                                    }?.email.orEmpty()
+                                }
                                 saveError = null
                             },
                             label = { Text(member.displayName) }
@@ -261,34 +312,67 @@ internal fun MovimientoEditorDialog(
                     }
                 }
 
-                ExposedDropdownMenuBox(
-                    expanded = categoryExpanded,
-                    onExpandedChange = { categoryExpanded = it }
-                ) {
+                if (isTransferencia) {
+                    Text(
+                        text = "Receptor (quien recibe)",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        availableReceptores.forEach { member ->
+                            FilterChip(
+                                selected = receptorEmail.equals(member.email, ignoreCase = true),
+                                onClick = {
+                                    receptorEmail = member.email
+                                    saveError = null
+                                },
+                                label = { Text(member.displayName) }
+                            )
+                        }
+                    }
+
                     OutlinedTextField(
-                        value = categoria,
+                        value = Constants.CATEGORY_TRANSFERENCIA,
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Categoría") },
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    ExposedDropdownMenu(
+                } else {
+                    ExposedDropdownMenuBox(
                         expanded = categoryExpanded,
-                        onDismissRequest = { categoryExpanded = false }
+                        onExpandedChange = { categoryExpanded = it }
                     ) {
-                        availableCategories.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(option) },
-                                onClick = {
-                                    categoria = option
-                                    categoryExpanded = false
-                                }
-                            )
+                        OutlinedTextField(
+                            value = categoria,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Categoría") },
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(
+                                    expanded = categoryExpanded
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        )
+                        ExposedDropdownMenu(
+                            expanded = categoryExpanded,
+                            onDismissRequest = { categoryExpanded = false }
+                        ) {
+                            availableCategories.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option) },
+                                    onClick = {
+                                        categoria = option
+                                        categoryExpanded = false
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -296,7 +380,9 @@ internal fun MovimientoEditorDialog(
                 OutlinedTextField(
                     value = descripcion,
                     onValueChange = { descripcion = it },
-                    label = { Text("Descripción") },
+                    label = {
+                        Text(if (isTransferencia) "Descripción (opcional)" else "Descripción")
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -345,63 +431,67 @@ internal fun MovimientoEditorDialog(
                     color = MaterialTheme.colorScheme.primary
                 )
 
-                Text("Modo de reparto", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ModoReparto.selectableModes.forEach { modo ->
-                        FilterChip(
-                            selected = modoReparto == modo,
-                            onClick = {
-                                modoReparto = modo
-                                saveError = null
-                                if (modo == ModoReparto.PORCENTAJE &&
-                                    effectiveMembers.isNotEmpty() &&
-                                    porcentajesInput.values.all { it.isBlank() }
-                                ) {
-                                    val eq = RepartoCalculator.calcularDetalleReparto(
-                                        modo = ModoReparto.IGUALES,
-                                        integrantes = effectiveMembers,
-                                        pagadoPorEmail = pagadoPor
-                                    )
-                                    porcentajesInput = eq.mapValues { (_, v) ->
-                                        "%.2f".format(v).replace(",", ".")
+                if (!isTransferencia) {
+                    Text("Modo de reparto", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ModoReparto.selectableModes.forEach { modo ->
+                            FilterChip(
+                                selected = modoReparto == modo,
+                                onClick = {
+                                    modoReparto = modo
+                                    saveError = null
+                                    if (modo == ModoReparto.PORCENTAJE &&
+                                        effectiveMembers.isNotEmpty() &&
+                                        porcentajesInput.values.all { it.isBlank() }
+                                    ) {
+                                        val eq = RepartoCalculator.calcularDetalleReparto(
+                                            modo = ModoReparto.IGUALES,
+                                            integrantes = effectiveMembers,
+                                            pagadoPorEmail = pagadoPor
+                                        )
+                                        porcentajesInput = eq.mapValues { (_, v) ->
+                                            "%.2f".format(v).replace(",", ".")
+                                        }
                                     }
-                                }
-                            },
-                            label = { Text(modo.sheetValue) }
-                        )
-                    }
-                }
-
-                if (modoReparto == ModoReparto.PORCENTAJE) {
-                    effectiveMembers.forEach { member ->
-                        OutlinedTextField(
-                            value = porcentajesInput[member.email].orEmpty(),
-                            onValueChange = { v ->
-                                porcentajesInput = porcentajesInput + (member.email to v)
-                                saveError = null
-                            },
-                            label = { Text("% ${member.displayName}") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (!isPorcentajeValid) {
-                        val errorText = if (hasNegativePorcentaje) {
-                            "Los porcentajes no pueden ser negativos."
-                        } else {
-                            "Los porcentajes deben sumar 100% (actual: ${"%.2f".format(
-                                porcentajeSum
-                            )}%)."
+                                },
+                                label = { Text(modo.sheetValue) }
+                            )
                         }
-                        Text(
-                            text = errorText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
+                    }
+
+                    if (modoReparto == ModoReparto.PORCENTAJE) {
+                        effectiveMembers.forEach { member ->
+                            OutlinedTextField(
+                                value = porcentajesInput[member.email].orEmpty(),
+                                onValueChange = { v ->
+                                    porcentajesInput = porcentajesInput + (member.email to v)
+                                    saveError = null
+                                },
+                                label = { Text("% ${member.displayName}") },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal
+                                ),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (!isPorcentajeValid) {
+                            val errorText = if (hasNegativePorcentaje) {
+                                "Los porcentajes no pueden ser negativos."
+                            } else {
+                                "Los porcentajes deben sumar 100% (actual: ${"%.2f".format(
+                                    porcentajeSum
+                                )}%)."
+                            }
+                            Text(
+                                text = errorText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 }
 
@@ -418,35 +508,54 @@ internal fun MovimientoEditorDialog(
             TextButton(
                 enabled = canSave,
                 onClick = {
-                    val splitChanged = modoReparto != initialNormalizedModo ||
-                        (
-                            modoReparto == ModoReparto.PERSONAL &&
-                                !pagadoPor.equals(initial.pagadoPor, ignoreCase = true)
-                            ) ||
-                        (
-                            modoReparto == ModoReparto.PORCENTAJE &&
-                                porcentajesInput != initialPorcentajesMap
-                            )
-
                     val resolvedModo: ModoReparto
                     val resolvedDetalleJson: String
-                    if (!splitChanged && initial.detalleRepartoJson.isNotBlank()) {
-                        resolvedModo = initial.modoReparto
-                        resolvedDetalleJson = initial.detalleRepartoJson
+                    val resolvedCategoria: String
+                    val resolvedDescripcion: String
+
+                    if (isTransferencia) {
+                        val receptorName = effectiveMembers.firstOrNull {
+                            it.email.equals(receptorEmail, ignoreCase = true)
+                        }?.displayName ?: receptorEmail
+                        resolvedModo = ModoReparto.TRANSFERENCIA
+                        resolvedDetalleJson = RepartoCalculator.toJson(
+                            linkedMapOf(receptorEmail.trim() to 100.0)
+                        )
+                        resolvedCategoria = Constants.CATEGORY_TRANSFERENCIA
+                        resolvedDescripcion = descripcion.trim()
+                            .ifBlank { "Transferencia a $receptorName" }
                     } else {
-                        resolvedModo = modoReparto
-                        val detalle = try {
-                            RepartoCalculator.calcularDetalleReparto(
-                                modo = modoReparto,
-                                integrantes = effectiveMembers,
-                                pagadoPorEmail = pagadoPor,
-                                porcentajesManuales = parsedPorcentajes
-                            )
-                        } catch (e: IllegalArgumentException) {
-                            saveError = e.message ?: "Reparto inválido."
-                            return@TextButton
+                        val splitChanged = tipo != initial.tipoMovimiento ||
+                            modoReparto != initialNormalizedModo ||
+                            (
+                                modoReparto == ModoReparto.PERSONAL &&
+                                    !pagadoPor.equals(initial.pagadoPor, ignoreCase = true)
+                                ) ||
+                            (
+                                modoReparto == ModoReparto.PORCENTAJE &&
+                                    porcentajesInput != initialPorcentajesMap
+                                )
+
+                        if (!splitChanged && initial.detalleRepartoJson.isNotBlank()) {
+                            resolvedModo = initial.modoReparto
+                            resolvedDetalleJson = initial.detalleRepartoJson
+                        } else {
+                            resolvedModo = modoReparto
+                            val detalle = try {
+                                RepartoCalculator.calcularDetalleReparto(
+                                    modo = modoReparto,
+                                    integrantes = effectiveMembers,
+                                    pagadoPorEmail = pagadoPor,
+                                    porcentajesManuales = parsedPorcentajes
+                                )
+                            } catch (e: IllegalArgumentException) {
+                                saveError = e.message ?: "Reparto inválido."
+                                return@TextButton
+                            }
+                            resolvedDetalleJson = RepartoCalculator.toJson(detalle)
                         }
-                        resolvedDetalleJson = RepartoCalculator.toJson(detalle)
+                        resolvedCategoria = categoria
+                        resolvedDescripcion = descripcion.trim()
                     }
 
                     val mesAnio = runCatching { DateTimeUtils.deriveMesAnio(fechaIso) }
@@ -456,8 +565,8 @@ internal fun MovimientoEditorDialog(
                             fecha = fechaIso,
                             mesAnio = mesAnio,
                             pagadoPor = pagadoPor,
-                            categoria = categoria,
-                            descripcion = descripcion.trim(),
+                            categoria = resolvedCategoria,
+                            descripcion = resolvedDescripcion,
                             moneda = moneda,
                             montoOriginal = montoParsed,
                             tipoCambio = tipoCambioEffective,

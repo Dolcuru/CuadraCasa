@@ -34,24 +34,36 @@ import cl.cuadracasa.app.ui.theme.semanticColors
 fun MovimientoCard(
     movimiento: Movimiento,
     payerDisplayName: String,
+    recipientDisplayName: String? = null,
     isPending: Boolean = false,
     actionsEnabled: Boolean = true,
     onEditClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null
 ) {
     val isIngreso = movimiento.tipoMovimiento == TipoMovimiento.INGRESO
+    val isTransferencia = movimiento.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
     val amountText = if (isIngreso) {
         "+${ValidationUtils.formatClp(movimiento.montoClp)}"
     } else {
         ValidationUtils.formatClp(movimiento.montoClp)
     }
-    val amountColor = if (isIngreso) {
-        MaterialTheme.semanticColors.positive
-    } else {
-        MaterialTheme.colorScheme.onSurface
+    val amountColor = when {
+        isIngreso -> MaterialTheme.semanticColors.positive
+        isTransferencia -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurface
     }
-    val actorLabel = if (isIngreso) "Aportó $payerDisplayName" else "Pagó $payerDisplayName"
+    val actorLabel = when {
+        isTransferencia && !recipientDisplayName.isNullOrBlank() ->
+            "De $payerDisplayName a $recipientDisplayName"
+
+        isTransferencia -> "De $payerDisplayName"
+
+        isIngreso -> "Aportó $payerDisplayName"
+
+        else -> "Pagó $payerDisplayName"
+    }
     val modoLabel = when {
+        isTransferencia -> "Transferencia"
         isIngreso && movimiento.modoReparto == ModoReparto.INGRESO -> "Ingreso"
         isIngreso -> "Ingreso (${movimiento.modoReparto.sheetValue})"
         else -> movimiento.modoReparto.sheetValue

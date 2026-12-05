@@ -82,6 +82,7 @@ class RepartoCalculatorTest {
         assertEquals(ModoReparto.PERSONAL, ModoReparto.fromSheetValue("Personal"))
         assertEquals(ModoReparto.CIEN_COMUN, ModoReparto.fromSheetValue("100% Común"))
         assertEquals(ModoReparto.INGRESO, ModoReparto.fromSheetValue("Ingreso"))
+        assertEquals(ModoReparto.TRANSFERENCIA, ModoReparto.fromSheetValue("Transferencia"))
     }
 
     @Test

@@ -10,6 +10,7 @@ import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.SyncScheduler
+import cl.cuadracasa.app.domain.logic.RepartoCalculator
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
@@ -52,6 +53,13 @@ data class DatosUiState(
         return memberNamesByEmail[key]?.takeIf { it.isNotBlank() } ?: emailOrLabel
     }
 
+    fun recipientDisplayNameFor(movimiento: Movimiento): String? {
+        if (movimiento.tipoMovimiento != TipoMovimiento.TRANSFERENCIA) return null
+        val emails = RepartoCalculator.fromJson(movimiento.detalleRepartoJson).keys
+        if (emails.isEmpty()) return null
+        return emails.joinToString(", ") { displayNameFor(it) }
+    }
+
     val filteredPending: List<Movimiento> by lazy { applyFilters(pendingMovimientos) }
 
     val filteredSynced: List<Movimiento> by lazy { applyFilters(syncedMovimientos) }
@@ -65,15 +73,21 @@ data class DatosUiState(
             MovimientoFilter.INGRESOS -> source.filter {
                 it.tipoMovimiento == TipoMovimiento.INGRESO
             }
+
+            MovimientoFilter.TRANSFERENCIAS -> source.filter {
+                it.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
+            }
         }
         val query = searchQuery.trim().lowercase()
         if (query.isBlank()) return byType
         return byType.filter { m ->
+            val recipientName = recipientDisplayNameFor(m).orEmpty()
             m.descripcion.lowercase().contains(query) ||
                 m.categoria.lowercase().contains(query) ||
                 m.fecha.lowercase().contains(query) ||
                 m.pagadoPor.lowercase().contains(query) ||
-                displayNameFor(m.pagadoPor).lowercase().contains(query)
+                displayNameFor(m.pagadoPor).lowercase().contains(query) ||
+                recipientName.lowercase().contains(query)
         }
     }
 }

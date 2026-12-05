@@ -273,6 +273,52 @@ class ResumenCalculatorTest {
         assertEquals(TipoMovimiento.GASTO, TipoMovimiento.fromSheetValue("GASTO"))
         assertEquals(TipoMovimiento.INGRESO, TipoMovimiento.fromSheetValue("INGRESO"))
         assertEquals(TipoMovimiento.INGRESO, TipoMovimiento.fromSheetValue("ingreso"))
+        assertEquals(TipoMovimiento.TRANSFERENCIA, TipoMovimiento.fromSheetValue("TRANSFERENCIA"))
+        assertEquals(TipoMovimiento.TRANSFERENCIA, TipoMovimiento.fromSheetValue("transferencia"))
+    }
+
+    @Test
+    fun `transferencias no alteran gastos ingresos ni aportes del resumen`() {
+        val today = LocalDate.of(2026, 12, 15)
+        val integrantes = listOf(
+            Integrante("ana@hogar.cl", "Ana"),
+            Integrante("beto@hogar.cl", "Beto")
+        )
+        val movimientos = listOf(
+            mov("g1", "2026-12-01", "2026-12", "ana@hogar.cl", "Supermercado", 40_000L),
+            mov(
+                "i1",
+                "2026-12-01",
+                "2026-12",
+                "ana@hogar.cl",
+                "Sueldo",
+                500_000L,
+                TipoMovimiento.INGRESO
+            ),
+            mov(
+                "t1",
+                "2026-12-02",
+                "2026-12",
+                "beto@hogar.cl",
+                "Transferencia",
+                20_000L,
+                TipoMovimiento.TRANSFERENCIA
+            )
+        )
+
+        val result = ResumenCalculator.calcular(
+            movimientos = movimientos,
+            presupuestoMesActual = emptyList(),
+            integrantes = integrantes,
+            today = today
+        )
+
+        assertEquals(40_000L, result.gastosMesClp)
+        assertEquals(500_000L, result.ingresosMesClp)
+        assertEquals(460_000L, result.balanceNetoMesClp)
+        assertEquals(1, result.topCategoriasGasto.size)
+        assertEquals("Supermercado", result.topCategoriasGasto.first().categoria)
+        assertEquals(0L, result.aportesPorIntegrante.first { it.email == "beto@hogar.cl" }.montoClp)
     }
 
     @Test
