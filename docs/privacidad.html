@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Política de Privacidad — CuadraCasa</title>
+  <meta name="description" content="Política de Privacidad de CuadraCasa, aplicación Android en prueba abierta sincronizada con Google Sheets.">
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="index.html">
+        <img src="logo.png" alt="Logotipo de CuadraCasa">
+        <span class="brand-name">CuadraCasa</span>
+      </a>
+      <nav aria-label="Navegación principal">
+        <a href="index.html">Inicio</a>
+        <a href="privacidad.html" aria-current="page">Política de Privacidad</a>
+        <a href="terminos.html">Condiciones del Servicio</a>
+      </nav>
+    </header>
+
+    <main>
+      <span class="badge">Prueba abierta (Open Beta)</span>
+      <h1>Política de Privacidad</h1>
+      <p class="meta">Última actualización: diciembre de 2026 · Desarrollador: CuadraCasa (<a href="mailto:dolcuru@gmail.com">dolcuru@gmail.com</a>)</p>
+
+      <p>
+        En <strong>CuadraCasa</strong> respetamos tu privacidad. Esta aplicación funciona directamente entre tu dispositivo Android y tu propia cuenta de Google Drive / Google Sheets, sin servidores propios que almacenen tus datos personales ni financieros.
+      </p>
+
+      <h2>1. Datos a los que accede la aplicación</h2>
+      <p>Cuando inicias sesión con Google, CuadraCasa solicita únicamente los permisos mínimos necesarios para operar:</p>
+      <ul>
+        <li><strong>Perfil básico de Google</strong> (<code>openid</code>, <code>userinfo.email</code>, <code>userinfo.profile</code>): tu nombre y correo electrónico para mostrar tu identidad en la app, registrar quién ingresó cada movimiento y calcular los saldos entre integrantes del hogar.</li>
+        <li><strong>Google Drive (solo archivos de la app)</strong> (<code>drive.file</code>): para crear la hoja de cálculo <em>CuadraCasa_Gastos_Hogar</em> en tu Drive y compartirla con los correos de los integrantes que tú indiques. La app no puede ver ni modificar otros archivos de tu Drive.</li>
+        <li><strong>Google Sheets</strong> (<code>spreadsheets</code>): para leer y escribir gastos, ingresos, transferencias, presupuestos, categorías, integrantes y saldos dentro de la hoja de cálculo vinculada a tu hogar.</li>
+      </ul>
+
+      <h2>2. Dónde se almacenan tus datos</h2>
+      <ul>
+        <li><strong>En tu Google Drive:</strong> la hoja de cálculo pertenece exclusivamente a tu cuenta de Google (o a la del integrante que la compartió contigo).</li>
+        <li><strong>Localmente en tu dispositivo:</strong> CuadraCasa guarda en almacenamiento local (Room y DataStore) tu configuración de sesión, caché temporal de integrantes/tipo de cambio y los movimientos pendientes de sincronizar cuando no tienes conexión.</li>
+        <li><strong>Sin servidores externos:</strong> el desarrollador de CuadraCasa no opera bases de datos externas ni tiene acceso a tus planillas, gastos, ingresos ni saldos.</li>
+      </ul>
+
+      <h2>3. Servicios externos consultados</h2>
+      <p>
+        Al registrar un movimiento en dólares (USD), la aplicación puede consultar el tipo de cambio público del día en <code>mindicador.cl</code>. Esta consulta no incluye ningún dato personal ni financiero del usuario.
+      </p>
+
+      <h2>4. Uso limitado de datos de APIs de Google (Limited Use)</h2>
+      <div class="card card-tint">
+        <p style="margin-bottom: 0;">
+          El uso y la transferencia por parte de CuadraCasa de la información recibida desde las APIs de Google cumple estrictamente con la <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Política de Datos de Usuario de los Servicios API de Google (Google API Services User Data Policy)</a>, incluidos los requisitos de <strong>Uso Limitado (Limited Use)</strong>. CuadraCasa no vende tus datos, no los comparte con terceros, no muestra publicidad basada en tus datos y no los utiliza para entrenar modelos de inteligencia artificial o aprendizaje automático.
+        </p>
+      </div>
+
+      <h2>5. Eliminación de datos y revocación de permisos</h2>
+      <p>Tienes control total sobre tus datos en cualquier momento:</p>
+      <ul>
+        <li>Puedes cerrar sesión o restablecer los datos locales desde la sección <strong>Ajustes</strong> dentro de la aplicación, o desinstalando la app.</li>
+        <li>Puedes eliminar tu hoja de cálculo directamente desde tu Google Drive.</li>
+        <li>Puedes revocar el acceso de CuadraCasa a tu cuenta de Google en cualquier momento desde <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">myaccount.google.com/permissions</a>.</li>
+      </ul>
+
+      <h2>6. Cambios durante la prueba abierta</h2>
+      <p>
+        Mientras CuadraCasa se encuentre en fase de prueba abierta, esta política puede actualizarse para reflejar nuevas funciones. Cualquier cambio se publicará en esta misma página indicando la fecha de actualización.
+      </p>
+
+      <h2>7. Contacto</h2>
+      <p>
+        Si tienes preguntas sobre privacidad o el manejo de tus datos, escríbenos a <a href="mailto:dolcuru@gmail.com">dolcuru@gmail.com</a>.
+      </p>
+    </main>
+
+    <footer>
+      <span>CuadraCasa · Prueba abierta</span>
+      <nav aria-label="Enlaces legales">
+        <a href="index.html">Inicio</a>
+        <a href="terminos.html">Condiciones del Servicio</a>
+        <a href="mailto:dolcuru@gmail.com">Contacto</a>
+      </nav>
+    </footer>
+  </div>
+</body>
+</html>
