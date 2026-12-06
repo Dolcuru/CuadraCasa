@@ -13,5 +13,6 @@ object Routes {
     const val TAB_SALDOS = "tab_saldos"
     const val TAB_CATEGORIAS = "tab_categorias"
     const val TAB_DATOS = "tab_datos"
+    const val TAB_IMPORTAR = "tab_importar"
     const val TAB_CONFIGURACION = "tab_configuracion"
 }

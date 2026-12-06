@@ -90,6 +90,7 @@ fun MainTopBarSection(
     val drawerSectionTitle = when (currentRoute) {
         Routes.TAB_CATEGORIAS -> "Categorías"
         Routes.TAB_DATOS -> "Datos"
+        Routes.TAB_IMPORTAR -> "Importar"
         Routes.TAB_CONFIGURACION -> "Ajustes"
         else -> null
     }

@@ -10,3 +10,8 @@
 
 # org.apache.httpcomponents is intentionally excluded in build.gradle.kts (app uses NetHttpTransport)
 -dontwarn org.apache.http.**
+
+# pdfbox-android optional crypto/awt desktop references not used for text extraction
+-dontwarn org.bouncycastle.**
+-dontwarn com.tom_roush.pdfbox.**
+-dontwarn java.awt.**

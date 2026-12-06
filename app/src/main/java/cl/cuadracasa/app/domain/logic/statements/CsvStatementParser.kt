@@ -1,0 +1,330 @@
+package cl.cuadracasa.app.domain.logic.statements
+
+import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.domain.model.TipoMovimiento
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
+/**
+ * Parser flexible para archivos CSV/TSV:
+ * 1. Formato nativo CuadraCasa (14 columnas A..N, ej. exportaciones o lote consolidado).
+ * 2. Formato genérico de cualquier banco (detecta delimitador `,`, `;` o `\t` y columnas
+ *    Fecha, Descripción/Detalle/Glosa y Cargo/Abono o Monto).
+ */
+object CsvStatementParser : BankStatementParser {
+
+    override val bankName: String = "CSV / Otros bancos"
+
+    private val ISO_DATE_REGEX = Regex("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})")
+    private val DMY_DATE_REGEX = Regex("^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{2,4})")
+
+    override fun supports(fileName: String, text: String): Boolean {
+        val lower = fileName.lowercase()
+        if (lower.endsWith(".csv") || lower.endsWith(".tsv") || lower.endsWith(".txt")) {
+            return true
+        }
+        val firstNonBlank = text.lineSequence().firstOrNull { it.isNotBlank() } ?: return false
+        return firstNonBlank.count { it == ',' || it == ';' || it == '\t' } >= 2
+    }
+
+    override fun parse(
+        fileName: String,
+        text: String,
+        availableExpenseCategories: List<String>,
+        availableIncomeCategories: List<String>
+    ): StatementParseResult {
+        val cleanText = text.removePrefix("\uFEFF")
+        val rawLines = cleanText.lines().filter { it.isNotBlank() }
+        if (rawLines.isEmpty()) {
+            return StatementParseResult(
+                bankName = bankName,
+                sourceKind = StatementSourceKind.CSV_GENERICO,
+                movements = emptyList(),
+                warnings = listOf("El archivo \"$fileName\" está vacío.")
+            )
+        }
+
+        val delimiter = detectDelimiter(rawLines.first())
+        val rows = rawLines.map { splitCsvLine(it, delimiter) }
+        val header = rows.first().map { it.trim().lowercase() }
+
+        return if (isCuadraCasaHeader(header)) {
+            parseCuadraCasaCsv(
+                fileName = fileName,
+                dataRows = rows.drop(1),
+                expenseCategories = availableExpenseCategories,
+                incomeCategories = availableIncomeCategories
+            )
+        } else {
+            parseGenericBankCsv(
+                fileName = fileName,
+                rows = rows,
+                expenseCategories = availableExpenseCategories,
+                incomeCategories = availableIncomeCategories
+            )
+        }
+    }
+
+    private fun isCuadraCasaHeader(header: List<String>): Boolean = header.size >= 10 &&
+        header[0] == "id_uuid" &&
+        header[1] == "fecha" &&
+        header.any { it == "monto_clp" }
+
+    private fun parseCuadraCasaCsv(
+        fileName: String,
+        dataRows: List<List<String>>,
+        expenseCategories: List<String>,
+        incomeCategories: List<String>
+    ): StatementParseResult {
+        val movements = mutableListOf<ParsedStatementMovement>()
+        for (row in dataRows) {
+            if (row.size < 10) continue
+            val uuid = row.getOrNull(0)?.trim().orEmpty()
+            val fechaIso = parseFlexibleDate(row.getOrNull(1).orEmpty()) ?: continue
+            val rawCat = row.getOrNull(4)?.trim().orEmpty()
+            val desc = StatementCategorizer.cleanDescription(row.getOrNull(5).orEmpty())
+            val monto = parseAmountClp(row.getOrNull(9).orEmpty())?.let { abs(it) } ?: continue
+            if (monto <= 0L || desc.isBlank()) continue
+
+            val rawTipo = row.getOrNull(13)?.trim()
+            val tipo = when (TipoMovimiento.fromSheetValue(rawTipo)) {
+                TipoMovimiento.INGRESO -> TipoMovimiento.INGRESO
+                else -> TipoMovimiento.GASTO
+            }
+            val category = rawCat.ifBlank {
+                StatementCategorizer.categorize(
+                    description = desc,
+                    tipo = tipo,
+                    availableExpenseCategories = expenseCategories,
+                    availableIncomeCategories = incomeCategories
+                )
+            }
+            val effectiveUuid = uuid.ifBlank {
+                StatementIdGenerator.deterministicUuid(
+                    "CSV_CC|$fechaIso|${tipo.sheetValue}|$monto|${desc.take(30)}"
+                )
+            }
+            movements.add(
+                ParsedStatementMovement(
+                    idUuid = effectiveUuid,
+                    fechaIso = fechaIso,
+                    descripcion = desc,
+                    montoClp = monto,
+                    tipoMovimiento = tipo,
+                    categoria = category,
+                    sourceLabel = "CSV CuadraCasa",
+                    sourceFileName = fileName
+                )
+            )
+        }
+        return StatementParseResult(
+            bankName = "CuadraCasa CSV",
+            sourceKind = StatementSourceKind.CSV_CUADRACASA,
+            movements = movements
+        )
+    }
+
+    private fun parseGenericBankCsv(
+        fileName: String,
+        rows: List<List<String>>,
+        expenseCategories: List<String>,
+        incomeCategories: List<String>
+    ): StatementParseResult {
+        val headerIdx = rows.indexOfFirst { cols ->
+            val joined = cols.joinToString(" ") { it.lowercase() }
+            "fecha" in joined && (
+                "descrip" in joined ||
+                    "detalle" in joined ||
+                    "glosa" in joined ||
+                    "movimiento" in joined ||
+                    "comercio" in joined ||
+                    "cargo" in joined ||
+                    "monto" in joined
+                )
+        }
+        if (headerIdx < 0) {
+            return StatementParseResult(
+                bankName = bankName,
+                sourceKind = StatementSourceKind.CSV_GENERICO,
+                movements = emptyList(),
+                warnings = listOf(
+                    "No se reconocieron encabezados de Fecha/Descripción/Monto en \"$fileName\"."
+                )
+            )
+        }
+
+        val headers = rows[headerIdx].map { it.trim().lowercase() }
+        val dateCol = headers.indexOfFirst { "fecha" in it }
+        val descCol = headers.indexOfFirst {
+            "descrip" in it || "detalle" in it || "glosa" in it ||
+                "movimiento" in it || "comercio" in it || "concepto" in it
+        }
+        val cargoCol = headers.indexOfFirst {
+            "cargo" in it || "debito" in it || "débito" in it || "egreso" in it || "giro" in it
+        }
+        val abonoCol = headers.indexOfFirst {
+            "abono" in it || "credito" in it || "crédito" in it || "ingreso" in it ||
+                "deposito" in it || "depósito" in it
+        }
+        val montoCol = headers.indexOfFirst {
+            "monto" in it || "importe" in it || "valor" in it
+        }
+
+        if (dateCol < 0 || descCol < 0 || (cargoCol < 0 && abonoCol < 0 && montoCol < 0)) {
+            return StatementParseResult(
+                bankName = bankName,
+                sourceKind = StatementSourceKind.CSV_GENERICO,
+                movements = emptyList(),
+                warnings = listOf(
+                    "Faltan columnas mínimas (Fecha, Descripción y Monto o Cargo/Abono) en " +
+                        "\"$fileName\"."
+                )
+            )
+        }
+
+        val movements = mutableListOf<ParsedStatementMovement>()
+        val skipped = mutableListOf<SkippedStatementLine>()
+
+        for (row in rows.drop(headerIdx + 1)) {
+            val fechaIso = parseFlexibleDate(row.getOrNull(dateCol).orEmpty()) ?: continue
+            val desc = StatementCategorizer.cleanDescription(row.getOrNull(descCol).orEmpty())
+            if (desc.isBlank()) continue
+
+            val (tipo, amount) = if (cargoCol >= 0 || abonoCol >= 0) {
+                val cargo = cargoCol.takeIf { it >= 0 }
+                    ?.let { parseAmountClp(row.getOrNull(it).orEmpty()) }
+                    ?.let(::abs) ?: 0L
+                val abono = abonoCol.takeIf { it >= 0 }
+                    ?.let { parseAmountClp(row.getOrNull(it).orEmpty()) }
+                    ?.let(::abs) ?: 0L
+                when {
+                    cargo > 0L -> TipoMovimiento.GASTO to cargo
+                    abono > 0L -> TipoMovimiento.INGRESO to abono
+                    else -> continue
+                }
+            } else {
+                val signed = parseAmountClp(row.getOrNull(montoCol).orEmpty()) ?: continue
+                if (signed == 0L) continue
+                if (signed < 0L) {
+                    TipoMovimiento.GASTO to abs(signed)
+                } else {
+                    TipoMovimiento.INGRESO to signed
+                }
+            }
+
+            val exclusion = StatementCategorizer.exclusionReasonForCartola(desc)
+            if (exclusion != null) {
+                skipped.add(
+                    SkippedStatementLine(
+                        fileName = fileName,
+                        detail = "$fechaIso · $desc ($amount)",
+                        reason = exclusion
+                    )
+                )
+                continue
+            }
+
+            val category = StatementCategorizer.categorize(
+                description = desc,
+                tipo = tipo,
+                availableExpenseCategories = expenseCategories,
+                availableIncomeCategories = incomeCategories
+            )
+            val uuid = StatementIdGenerator.deterministicUuid(
+                "CSV_GEN|$fechaIso|${tipo.sheetValue}|$amount|${desc.take(30)}"
+            )
+            movements.add(
+                ParsedStatementMovement(
+                    idUuid = uuid,
+                    fechaIso = fechaIso,
+                    descripcion = desc,
+                    montoClp = amount,
+                    tipoMovimiento = tipo,
+                    categoria = category,
+                    sourceLabel = "CSV bancario",
+                    sourceFileName = fileName
+                )
+            )
+        }
+
+        return StatementParseResult(
+            bankName = bankName,
+            sourceKind = StatementSourceKind.CSV_GENERICO,
+            movements = movements,
+            skipped = skipped
+        )
+    }
+
+    private fun detectDelimiter(firstLine: String): Char {
+        val tabs = firstLine.count { it == '\t' }
+        val semis = firstLine.count { it == ';' }
+        val commas = firstLine.count { it == ',' }
+        return when {
+            tabs >= semis && tabs >= commas && tabs > 0 -> '\t'
+            semis >= commas && semis > 0 -> ';'
+            else -> ','
+        }
+    }
+
+    internal fun splitCsvLine(line: String, delimiter: Char): List<String> {
+        val result = mutableListOf<String>()
+        val current = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < line.length) {
+            val ch = line[i]
+            when {
+                ch == '"' -> {
+                    if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
+                        current.append('"')
+                        i++
+                    } else {
+                        inQuotes = !inQuotes
+                    }
+                }
+
+                ch == delimiter && !inQuotes -> {
+                    result.add(current.toString())
+                    current.clear()
+                }
+
+                else -> current.append(ch)
+            }
+            i++
+        }
+        result.add(current.toString())
+        return result
+    }
+
+    internal fun parseFlexibleDate(raw: String): String? {
+        val clean = raw.trim()
+        ISO_DATE_REGEX.find(clean)?.let { m ->
+            val y = m.groupValues[1].toIntOrNull() ?: return null
+            val mo = m.groupValues[2].toIntOrNull() ?: return null
+            val d = m.groupValues[3].toIntOrNull() ?: return null
+            if (mo in 1..12 && d in 1..31) return "%04d-%02d-%02d".format(y, mo, d)
+        }
+        DMY_DATE_REGEX.find(clean)?.let { m ->
+            val d = m.groupValues[1].toIntOrNull() ?: return null
+            val mo = m.groupValues[2].toIntOrNull() ?: return null
+            var y = m.groupValues[3].toIntOrNull() ?: return null
+            if (y < 100) y += 2000
+            if (mo in 1..12 && d in 1..31) return "%04d-%02d-%02d".format(y, mo, d)
+        }
+        return null
+    }
+
+    internal fun parseAmountClp(raw: String): Long? {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return null
+        val isParenthesizedNegative = trimmed.startsWith("(") && trimmed.endsWith(")")
+        val unwrapped = if (isParenthesizedNegative) {
+            trimmed.substring(1, trimmed.length - 1)
+        } else {
+            trimmed
+        }
+        val parsed = ValidationUtils.parseNumber(unwrapped) ?: return null
+        val rounded = parsed.roundToLong()
+        return if (isParenthesizedNegative && rounded > 0L) -rounded else rounded
+    }
+}

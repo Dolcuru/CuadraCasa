@@ -19,6 +19,7 @@ lifecycle = "2.8.7"
 activityCompose = "1.9.3"
 coroutines = "1.9.0"
 gson = "2.11.0"
+pdfboxAndroid = "2.0.27.0"
 junit = "4.13.2"
 ktlintCli = "1.8.0"
 
@@ -62,6 +63,7 @@ google-api-services-sheets = { group = "com.google.apis", name = "google-api-ser
 google-api-services-drive = { group = "com.google.apis", name = "google-api-services-drive", version.ref = "googleDrive" }
 google-http-client-gson = { group = "com.google.http-client", name = "google-http-client-gson", version.ref = "googleHttpClientGson" }
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
+pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 ktlint-cli = { group = "com.pinterest.ktlint", name = "ktlint-cli", version.ref = "ktlintCli" }

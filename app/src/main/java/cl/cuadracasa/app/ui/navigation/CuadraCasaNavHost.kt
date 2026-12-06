@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TableRows
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -82,6 +83,7 @@ import cl.cuadracasa.app.ui.components.MainTopBarSection
 import cl.cuadracasa.app.ui.components.SignOutConfirmDialog
 import cl.cuadracasa.app.ui.data.DatosScreen
 import cl.cuadracasa.app.ui.expense.NuevoGastoScreen
+import cl.cuadracasa.app.ui.imports.ImportarCartolaScreen
 import cl.cuadracasa.app.ui.onboarding.AuthOnboardingViewModel
 import cl.cuadracasa.app.ui.onboarding.CreateSpreadsheetScreen
 import cl.cuadracasa.app.ui.onboarding.LinkSpreadsheetScreen
@@ -107,6 +109,7 @@ private val primaryTabs = listOf(
 private val drawerTabs = listOf(
     MainNavTab(Routes.TAB_CATEGORIAS, "Categorías", Icons.Default.Category),
     MainNavTab(Routes.TAB_DATOS, "Datos", Icons.Default.TableRows),
+    MainNavTab(Routes.TAB_IMPORTAR, "Importar", Icons.Default.UploadFile),
     MainNavTab(Routes.TAB_CONFIGURACION, "Ajustes", Icons.Default.Settings)
 )
 
@@ -668,6 +671,12 @@ private fun MainTabsScaffold(
                                 topBarViewModel.requestDuplicateMovimiento(mov)
                                 navigateToTab(Routes.TAB_REGISTRAR)
                             }
+                        )
+                    }
+                    composable(Routes.TAB_IMPORTAR) {
+                        ImportarCartolaScreen(
+                            onShowSnackbar = onShowSnackbar,
+                            onRequireReauth = onRequireReauth
                         )
                     }
                     composable(Routes.TAB_CONFIGURACION) {

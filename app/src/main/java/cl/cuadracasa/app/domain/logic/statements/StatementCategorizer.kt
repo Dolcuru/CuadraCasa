@@ -1,0 +1,319 @@
+package cl.cuadracasa.app.domain.logic.statements
+
+import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.domain.model.TipoMovimiento
+import java.text.Normalizer
+
+/**
+ * Clasificador y filtro compartido entre bancos para categorizar movimientos de cartolas
+ * y excluir pagos duplicados de tarjeta o traspasos internos.
+ */
+object StatementCategorizer {
+
+    private val FOOTER_GARBAGE_REGEX = Regex("\\(600\\)\\s*686\\s*0888.*")
+    private val PAGE_MARKER_REGEX = Regex("P[áa]gina\\s*\\d+", RegexOption.IGNORE_CASE)
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
+
+    fun cleanDescription(raw: String): String = raw
+        .replace(FOOTER_GARBAGE_REGEX, "")
+        .replace(PAGE_MARKER_REGEX, "")
+        .replace(MULTI_SPACE_REGEX, " ")
+        .trim(' ', '-', '|')
+
+    /**
+     * Devuelve el motivo de exclusión si la línea corresponde a un pago de tarjeta ya detallado
+     * en el estado de TC, un movimiento de línea de crédito, DAP o traspaso propio del titular.
+     */
+    fun exclusionReasonForCartola(
+        description: String,
+        holderNameTokens: List<String> = emptyList()
+    ): String? {
+        val normalized = normalizeUpper(description)
+        return when {
+            "PAGO AUTOMAT. TARJETA CREDITO" in normalized ||
+                "PAGO TARJETA CREDITO" in normalized ||
+                "PAGO TARJETA DE CREDITO" in normalized ->
+                "Pago de tarjeta de crédito (evita duplicar compras del estado TC)"
+
+            "ABONO DESDE LINEA DE CREDITO" in normalized ||
+                "CARGO LC POR FALTA DE FONDOS" in normalized ||
+                "PAGO LINEA DE CREDITO" in normalized ->
+                "Movimiento interno de línea de crédito"
+
+            "INVERSION DAP" in normalized || "PAGO DAP" in normalized ->
+                "Operación de depósito a plazo (DAP)"
+
+            isSelfTransfer(normalized, holderNameTokens) ->
+                "Traspaso entre cuentas propias del titular"
+
+            else -> null
+        }
+    }
+
+    /**
+     * Extrae nombre y primer apellido del titular para detectar traspasos propios automáticamente.
+     */
+    fun extractHolderTokens(holderFullName: String?): List<String> {
+        if (holderFullName.isNullOrBlank()) return emptyList()
+        return normalizeUpper(holderFullName)
+            .split(Regex("[^A-Z]+"))
+            .filter { it.length >= 4 }
+            .distinct()
+    }
+
+    private fun isSelfTransfer(normalizedDesc: String, holderTokens: List<String>): Boolean {
+        if (holderTokens.size < 2) return false
+        val isTransfer = normalizedDesc.contains("TRANSFERENCIA A ") ||
+            normalizedDesc.contains("TRANSFERENCIA DE ") ||
+            normalizedDesc.contains("TRANSF. A ") ||
+            normalizedDesc.contains("TRANSF. DE ")
+        if (!isTransfer) return false
+        val firstName = holderTokens.first()
+        if (!normalizedDesc.contains(firstName)) return false
+        val otherTokens = holderTokens.drop(1)
+        return otherTokens.any { token ->
+            val prefix = token.take(5)
+            prefix.length >= 4 && normalizedDesc.contains(prefix)
+        }
+    }
+
+    fun categorize(
+        description: String,
+        tipo: TipoMovimiento,
+        availableExpenseCategories: List<String> = Constants.DEFAULT_CATEGORIES,
+        availableIncomeCategories: List<String> = Constants.INCOME_CATEGORIES
+    ): String {
+        val u = normalizeUpper(description)
+        if (tipo == TipoMovimiento.INGRESO) {
+            val preferred = when {
+                containsAny(u, "REMUNERACION", "SUELDO", "PENSION") -> "Sueldo / Pensión"
+
+                containsAny(u, "HONORARIO", "BOLETA", "PROVEEDOR") -> "Honorarios / Boletas"
+
+                containsAny(u, "BONO", "AGUINALDO") -> "Bono / Aguinaldo"
+
+                containsAny(u, "FFMM", "FONDO MUTUO", "DIVIDENDO", "ARRIENDO", "INTERES") ->
+                    "Arriendo / Inversiones"
+
+                containsAny(
+                    u,
+                    "DEVOLUCION",
+                    "REEMBOLSO",
+                    "CASHBACK",
+                    "DCTO",
+                    "DESCUENTO",
+                    "COPEC ZERVO",
+                    "ANULACION"
+                ) -> "Reembolso / Devolución"
+
+                else -> "Otro Ingreso"
+            }
+            return resolveAvailableCategory(preferred, availableIncomeCategories, "Otro Ingreso")
+        }
+
+        val preferred = when {
+            containsAny(u, "HIPOTECARIO", "ARRIENDO", "DIVIDENDO") -> "Arriendo/Dividendo"
+
+            containsAny(
+                u,
+                "UNIMARC",
+                "JUMBO",
+                "LIDER",
+                "TOTTUS",
+                "SANTA ISABEL",
+                "ACUENTA",
+                "SPID",
+                "OK MARKET",
+                "MASQUEPAN",
+                "MASQMIGA",
+                "BAKERY",
+                "PANADERIA",
+                "LA CABANA",
+                "VERDULERIA",
+                "CARNICERIA",
+                "ALMACEN",
+                "MINIMARKET",
+                "OXXO",
+                "PRONTO",
+                "LA BICICLETA"
+            ) -> "Supermercado"
+
+            containsAny(
+                u,
+                "GASVALPO",
+                "ESVAL",
+                "CHILQUIN",
+                "GTDMANQU",
+                "ENTEL",
+                "WOM",
+                "MOVISTAR",
+                "VTR",
+                "CLARO",
+                "ENEL",
+                "CGE",
+                "AGUAS ANDINAS",
+                "METROGAS",
+                "LIPIGAS",
+                "GASCO",
+                "ABASTIBLE",
+                "COMUNIDAD EDIF",
+                "PREVIRED",
+                "TESORERIA",
+                "MUNICIPAL",
+                "CONSORCIO",
+                "SEGUR.",
+                "SEG. ",
+                "SEGURO",
+                "COMISION ADMINISTRACION",
+                "IMPUESTO DECRETO LEY",
+                "INTERESES ROTATIVOS",
+                "PAC ITAU",
+                "ADMINIST",
+                "SII TASA"
+            ) || u.startsWith("SII ") -> "Cuentas y Servicios"
+
+            containsAny(
+                u,
+                "SHELL",
+                "COPEC",
+                "PETROBRAS",
+                "ARAMCO",
+                "ENEX",
+                "AUTOPASE",
+                "VESPUCIO",
+                "AUTOPISTACENT",
+                "COSTANER",
+                "AVOAUTOP",
+                "PARKING",
+                "ESTACIONA",
+                "SABA ",
+                "UBER TRIP",
+                "CABIFY",
+                "DIDI",
+                "METRO ",
+                "BIP",
+                "PEAJE",
+                "MI MOTO",
+                "TALLER",
+                "NEUMAT",
+                "PERMISO CIRC",
+                "COMBUSTIBLE",
+                "UBER LAS CONDES",
+                "SERVICIO AUTOM",
+                "HMOTORES"
+            ) -> "Transporte/Bencina"
+
+            containsAny(
+                u,
+                "FARM.",
+                "FARMACIA",
+                "AHUMADA",
+                "CRUZ VERDE",
+                "CRUZVERDE",
+                "C. VERDE",
+                "SALCOBRAND",
+                "DR SIMI",
+                "DOCTOR",
+                "CLINICA",
+                "INTEGRAMEDICA",
+                "MEDS",
+                "DENTAL",
+                "OPTICA",
+                "ISAPRE",
+                "FONASA",
+                "LABORATORIO",
+                "HOSPITAL",
+                "KINESIO",
+                "CONSULTA MED",
+                "SALUD"
+            ) -> "Salud/Farmacia"
+
+            containsAny(
+                u,
+                "GOOGLE PLAY",
+                "YOUTUBE",
+                "NETFLIX",
+                "SPOTIFY",
+                "APPLE.COM",
+                "ICLOUD",
+                "AMAZON PRIME",
+                "PRIME VIDEO",
+                "DISNEY",
+                "OPENAI",
+                "CHATGPT",
+                "CLAUDE",
+                "MICROSOFT",
+                "ADOBE",
+                "PLAYSTATION",
+                "STEAM",
+                "NINTENDO",
+                "CLUB DEPORTIVO",
+                "SMARTFIT",
+                "SPORTLIFE",
+                "SUSCRIP"
+            ) -> "Suscripciones"
+
+            containsAny(
+                u,
+                "UBER EATS",
+                "PEDIDOSYA",
+                "RAPPI",
+                "NIU ",
+                "SUSHI",
+                "BURGER",
+                "MC DONALDS",
+                "MCDONALD",
+                "ARCOS DORADOS",
+                "JOHNNY ROCKETS",
+                "STARBUCKS",
+                "JUAN VALDES",
+                "CAFE ",
+                "RESTAURAN",
+                "GASTRONO",
+                "PIZZA",
+                "CREPERIA",
+                "HELAD",
+                "YOGEN",
+                "CINEMARK",
+                "CINEPOLIS",
+                "HOYTS",
+                "MUSEO",
+                "DECATHLON",
+                "LICORERIA",
+                "BANQUETER",
+                "FOOD",
+                "C.NAVAL",
+                "BE FUN",
+                "ENTRETEN",
+                "HOTEL",
+                "AIRBNB",
+                "LATAM",
+                "SKY AIRLINE",
+                "JETSMART",
+                "TEATRO"
+            ) -> "Ocio/Salidas"
+
+            else -> "Hogar/Mantención"
+        }
+        return resolveAvailableCategory(preferred, availableExpenseCategories, "Hogar/Mantención")
+    }
+
+    private fun resolveAvailableCategory(
+        preferred: String,
+        available: List<String>,
+        fallback: String
+    ): String {
+        if (available.isEmpty()) return preferred
+        available.firstOrNull { it.equals(preferred, ignoreCase = true) }?.let { return it }
+        available.firstOrNull { it.equals(fallback, ignoreCase = true) }?.let { return it }
+        return available.last()
+    }
+
+    private fun containsAny(text: String, vararg keywords: String): Boolean =
+        keywords.any { it in text }
+
+    private fun normalizeUpper(text: String): String {
+        val decomposed = Normalizer.normalize(text, Normalizer.Form.NFD)
+        return decomposed.replace(Regex("\\p{Mn}+"), "").uppercase()
+    }
+}
