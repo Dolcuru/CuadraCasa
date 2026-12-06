@@ -23,13 +23,17 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class MainTopBarUiState(
     val metrics: TopBarLiveMetrics = TopBarLiveMetrics(),
     val usdRate: Double? = null,
-    val isRefreshingUsd: Boolean = false
+    val isRefreshingUsd: Boolean = false,
+    val activeHouseholdName: String? = null,
+    val hasMultipleHouseholds: Boolean = false
 )
 
 @HiltViewModel
@@ -51,12 +55,16 @@ class MainTopBarViewModel @Inject constructor(
     val uiState: StateFlow<MainTopBarUiState> = combine(
         topBarStateRepository.metrics,
         usdRate,
-        isRefreshingUsd
-    ) { metrics, currentUsdRate, refreshingUsd ->
+        isRefreshingUsd,
+        preferencesRepository.activeHouseholdFlow,
+        preferencesRepository.savedHouseholdsFlow
+    ) { metrics, currentUsdRate, refreshingUsd, activeHousehold, savedHouseholds ->
         MainTopBarUiState(
             metrics = metrics,
             usdRate = currentUsdRate,
-            isRefreshingUsd = refreshingUsd
+            isRefreshingUsd = refreshingUsd,
+            activeHouseholdName = activeHousehold?.nombre,
+            hasMultipleHouseholds = savedHouseholds.size > 1
         )
     }.stateIn(
         scope = viewModelScope,
@@ -68,6 +76,16 @@ class MainTopBarViewModel @Inject constructor(
         loadInitialData()
         viewModelScope.observeSyncCompletion(syncStatusRepository) {
             refreshUserBalanceSilently()
+        }
+        viewModelScope.launch {
+            preferencesRepository.spreadsheetIdFlow
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { spreadsheetId ->
+                    if (!spreadsheetId.isNullOrBlank()) {
+                        refreshUserBalanceSilently()
+                    }
+                }
         }
     }
 

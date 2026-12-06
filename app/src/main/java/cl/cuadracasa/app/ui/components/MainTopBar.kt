@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CurrencyExchange
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
@@ -267,6 +268,22 @@ private fun SmartUtilityStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // 0. Indicador rápido de la casa activa cuando hay 2 o más casas guardadas
+        val activeHouseName = topBarState.activeHouseholdName
+        if (topBarState.hasMultipleHouseholds && !activeHouseName.isNullOrBlank()) {
+            UtilityChip(
+                text = activeHouseName,
+                icon = Icons.Default.Home,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                onClick = {
+                    if (currentRoute != Routes.TAB_CONFIGURACION) {
+                        onNavigateToRoute(Routes.TAB_CONFIGURACION)
+                    }
+                }
+            )
+        }
+
         // 1. Acción contextual según la pestaña activa
         when (currentRoute) {
             Routes.TAB_RESUMEN -> {

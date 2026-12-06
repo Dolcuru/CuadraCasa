@@ -5,6 +5,7 @@ import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.local.PreferencesRepository
+import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.domain.model.Integrante
 import com.google.api.services.drive.Drive
 import com.google.api.services.drive.model.Permission
@@ -135,7 +136,8 @@ class HouseholdConfigRepository @Inject constructor(
     suspend fun createHouseholdSpreadsheet(
         creatorEmail: String,
         creatorName: String,
-        additionalEmails: List<String>
+        additionalEmails: List<String>,
+        houseName: String? = null
     ): CreateSpreadsheetResult {
         val cleanCreatorEmail = creatorEmail.trim()
         if (cleanCreatorEmail.isBlank()) {
@@ -152,10 +154,11 @@ class HouseholdConfigRepository @Inject constructor(
 
         val sheets = apiExecutor.sheets()
         val drive = apiExecutor.drive()
+        val spreadsheetTitle = HogarOrigen.buildSpreadsheetTitle(houseName)
 
         val createdId = apiExecutor.executeApi {
             val spreadsheet = Spreadsheet()
-                .setProperties(SpreadsheetProperties().setTitle(Constants.SPREADSHEET_TITLE))
+                .setProperties(SpreadsheetProperties().setTitle(spreadsheetTitle))
                 .setSheets(
                     listOf(
                         Constants.SHEET_MOVIMIENTOS,
@@ -233,9 +236,10 @@ class HouseholdConfigRepository @Inject constructor(
                 sheets.spreadsheets().values().batchUpdate(createdId, userEnteredBatch).execute()
             }
 
-            preferencesRepository.saveSpreadsheetId(createdId)
+            preferencesRepository.saveSpreadsheetId(createdId, householdName = houseName)
             preferencesRepository.saveCachedMembers(initialMembers)
             bumpConfigVersion()
+            sheetsRepository.notifyDataSourceChanged()
         } catch (error: Throwable) {
             Log.e(
                 TAG,
@@ -267,7 +271,8 @@ class HouseholdConfigRepository @Inject constructor(
     suspend fun linkExistingSpreadsheet(
         spreadsheetId: String,
         userEmail: String,
-        userName: String
+        userName: String,
+        houseName: String? = null
     ) {
         val sheets = apiExecutor.sheets()
         val cachedMembers = apiExecutor.executeApi {
@@ -344,11 +349,12 @@ class HouseholdConfigRepository @Inject constructor(
             emptyList()
         }
 
-        preferencesRepository.saveSpreadsheetId(spreadsheetId)
+        preferencesRepository.saveSpreadsheetId(spreadsheetId, householdName = houseName)
         if (cachedMembers.isNotEmpty()) {
             preferencesRepository.saveCachedMembers(cachedMembers)
         }
         bumpConfigVersion()
+        sheetsRepository.notifyDataSourceChanged()
     }
 
     /** Lee Configuracion!A2:C12 directamente desde Google Sheets y actualiza caché local. */
@@ -594,6 +600,7 @@ class HouseholdConfigRepository @Inject constructor(
             ).execute()
         }
         bumpConfigVersion()
+        sheetsRepository.notifyDataSourceChanged()
     }
 
     private suspend fun shareEmailsBestEffort(

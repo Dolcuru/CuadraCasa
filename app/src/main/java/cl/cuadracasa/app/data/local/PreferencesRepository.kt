@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import cl.cuadracasa.app.domain.logic.CategoryHistoryMatcher
 import cl.cuadracasa.app.domain.model.GastoPlantilla
+import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
@@ -43,9 +44,23 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         val LAST_MODO_REPARTO = stringPreferencesKey("last_modo_reparto")
         val EXPENSE_TEMPLATES_JSON = stringPreferencesKey("expense_templates_json")
         val CATEGORY_HISTORY_JSON = stringPreferencesKey("category_history_json")
+        val SAVED_HOUSEHOLDS_JSON = stringPreferencesKey("saved_households_json")
     }
 
     val spreadsheetIdFlow: Flow<String?> = dataStore.data.map { it[Keys.SPREADSHEET_ID] }
+    val savedHouseholdsFlow: Flow<List<HogarOrigen>> = dataStore.data.map { prefs ->
+        val stored = parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty())
+        HogarOrigen.ensureActiveIncluded(stored, prefs[Keys.SPREADSHEET_ID])
+    }
+    val activeHouseholdFlow: Flow<HogarOrigen?> = dataStore.data.map { prefs ->
+        val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+        if (activeId.isBlank()) return@map null
+        val households = HogarOrigen.ensureActiveIncluded(
+            parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty()),
+            activeId
+        )
+        households.firstOrNull { it.spreadsheetId == activeId }
+    }
     val userEmailFlow: Flow<String?> = dataStore.data.map { it[Keys.USER_EMAIL] }
     val userNameFlow: Flow<String?> = dataStore.data.map { it[Keys.USER_NAME] }
     val themeModeFlow: Flow<ThemeMode> = dataStore.data.map {
@@ -73,9 +88,45 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
 
     suspend fun getSpreadsheetId(): String? = spreadsheetIdFlow.first()
 
-    suspend fun saveSpreadsheetId(spreadsheetId: String) {
+    suspend fun saveSpreadsheetId(spreadsheetId: String, householdName: String? = null) {
+        val cleanId = spreadsheetId.trim()
+        if (cleanId.isBlank()) return
         dataStore.edit { prefs ->
-            prefs[Keys.SPREADSHEET_ID] = spreadsheetId.trim()
+            val previousId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+            val stored = parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty())
+            val withPrevious = HogarOrigen.ensureActiveIncluded(stored, previousId)
+            val updated = HogarOrigen.upsert(
+                current = withPrevious,
+                spreadsheetId = cleanId,
+                nombre = householdName
+            )
+            prefs[Keys.SPREADSHEET_ID] = cleanId
+            prefs[Keys.SAVED_HOUSEHOLDS_JSON] = serializeSavedHouseholds(updated)
+        }
+    }
+
+    suspend fun renameHousehold(spreadsheetId: String, newName: String) {
+        val cleanId = spreadsheetId.trim()
+        val cleanName = newName.trim()
+        if (cleanId.isBlank() || cleanName.isBlank()) return
+        dataStore.edit { prefs ->
+            val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+            val stored = parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty())
+            val ensured = HogarOrigen.ensureActiveIncluded(stored, activeId)
+            val updated = HogarOrigen.rename(ensured, cleanId, cleanName)
+            prefs[Keys.SAVED_HOUSEHOLDS_JSON] = serializeSavedHouseholds(updated)
+        }
+    }
+
+    suspend fun removeHousehold(spreadsheetId: String) {
+        val cleanId = spreadsheetId.trim()
+        if (cleanId.isBlank()) return
+        dataStore.edit { prefs ->
+            val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+            val stored = parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty())
+            val ensured = HogarOrigen.ensureActiveIncluded(stored, activeId)
+            val updated = HogarOrigen.remove(ensured, cleanId, activeId)
+            prefs[Keys.SAVED_HOUSEHOLDS_JSON] = serializeSavedHouseholds(updated)
         }
     }
 
@@ -293,6 +344,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
     suspend fun clearSession() {
         dataStore.edit { prefs ->
             prefs.remove(Keys.SPREADSHEET_ID)
+            prefs.remove(Keys.SAVED_HOUSEHOLDS_JSON)
             prefs.remove(Keys.USER_EMAIL)
             prefs.remove(Keys.USER_NAME)
             prefs.remove(Keys.CACHED_MEMBERS_JSON)
@@ -309,5 +361,34 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
     companion object {
         private const val MAX_EXPENSE_TEMPLATES = 15
         private const val MAX_CATEGORY_HISTORY = 100
+
+        internal fun parseSavedHouseholds(raw: String): List<HogarOrigen> {
+            if (raw.isBlank()) return emptyList()
+            return runCatching {
+                val array = JsonParser.parseString(raw).asJsonArray
+                array.mapNotNull { element ->
+                    val obj = element.asJsonObject
+                    val id = obj.get("spreadsheetId")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                        .orEmpty()
+                    if (id.isBlank()) return@mapNotNull null
+                    val name = obj.get("nombre")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                        .orEmpty().ifBlank { HogarOrigen.DEFAULT_NAME }
+                    HogarOrigen(spreadsheetId = id, nombre = name)
+                }.distinctBy { it.spreadsheetId }
+            }.getOrDefault(emptyList())
+        }
+
+        internal fun serializeSavedHouseholds(households: List<HogarOrigen>): String {
+            val array = JsonArray()
+            households.forEach { house ->
+                array.add(
+                    JsonObject().apply {
+                        addProperty("spreadsheetId", house.spreadsheetId.trim())
+                        addProperty("nombre", house.nombre.trim())
+                    }
+                )
+            }
+            return array.toString()
+        }
     }
 }

@@ -39,6 +39,11 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
         dataVersion++
     }
 
+    /** Invalida las cachés de las pestañas operativas al cambiar o reiniciar la planilla activa. */
+    fun notifyDataSourceChanged() {
+        bumpDataVersion()
+    }
+
     companion object {
         private val FORMULA_PREFIXES = charArrayOf('=', '+', '-', '@')
 

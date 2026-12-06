@@ -8,12 +8,16 @@ import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.ThemeMode
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
+import cl.cuadracasa.app.data.remote.HouseholdFullException
+import cl.cuadracasa.app.data.remote.MissingEmailException
 import cl.cuadracasa.app.data.remote.SheetAccessDeniedException
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.SyncScheduler
+import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
+import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.math.abs
@@ -33,6 +37,9 @@ data class ConfiguracionUiState(
     val dynamicColor: Boolean = false,
     val enabledBankIds: Set<String> = emptySet(),
     val currentUserEmail: String = "",
+    val currentUserName: String = "",
+    val activeSpreadsheetId: String = "",
+    val savedHouseholds: List<HogarOrigen> = emptyList(),
     val integrantes: List<Integrante> = emptyList(),
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
@@ -51,7 +58,8 @@ class ConfiguracionViewModel @Inject constructor(
     private val sheetsRepository: SheetsRepository,
     private val preferencesRepository: PreferencesRepository,
     private val pendingMovimientoDao: PendingMovimientoDao,
-    private val syncScheduler: SyncScheduler
+    private val syncScheduler: SyncScheduler,
+    private val topBarStateRepository: TopBarStateRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ConfiguracionUiState())
@@ -65,28 +73,287 @@ class ConfiguracionViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            combine(
+            val prefsFlow = combine(
                 preferencesRepository.themeModeFlow,
                 preferencesRepository.dynamicColorFlow,
                 preferencesRepository.userEmailFlow,
+                preferencesRepository.userNameFlow,
                 preferencesRepository.enabledBankNotificationIdsFlow
-            ) { themeMode, dynamicColor, email, enabledBankIds ->
+            ) { themeMode, dynamicColor, email, name, enabledBankIds ->
                 LocalSettingsSnapshot(
                     themeMode = themeMode,
                     dynamicColor = dynamicColor,
                     email = email.orEmpty(),
+                    name = name.orEmpty(),
                     enabledBankIds = enabledBankIds
                 )
-            }.collect { snapshot ->
+            }
+            combine(
+                prefsFlow,
+                preferencesRepository.spreadsheetIdFlow,
+                preferencesRepository.savedHouseholdsFlow
+            ) { snapshot, activeSpreadsheetId, savedHouseholds ->
+                Triple(snapshot, activeSpreadsheetId.orEmpty(), savedHouseholds)
+            }.collect { (snapshot, activeSpreadsheetId, savedHouseholds) ->
                 _uiState.update {
                     it.copy(
                         themeMode = snapshot.themeMode,
                         dynamicColor = snapshot.dynamicColor,
                         currentUserEmail = snapshot.email,
-                        enabledBankIds = snapshot.enabledBankIds
+                        currentUserName = snapshot.name,
+                        enabledBankIds = snapshot.enabledBankIds,
+                        activeSpreadsheetId = activeSpreadsheetId,
+                        savedHouseholds = savedHouseholds
                     )
                 }
             }
+        }
+    }
+
+    fun switchHousehold(target: HogarOrigen, onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+        if (_uiState.value.isSaving) return
+        if (target.spreadsheetId == _uiState.value.activeSpreadsheetId) return
+        val email = _uiState.value.currentUserEmail.trim()
+        val name = _uiState.value.currentUserName.trim()
+        if (email.isBlank()) {
+            emitSnackbar("No se encontró tu correo configurado para validar esta planilla.")
+            return
+        }
+
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+        viewModelScope.launchWithReauthRetry(
+            onRequireReauth = onRequireReauth,
+            onBeforeRetryOrExpire = { _uiState.update { it.copy(isSaving = false) } },
+            onAuthExpired = {
+                _snackbarMessages.emit("Sesión expirada. Reautoriza para cambiar de casa.")
+            }
+        ) {
+            _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+            try {
+                val pendingError = validateHouseholdSwitchAllowed(
+                    pendingMovimientoDao.countPending()
+                )
+                if (pendingError != null) {
+                    _uiState.update { it.copy(isSaving = false) }
+                    _snackbarMessages.emit(pendingError)
+                    return@launchWithReauthRetry
+                }
+
+                householdConfigRepository.linkExistingSpreadsheet(
+                    spreadsheetId = target.spreadsheetId,
+                    userEmail = email,
+                    userName = name,
+                    houseName = target.nombre
+                )
+                topBarStateRepository.clear()
+                val members = householdConfigRepository.getConfiguracion(target.spreadsheetId)
+                lastLoadedAtMillis = System.currentTimeMillis()
+                lastConfigVersion = householdConfigRepository.configVersion
+                _uiState.update {
+                    it.copy(
+                        integrantes = members,
+                        isSaving = false,
+                        errorMessage = null
+                    )
+                }
+                _snackbarMessages.emit("Cambiaste a \"${target.nombre}\".")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: UnauthorizedException) {
+                throw e
+            } catch (e: SheetAccessDeniedException) {
+                _uiState.update { it.copy(isSaving = false) }
+                _snackbarMessages.emit(
+                    e.message ?: "No tienes acceso a la planilla de \"${target.nombre}\"."
+                )
+            } catch (e: HouseholdFullException) {
+                _uiState.update { it.copy(isSaving = false) }
+                _snackbarMessages.emit(e.message ?: "La planilla alcanzó el máximo de integrantes.")
+            } catch (e: MissingEmailException) {
+                _uiState.update { it.copy(isSaving = false) }
+                _snackbarMessages.emit(e.message ?: "Se requiere tu correo para acceder.")
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isSaving = false) }
+                _snackbarMessages.emit(
+                    "No se pudo cambiar a \"${target.nombre}\": ${e.message ?: "Error de conexión"}"
+                )
+            }
+        }
+    }
+
+    fun linkNewHousehold(
+        name: String,
+        url: String,
+        onRequireReauth: (onAuthorized: () -> Unit) -> Unit
+    ) {
+        if (_uiState.value.isSaving) return
+        val cleanName = name.trim()
+        val extractedId = ValidationUtils.extractSpreadsheetId(url)
+        if (cleanName.isBlank()) {
+            emitSnackbar("Ingresa un nombre para identificar esta casa.")
+            return
+        }
+        if (extractedId == null) {
+            emitSnackbar("Ingresa un enlace válido de Google Sheets.")
+            return
+        }
+        val email = _uiState.value.currentUserEmail.trim()
+        val userName = _uiState.value.currentUserName.trim()
+        if (email.isBlank()) {
+            emitSnackbar("No se encontró tu correo configurado para vincular la planilla.")
+            return
+        }
+
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+        viewModelScope.launchWithReauthRetry(
+            onRequireReauth = onRequireReauth,
+            onBeforeRetryOrExpire = { _uiState.update { it.copy(isSaving = false) } },
+            onAuthExpired = {
+                _snackbarMessages.emit("Sesión expirada. Reautoriza para vincular la casa.")
+            }
+        ) {
+            _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+            try {
+                val pendingError = validateHouseholdSwitchAllowed(
+                    pendingMovimientoDao.countPending()
+                )
+                if (pendingError != null) {
+                    _uiState.update { it.copy(isSaving = false) }
+                    _snackbarMessages.emit(pendingError)
+                    return@launchWithReauthRetry
+                }
+
+                householdConfigRepository.linkExistingSpreadsheet(
+                    spreadsheetId = extractedId,
+                    userEmail = email,
+                    userName = userName,
+                    houseName = cleanName
+                )
+                topBarStateRepository.clear()
+                val members = householdConfigRepository.getConfiguracion(extractedId)
+                lastLoadedAtMillis = System.currentTimeMillis()
+                lastConfigVersion = householdConfigRepository.configVersion
+                _uiState.update {
+                    it.copy(
+                        integrantes = members,
+                        isSaving = false,
+                        errorMessage = null
+                    )
+                }
+                _snackbarMessages.emit("Casa \"$cleanName\" vinculada y activada.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: UnauthorizedException) {
+                throw e
+            } catch (e: SheetAccessDeniedException) {
+                _uiState.update { it.copy(isSaving = false) }
+                _snackbarMessages.emit(
+                    e.message ?: "No tienes acceso a esa planilla. Pide permiso de Editor."
+                )
+            } catch (e: HouseholdFullException) {
+                _uiState.update { it.copy(isSaving = false) }
+                _snackbarMessages.emit(e.message ?: "La planilla alcanzó el máximo de integrantes.")
+            } catch (e: MissingEmailException) {
+                _uiState.update { it.copy(isSaving = false) }
+                _snackbarMessages.emit(e.message ?: "Se requiere tu correo para vincular.")
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isSaving = false) }
+                _snackbarMessages.emit(
+                    "No se pudo vincular la planilla: ${e.message ?: "Error de conexión"}"
+                )
+            }
+        }
+    }
+
+    fun createNewHousehold(name: String, onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+        if (_uiState.value.isSaving) return
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) {
+            emitSnackbar("Ingresa un nombre para la nueva casa.")
+            return
+        }
+        val email = _uiState.value.currentUserEmail.trim()
+        val userName = _uiState.value.currentUserName.trim()
+        if (email.isBlank()) {
+            emitSnackbar("No se encontró tu correo configurado para crear la planilla.")
+            return
+        }
+
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+        viewModelScope.launchWithReauthRetry(
+            onRequireReauth = onRequireReauth,
+            onBeforeRetryOrExpire = { _uiState.update { it.copy(isSaving = false) } },
+            onAuthExpired = {
+                _snackbarMessages.emit("Sesión expirada. Reautoriza para crear la nueva casa.")
+            }
+        ) {
+            _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+            try {
+                val pendingError = validateHouseholdSwitchAllowed(
+                    pendingMovimientoDao.countPending()
+                )
+                if (pendingError != null) {
+                    _uiState.update { it.copy(isSaving = false) }
+                    _snackbarMessages.emit(pendingError)
+                    return@launchWithReauthRetry
+                }
+
+                val result = householdConfigRepository.createHouseholdSpreadsheet(
+                    creatorEmail = email,
+                    creatorName = userName,
+                    additionalEmails = emptyList(),
+                    houseName = cleanName
+                )
+                topBarStateRepository.clear()
+                val members = householdConfigRepository.getConfiguracion(result.spreadsheetId)
+                lastLoadedAtMillis = System.currentTimeMillis()
+                lastConfigVersion = householdConfigRepository.configVersion
+                _uiState.update {
+                    it.copy(
+                        integrantes = members,
+                        isSaving = false,
+                        errorMessage = null
+                    )
+                }
+                _snackbarMessages.emit("Casa \"$cleanName\" creada y activada.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: UnauthorizedException) {
+                throw e
+            } catch (e: MissingEmailException) {
+                _uiState.update { it.copy(isSaving = false) }
+                _snackbarMessages.emit(e.message ?: "Se requiere tu correo para crear la planilla.")
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isSaving = false) }
+                _snackbarMessages.emit(
+                    "No se pudo crear la nueva casa: ${e.message ?: "Error de conexión"}"
+                )
+            }
+        }
+    }
+
+    fun renameHousehold(spreadsheetId: String, newName: String) {
+        val cleanName = newName.trim()
+        if (cleanName.isBlank()) {
+            emitSnackbar("El nombre de la casa no puede estar vacío.")
+            return
+        }
+        viewModelScope.launch {
+            preferencesRepository.renameHousehold(spreadsheetId, cleanName)
+            _snackbarMessages.emit("Nombre actualizado a \"$cleanName\".")
+        }
+    }
+
+    fun removeSavedHousehold(spreadsheetId: String) {
+        if (spreadsheetId == _uiState.value.activeSpreadsheetId) {
+            emitSnackbar("No puedes quitar la casa activa. Cambia primero a otra.")
+            return
+        }
+        viewModelScope.launch {
+            preferencesRepository.removeHousehold(spreadsheetId)
+            _snackbarMessages.emit(
+                "Casa quitada de la lista. La planilla en Google Drive no fue eliminada."
+            )
         }
     }
 
@@ -460,10 +727,19 @@ class ConfiguracionViewModel @Inject constructor(
         val themeMode: ThemeMode,
         val dynamicColor: Boolean,
         val email: String,
+        val name: String,
         val enabledBankIds: Set<String>
     )
 
     companion object {
+        internal fun validateHouseholdSwitchAllowed(pendingCount: Int): String? {
+            if (pendingCount > 0) {
+                return "Tienes $pendingCount movimiento(s) pendiente(s) por sincronizar. " +
+                    "Sincroniza antes de cambiar de casa."
+            }
+            return null
+        }
+
         internal fun validateMemberMutationAllowed(
             pendingCount: Int,
             saldoNetoClp: Long?,
