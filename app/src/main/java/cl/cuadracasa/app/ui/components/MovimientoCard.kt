@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Card
@@ -37,6 +38,7 @@ fun MovimientoCard(
     recipientDisplayName: String? = null,
     isPending: Boolean = false,
     actionsEnabled: Boolean = true,
+    onDuplicateClick: (() -> Unit)? = null,
     onEditClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null
 ) {
@@ -68,7 +70,7 @@ fun MovimientoCard(
         isIngreso -> "Ingreso (${movimiento.modoReparto.sheetValue})"
         else -> movimiento.modoReparto.sheetValue
     }
-    val hasActions = onEditClick != null || onDeleteClick != null
+    val hasActions = onDuplicateClick != null || onEditClick != null || onDeleteClick != null
     val itemLabel = movimiento.descripcion.ifBlank { movimiento.categoria }
 
     Card(
@@ -173,6 +175,15 @@ fun MovimientoCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                             )
+                        }
+                        if (onDuplicateClick != null) {
+                            IconButton(onClick = onDuplicateClick, enabled = actionsEnabled) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = "Duplicar $itemLabel",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                         if (onEditClick != null) {
                             IconButton(onClick = onEditClick, enabled = actionsEnabled) {

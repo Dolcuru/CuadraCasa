@@ -71,6 +71,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import cl.cuadracasa.app.data.local.AppShortcutAction
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.ui.balances.SaldosMovimientosScreen
 import cl.cuadracasa.app.ui.budget.PresupuestoScreen
@@ -89,6 +90,7 @@ import cl.cuadracasa.app.ui.summary.ResumenScreen
 import cl.cuadracasa.app.ui.theme.LocalWindowSizeClass
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 private data class MainNavTab(val route: String, val label: String, val icon: ImageVector)
@@ -111,6 +113,7 @@ fun CuadraCasaAppRoot(
     syncStatus: SyncStatus,
     pendingCount: Int,
     externalSnackbarMessages: Flow<String>,
+    sharedPurchaseTextFlow: StateFlow<String?>,
     onboardingViewModel: AuthOnboardingViewModel = hiltViewModel(),
     onRequestGoogleAuth: (onAuthorized: () -> Unit) -> Unit,
     onRetryManualSync: () -> Unit,
@@ -268,6 +271,7 @@ fun CuadraCasaAppRoot(
                     userEmail = uiState.userEmail,
                     syncStatus = syncStatus,
                     pendingCount = pendingCount,
+                    sharedPurchaseTextFlow = sharedPurchaseTextFlow,
                     onShowSnackbar = showSnackbar,
                     onRequireReauth = onRequestGoogleAuth,
                     onRetryManualSync = onRetryManualSync,
@@ -289,6 +293,7 @@ private fun MainTabsScaffold(
     userEmail: String,
     syncStatus: SyncStatus,
     pendingCount: Int,
+    sharedPurchaseTextFlow: StateFlow<String?>,
     onShowSnackbar: (String) -> Unit,
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onRetryManualSync: () -> Unit,
@@ -340,6 +345,33 @@ private fun MainTabsScaffold(
             }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    LaunchedEffect(sharedPurchaseTextFlow) {
+        sharedPurchaseTextFlow.collect { sharedText ->
+            if (!sharedText.isNullOrBlank()) {
+                navigateToTab(Routes.TAB_REGISTRAR)
+            }
+        }
+    }
+
+    LaunchedEffect(topBarViewModel) {
+        topBarViewModel.shortcutAction.collect { pending ->
+            if (pending != null) {
+                when (topBarViewModel.consumeShortcutAction()) {
+                    AppShortcutAction.REGISTRAR -> navigateToTab(Routes.TAB_REGISTRAR)
+
+                    AppShortcutAction.PEGAR_COMPRA -> {
+                        topBarViewModel.requestAutoPasteFromClipboard()
+                        navigateToTab(Routes.TAB_REGISTRAR)
+                    }
+
+                    AppShortcutAction.SALDOS -> navigateToTab(Routes.TAB_SALDOS)
+
+                    null -> Unit
+                }
+            }
         }
     }
 
@@ -567,7 +599,11 @@ private fun MainTabsScaffold(
                     composable(Routes.TAB_RESUMEN) {
                         ResumenScreen(
                             onRequireReauth = onRequireReauth,
-                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) }
+                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
+                            onCategoryClick = { category, month ->
+                                topBarViewModel.requestDatosCategoryFilter(category, month)
+                                navigateToTab(Routes.TAB_DATOS)
+                            }
                         )
                     }
                     composable(Routes.TAB_REGISTRAR) {
@@ -580,6 +616,10 @@ private fun MainTabsScaffold(
                         PresupuestoScreen(
                             onShowSnackbar = onShowSnackbar,
                             onRequireReauth = onRequireReauth,
+                            onCategoryClick = { category, month ->
+                                topBarViewModel.requestDatosCategoryFilter(category, month)
+                                navigateToTab(Routes.TAB_DATOS)
+                            },
                             copyPreviousMonthEvents = copyPreviousBudgetEvents
                         )
                     }
@@ -598,12 +638,18 @@ private fun MainTabsScaffold(
                     composable(Routes.TAB_DATOS) {
                         DatosScreen(
                             onShowSnackbar = onShowSnackbar,
-                            onRequireReauth = onRequireReauth
+                            onRequireReauth = onRequireReauth,
+                            onDuplicateMovimiento = { mov ->
+                                topBarViewModel.requestDuplicateMovimiento(mov)
+                                navigateToTab(Routes.TAB_REGISTRAR)
+                            }
                         )
                     }
                     composable(Routes.TAB_CONFIGURACION) {
                         ConfiguracionScreen(
                             pendingCount = pendingCount,
+                            spreadsheetId = spreadsheetId,
+                            onOpenSpreadsheet = onOpenSpreadsheet,
                             onShowSnackbar = onShowSnackbar,
                             onRequireReauth = onRequireReauth,
                             onSignOut = onSignOut,

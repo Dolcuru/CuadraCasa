@@ -3,6 +3,7 @@ package cl.cuadracasa.app.ui.data
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
@@ -32,6 +33,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class DatosSortOrder(val label: String) {
+    RECIENTES("Más recientes"),
+    MAYOR_MONTO("Mayor monto"),
+    MENOR_MONTO("Menor monto")
+}
+
 data class DatosUiState(
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
@@ -41,6 +48,9 @@ data class DatosUiState(
     val expenseCategories: List<String> = Constants.DEFAULT_CATEGORIES,
     val incomeCategories: List<String> = Constants.INCOME_CATEGORIES,
     val selectedFilter: MovimientoFilter = MovimientoFilter.TODOS,
+    val selectedMonth: String? = null,
+    val selectedPayerEmail: String? = null,
+    val sortOrder: DatosSortOrder = DatosSortOrder.RECIENTES,
     val searchQuery: String = "",
     val errorMessage: String? = null
 ) {
@@ -60,34 +70,110 @@ data class DatosUiState(
         return emails.joinToString(", ") { displayNameFor(it) }
     }
 
+    val availableMonths: List<String> by lazy {
+        buildSet {
+            pendingMovimientos.forEach { if (it.mesAnio.isNotBlank()) add(it.mesAnio) }
+            syncedMovimientos.forEach { if (it.mesAnio.isNotBlank()) add(it.mesAnio) }
+            selectedMonth?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }.sortedDescending()
+    }
+
+    val availablePayers: List<Pair<String, String>> by lazy {
+        val byKey = LinkedHashMap<String, Pair<String, String>>()
+        integrantes.forEach { member ->
+            val key = member.email.trim().lowercase()
+            if (key.isNotBlank() && !byKey.containsKey(key)) {
+                byKey[key] = member.email.trim() to member.displayName
+            }
+        }
+        (pendingMovimientos + syncedMovimientos).forEach { mov ->
+            val email = mov.pagadoPor.trim()
+            val key = email.lowercase()
+            if (key.isNotBlank() && !byKey.containsKey(key)) {
+                byKey[key] = email to displayNameFor(email)
+            }
+        }
+        byKey.values.toList()
+    }
+
     val filteredPending: List<Movimiento> by lazy { applyFilters(pendingMovimientos) }
 
     val filteredSynced: List<Movimiento> by lazy { applyFilters(syncedMovimientos) }
 
+    val filteredAll: List<Movimiento> by lazy { filteredPending + filteredSynced }
+
+    val filteredCount: Int
+        get() = filteredAll.size
+
+    val filteredGastosClp: Long by lazy {
+        filteredAll.filter { it.tipoMovimiento == TipoMovimiento.GASTO }.sumOf { it.montoClp }
+    }
+
+    val filteredIngresosClp: Long by lazy {
+        filteredAll.filter { it.tipoMovimiento == TipoMovimiento.INGRESO }.sumOf { it.montoClp }
+    }
+
+    val filteredTransferenciasClp: Long by lazy {
+        filteredAll
+            .filter { it.tipoMovimiento == TipoMovimiento.TRANSFERENCIA }
+            .sumOf { it.montoClp }
+    }
+
+    val hasActiveFilters: Boolean
+        get() = selectedMonth != null ||
+            selectedPayerEmail != null ||
+            selectedFilter != MovimientoFilter.TODOS ||
+            sortOrder != DatosSortOrder.RECIENTES ||
+            searchQuery.isNotBlank()
+
     private fun applyFilters(source: List<Movimiento>): List<Movimiento> {
+        val byMonth = if (selectedMonth.isNullOrBlank()) {
+            source
+        } else {
+            source.filter { it.mesAnio == selectedMonth }
+        }
+        val byPayer = if (selectedPayerEmail.isNullOrBlank()) {
+            byMonth
+        } else {
+            byMonth.filter { it.pagadoPor.equals(selectedPayerEmail, ignoreCase = true) }
+        }
         val byType = when (selectedFilter) {
-            MovimientoFilter.TODOS -> source
+            MovimientoFilter.TODOS -> byPayer
 
-            MovimientoFilter.GASTOS -> source.filter { it.tipoMovimiento == TipoMovimiento.GASTO }
+            MovimientoFilter.GASTOS -> byPayer.filter { it.tipoMovimiento == TipoMovimiento.GASTO }
 
-            MovimientoFilter.INGRESOS -> source.filter {
+            MovimientoFilter.INGRESOS -> byPayer.filter {
                 it.tipoMovimiento == TipoMovimiento.INGRESO
             }
 
-            MovimientoFilter.TRANSFERENCIAS -> source.filter {
+            MovimientoFilter.TRANSFERENCIAS -> byPayer.filter {
                 it.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
             }
         }
         val query = searchQuery.trim().lowercase()
-        if (query.isBlank()) return byType
-        return byType.filter { m ->
-            val recipientName = recipientDisplayNameFor(m).orEmpty()
-            m.descripcion.lowercase().contains(query) ||
-                m.categoria.lowercase().contains(query) ||
-                m.fecha.lowercase().contains(query) ||
-                m.pagadoPor.lowercase().contains(query) ||
-                displayNameFor(m.pagadoPor).lowercase().contains(query) ||
-                recipientName.lowercase().contains(query)
+        val searched = if (query.isBlank()) {
+            byType
+        } else {
+            byType.filter { m ->
+                val recipientName = recipientDisplayNameFor(m).orEmpty()
+                m.descripcion.lowercase().contains(query) ||
+                    m.categoria.lowercase().contains(query) ||
+                    m.fecha.lowercase().contains(query) ||
+                    m.pagadoPor.lowercase().contains(query) ||
+                    displayNameFor(m.pagadoPor).lowercase().contains(query) ||
+                    recipientName.lowercase().contains(query)
+            }
+        }
+        return when (sortOrder) {
+            DatosSortOrder.RECIENTES -> searched.sortedByDescending { it.fecha }
+
+            DatosSortOrder.MAYOR_MONTO -> searched.sortedWith(
+                compareByDescending<Movimiento> { it.montoClp }.thenByDescending { it.fecha }
+            )
+
+            DatosSortOrder.MENOR_MONTO -> searched.sortedWith(
+                compareBy<Movimiento> { it.montoClp }.thenByDescending { it.fecha }
+            )
         }
     }
 }
@@ -98,6 +184,7 @@ class DatosViewModel @Inject constructor(
     private val householdConfigRepository: HouseholdConfigRepository,
     private val preferencesRepository: PreferencesRepository,
     private val pendingMovimientoDao: PendingMovimientoDao,
+    private val crossTabNavigationRepository: CrossTabNavigationRepository,
     syncStatusRepository: SyncStatusRepository,
     private val syncScheduler: SyncScheduler
 ) : ViewModel() {
@@ -130,6 +217,24 @@ class DatosViewModel @Inject constructor(
                 _uiState.update { it.copy(pendingMovimientos = entities.map { e -> e.toDomain() }) }
             }
         }
+        viewModelScope.launch {
+            crossTabNavigationRepository.datosFilterRequest.collect { pending ->
+                if (pending != null) {
+                    val request = crossTabNavigationRepository.consumeDatosFilter()
+                    if (request != null) {
+                        _uiState.update {
+                            it.copy(
+                                searchQuery = request.searchQuery,
+                                selectedMonth = request.month,
+                                selectedPayerEmail = null,
+                                selectedFilter = request.filter,
+                                sortOrder = DatosSortOrder.RECIENTES
+                            )
+                        }
+                    }
+                }
+            }
+        }
         viewModelScope.observeSyncCompletion(syncStatusRepository) {
             refreshInternal(onRequireReauth = null, force = true)
         }
@@ -139,8 +244,32 @@ class DatosViewModel @Inject constructor(
         _uiState.update { it.copy(selectedFilter = filter) }
     }
 
+    fun onMonthSelected(month: String?) {
+        _uiState.update { it.copy(selectedMonth = month) }
+    }
+
+    fun onPayerSelected(email: String?) {
+        _uiState.update { it.copy(selectedPayerEmail = email) }
+    }
+
+    fun onSortOrderSelected(order: DatosSortOrder) {
+        _uiState.update { it.copy(sortOrder = order) }
+    }
+
     fun onSearchQueryChanged(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun clearFilters() {
+        _uiState.update {
+            it.copy(
+                selectedMonth = null,
+                selectedPayerEmail = null,
+                selectedFilter = MovimientoFilter.TODOS,
+                sortOrder = DatosSortOrder.RECIENTES,
+                searchQuery = ""
+            )
+        }
     }
 
     fun refresh(onRequireReauth: (onAuthorized: () -> Unit) -> Unit, force: Boolean = true) {

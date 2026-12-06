@@ -1,11 +1,13 @@
 package cl.cuadracasa.app.ui.data
 
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,12 +15,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TableRows
 import androidx.compose.material3.AlertDialog
@@ -31,7 +37,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -43,18 +51,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ShareCompat
+import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.domain.logic.MovimientosCsvExporter
+import cl.cuadracasa.app.domain.logic.ResumenCalculator
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.ui.balances.MovimientoFilter
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.MovimientoCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import java.io.File
 
 private data class EditingRecord(val movimiento: Movimiento, val isPending: Boolean)
 
@@ -63,8 +78,10 @@ private data class EditingRecord(val movimiento: Movimiento, val isPending: Bool
 fun DatosScreen(
     onShowSnackbar: (String) -> Unit,
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
+    onDuplicateMovimiento: (Movimiento) -> Unit = {},
     viewModel: DatosViewModel = hiltViewModel()
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var editingRecord by remember { mutableStateOf<EditingRecord?>(null) }
     var deletingRecord by remember { mutableStateOf<EditingRecord?>(null) }
@@ -157,24 +174,49 @@ fun DatosScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "Datos y registros",
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        val pendingSuffix = if (pendingList.isNotEmpty()) {
-                            ", ${pendingList.size} pendiente(s)"
-                        } else {
-                            ""
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Datos y registros",
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            val pendingSuffix = if (pendingList.isNotEmpty()) {
+                                ", ${pendingList.size} pendiente(s)"
+                            } else {
+                                ""
+                            }
+                            Text(
+                                text = "${syncedList.size} en planilla$pendingSuffix",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        Text(
-                            text = "${syncedList.size} en planilla$pendingSuffix",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (uiState.filteredCount > 0) {
+                            OutlinedButton(
+                                onClick = {
+                                    exportFilteredCsv(
+                                        context = context,
+                                        uiState = uiState,
+                                        onError = onShowSnackbar
+                                    )
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FileDownload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("CSV")
+                            }
+                        }
                     }
                 }
 
@@ -216,6 +258,82 @@ fun DatosScreen(
                     }
                 }
 
+                if (uiState.availableMonths.isNotEmpty()) {
+                    item {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            item(key = "month_all") {
+                                FilterChip(
+                                    selected = uiState.selectedMonth == null,
+                                    onClick = { viewModel.onMonthSelected(null) },
+                                    label = { Text("Todos los meses") }
+                                )
+                            }
+                            items(uiState.availableMonths, key = { "month_$it" }) { month ->
+                                FilterChip(
+                                    selected = uiState.selectedMonth == month,
+                                    onClick = { viewModel.onMonthSelected(month) },
+                                    label = { Text(ResumenCalculator.formatMonthLabel(month)) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.availablePayers.size > 1) {
+                    item {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            item(key = "payer_all") {
+                                FilterChip(
+                                    selected = uiState.selectedPayerEmail == null,
+                                    onClick = { viewModel.onPayerSelected(null) },
+                                    label = { Text("Todas las personas") }
+                                )
+                            }
+                            items(
+                                uiState.availablePayers,
+                                key = { (email, _) -> "payer_${email.lowercase()}" }
+                            ) { (email, displayName) ->
+                                FilterChip(
+                                    selected = uiState.selectedPayerEmail
+                                        .equals(email, ignoreCase = true),
+                                    onClick = { viewModel.onPayerSelected(email) },
+                                    label = { Text(displayName) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(DatosSortOrder.entries, key = { "sort_${it.name}" }) { order ->
+                            FilterChip(
+                                selected = uiState.sortOrder == order,
+                                onClick = { viewModel.onSortOrderSelected(order) },
+                                label = { Text(order.label) }
+                            )
+                        }
+                    }
+                }
+
+                if (uiState.filteredCount > 0 || uiState.hasActiveFilters) {
+                    item {
+                        DatosFilteredSubtotalStrip(
+                            uiState = uiState,
+                            onClearFilters = viewModel::clearFilters
+                        )
+                    }
+                }
+
                 if (uiState.isSaving) {
                     item {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -244,6 +362,7 @@ fun DatosScreen(
                             recipientDisplayName = uiState.recipientDisplayNameFor(mov),
                             isPending = true,
                             actionsEnabled = !uiState.isSaving,
+                            onDuplicateClick = { onDuplicateMovimiento(mov) },
                             onEditClick = { editingRecord = EditingRecord(mov, isPending = true) },
                             onDeleteClick = {
                                 deletingRecord = EditingRecord(mov, isPending = true)
@@ -255,7 +374,7 @@ fun DatosScreen(
 
                 if (syncedList.isEmpty() && pendingList.isEmpty() && !uiState.isLoading) {
                     item {
-                        val isSearching = uiState.searchQuery.isNotBlank()
+                        val hasFilters = uiState.hasActiveFilters
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
@@ -273,7 +392,7 @@ fun DatosScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (isSearching) {
+                                    imageVector = if (hasFilters) {
                                         Icons.Default.Search
                                     } else {
                                         Icons.Default.TableRows
@@ -283,8 +402,8 @@ fun DatosScreen(
                                     modifier = Modifier.size(28.dp)
                                 )
                                 Text(
-                                    text = if (isSearching) {
-                                        "No se encontraron registros que coincidan con tu búsqueda."
+                                    text = if (hasFilters) {
+                                        "No se encontraron registros con los filtros actuales."
                                     } else {
                                         "Aún no hay registros en la planilla."
                                     },
@@ -306,6 +425,7 @@ fun DatosScreen(
                             recipientDisplayName = uiState.recipientDisplayNameFor(mov),
                             isPending = false,
                             actionsEnabled = !uiState.isSaving,
+                            onDuplicateClick = { onDuplicateMovimiento(mov) },
                             onEditClick = { editingRecord = EditingRecord(mov, isPending = false) },
                             onDeleteClick = {
                                 deletingRecord = EditingRecord(mov, isPending = false)
@@ -317,5 +437,112 @@ fun DatosScreen(
                 item { Spacer(modifier = Modifier.height(16.dp)) }
             }
         }
+    }
+}
+
+@Composable
+private fun DatosFilteredSubtotalStrip(uiState: DatosUiState, onClearFilters: () -> Unit) {
+    val countLabel = if (uiState.filteredCount == 1) {
+        "1 movimiento"
+    } else {
+        "${uiState.filteredCount} movimientos"
+    }
+    val summaryText = when (uiState.selectedFilter) {
+        MovimientoFilter.GASTOS ->
+            "Total gastos: ${ValidationUtils.formatClp(uiState.filteredGastosClp)}"
+
+        MovimientoFilter.INGRESOS ->
+            "Total ingresos: ${ValidationUtils.formatClp(uiState.filteredIngresosClp)}"
+
+        MovimientoFilter.TRANSFERENCIAS ->
+            "Total transf.: ${ValidationUtils.formatClp(uiState.filteredTransferenciasClp)}"
+
+        MovimientoFilter.TODOS -> {
+            val parts = buildList {
+                if (uiState.filteredGastosClp > 0L) {
+                    add("Gastos ${ValidationUtils.formatClp(uiState.filteredGastosClp)}")
+                }
+                if (uiState.filteredIngresosClp > 0L) {
+                    add("Ingresos ${ValidationUtils.formatClp(uiState.filteredIngresosClp)}")
+                }
+                if (uiState.filteredTransferenciasClp > 0L) {
+                    add("Transf. ${ValidationUtils.formatClp(uiState.filteredTransferenciasClp)}")
+                }
+            }
+            parts.joinToString(" · ").ifBlank { "Total: \$0" }
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = countLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = summaryText,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            if (uiState.hasActiveFilters) {
+                TextButton(onClick = onClearFilters) {
+                    Text("Limpiar")
+                }
+            }
+        }
+    }
+}
+
+private fun exportFilteredCsv(context: Context, uiState: DatosUiState, onError: (String) -> Unit) {
+    try {
+        val csvContent = MovimientosCsvExporter.formatCsv(
+            pendingMovimientos = uiState.filteredPending,
+            syncedMovimientos = uiState.filteredSynced,
+            displayNameFor = uiState::displayNameFor,
+            recipientDisplayNameFor = uiState::recipientDisplayNameFor
+        )
+        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        exportsDir.listFiles()?.forEach { oldFile ->
+            if (oldFile.name.endsWith(".csv")) oldFile.delete()
+        }
+        val fileName = MovimientosCsvExporter.buildFileName(uiState.selectedMonth)
+        val csvFile = File(exportsDir, fileName)
+        csvFile.writeText(csvContent, Charsets.UTF_8)
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            csvFile
+        )
+        ShareCompat.IntentBuilder(context)
+            .setType("text/csv")
+            .setStream(uri)
+            .setSubject("CuadraCasa - $fileName")
+            .setChooserTitle("Exportar movimientos CSV")
+            .startChooser()
+    } catch (e: Exception) {
+        onError("No se pudo exportar el CSV: ${e.message ?: "error desconocido"}")
     }
 }

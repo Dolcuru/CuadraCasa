@@ -5,17 +5,26 @@ import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
+import cl.cuadracasa.app.data.local.SharedPurchaseTextRepository
+import cl.cuadracasa.app.data.local.db.BankSuggestionDao
+import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.MindicadorClient
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.SyncScheduler
+import cl.cuadracasa.app.domain.logic.AmountExpressionEvaluator
+import cl.cuadracasa.app.domain.logic.BankNotificationParser
+import cl.cuadracasa.app.domain.logic.CategoryHistoryMatcher
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
+import cl.cuadracasa.app.domain.model.GastoPlantilla
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
+import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.runCatchingNonFatal
@@ -36,6 +45,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+data class DuplicateMovementWarning(
+    val descripcion: String,
+    val montoClp: Long,
+    val fechaIso: String
+)
 
 data class NuevoGastoUiState(
     val tipoMovimiento: TipoMovimiento = TipoMovimiento.GASTO,
@@ -63,7 +78,11 @@ data class NuevoGastoUiState(
     val isSavingCategory: Boolean = false,
     val isSavingMember: Boolean = false,
     val showManualEmailDialog: Boolean = false,
-    val validationError: String? = null
+    val validationError: String? = null,
+    val bankSuggestions: List<BankSuggestionEntity> = emptyList(),
+    val appliedSuggestionId: Long? = null,
+    val expenseTemplates: List<GastoPlantilla> = emptyList(),
+    val pendingDuplicateWarning: DuplicateMovementWarning? = null
 ) {
     val availableCategories: List<String>
         get() = if (tipoMovimiento == TipoMovimiento.INGRESO) {
@@ -91,7 +110,11 @@ data class NuevoGastoUiState(
         get() = integrantes.size < Constants.MAX_HOUSEHOLD_MEMBERS
 
     val montoOriginalParsed: Double by lazy {
-        ValidationUtils.parseNumber(montoInput) ?: 0.0
+        if (moneda == Moneda.CLP) {
+            AmountExpressionEvaluator.evaluateClpExpression(montoInput)?.toDouble() ?: 0.0
+        } else {
+            ValidationUtils.parseNumber(montoInput) ?: 0.0
+        }
     }
 
     val tipoCambioEffective: Double by lazy {
@@ -106,9 +129,12 @@ data class NuevoGastoUiState(
         if (isMultiRecipientTransfer) {
             var total = 0L
             for (member in selectedTransferRecipients) {
-                val parsed = ValidationUtils.parseNumber(
-                    transferRecipientAmounts[member.email].orEmpty()
-                ) ?: 0.0
+                val rawInput = transferRecipientAmounts[member.email].orEmpty()
+                val parsed = if (moneda == Moneda.CLP) {
+                    AmountExpressionEvaluator.evaluateClpExpression(rawInput)?.toDouble() ?: 0.0
+                } else {
+                    ValidationUtils.parseNumber(rawInput) ?: 0.0
+                }
                 if (parsed <= 0.0) continue
                 val raw = parsed * tipoCambioEffective
                 if (raw.isFinite() && raw <= Long.MAX_VALUE.toDouble()) {
@@ -149,6 +175,9 @@ class NuevoGastoViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     private val mindicadorClient: MindicadorClient,
     private val pendingMovimientoDao: PendingMovimientoDao,
+    private val bankSuggestionDao: BankSuggestionDao,
+    private val sharedPurchaseTextRepository: SharedPurchaseTextRepository,
+    private val crossTabNavigationRepository: CrossTabNavigationRepository,
     private val syncScheduler: SyncScheduler
 ) : ViewModel() {
 
@@ -158,9 +187,17 @@ class NuevoGastoViewModel @Inject constructor(
     private val _snackbarMessages = MutableSharedFlow<String>()
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
+    val autoPasteRequest: StateFlow<Boolean> = crossTabNavigationRepository.autoPasteRequest
+
+    fun consumeAutoPasteRequest(): Boolean =
+        crossTabNavigationRepository.consumeAutoPasteFromClipboard()
+
     private var lastLoadedAtMillis: Long = 0L
     private var lastConfigVersion: Long = -1L
     private var userPickedDate: Boolean = false
+    private var userSelectedCategoryManually: Boolean = false
+    private var categoryHistory: Map<String, String> = emptyMap()
+    private val recentSavedFingerprints = LinkedHashSet<String>()
 
     init {
         viewModelScope.launch {
@@ -213,6 +250,307 @@ class NuevoGastoViewModel @Inject constructor(
                         )
                     }
                 }
+        }
+        viewModelScope.launch {
+            val savedModo = preferencesRepository.getLastModoReparto()
+            _uiState.update { state ->
+                if (state.modoReparto == savedModo) state else state.copy(modoReparto = savedModo)
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepository.expenseTemplatesFlow.collect { templates ->
+                _uiState.update { it.copy(expenseTemplates = templates) }
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepository.categoryHistoryFlow.collect { history ->
+                categoryHistory = history
+            }
+        }
+        viewModelScope.launch {
+            sharedPurchaseTextRepository.pendingText.collect { pending ->
+                if (!pending.isNullOrBlank()) {
+                    val text = sharedPurchaseTextRepository.consumeSharedText()
+                    if (!text.isNullOrBlank()) {
+                        importPurchaseText(text)
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            crossTabNavigationRepository.duplicateMovimientoRequest.collect { pending ->
+                if (pending != null) {
+                    val mov = crossTabNavigationRepository.consumeDuplicateMovimiento()
+                    if (mov != null) {
+                        applyDuplicateMovimiento(mov)
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            bankSuggestionDao.observeAll().collect { suggestions ->
+                _uiState.update { state ->
+                    val keptAppliedId = state.appliedSuggestionId?.takeIf { id ->
+                        suggestions.any { it.id == id }
+                    }
+                    state.copy(
+                        bankSuggestions = suggestions,
+                        appliedSuggestionId = keptAppliedId
+                    )
+                }
+            }
+        }
+    }
+
+    fun importPurchaseText(rawText: String) {
+        val clean = rawText.trim()
+        if (clean.isBlank()) {
+            emitSnackbar("El portapapeles está vacío.")
+            return
+        }
+        val parsed = BankNotificationParser.parseFreeText(clean)
+        if (parsed == null) {
+            emitSnackbar("No se reconoció un monto de compra en el texto.")
+            return
+        }
+        userPickedDate = true
+        userSelectedCategoryManually = false
+        val formattedAmountInput = if (parsed.moneda == Moneda.CLP) {
+            parsed.montoOriginal.roundToLong().toString()
+        } else {
+            "%.2f".format(parsed.montoOriginal).replace(",", ".")
+        }
+        _uiState.update { state ->
+            val suggested = CategoryHistoryMatcher.suggestCategory(
+                description = parsed.descripcion,
+                history = categoryHistory,
+                availableCategories = state.expenseCategories
+            )
+            val expenseCategory = suggested ?: if (state.tipoMovimiento == TipoMovimiento.GASTO &&
+                state.expenseCategories.any { it.equals(state.categoria, ignoreCase = true) }
+            ) {
+                state.categoria
+            } else {
+                state.expenseCategories.firstOrNull() ?: Constants.DEFAULT_CATEGORIES.first()
+            }
+            state.copy(
+                tipoMovimiento = TipoMovimiento.GASTO,
+                categoria = expenseCategory,
+                fechaIso = parsed.fechaIso,
+                descripcion = parsed.descripcion,
+                montoInput = formattedAmountInput,
+                appliedSuggestionId = null,
+                validationError = null
+            )
+        }
+        onMonedaSelected(parsed.moneda)
+        val displayAmount = if (parsed.moneda == Moneda.USD) {
+            "US$${"%.2f".format(parsed.montoOriginal)}"
+        } else {
+            ValidationUtils.formatClp(parsed.montoOriginal.roundToLong())
+        }
+        emitSnackbar("Compra cargada: ${parsed.descripcion} · $displayAmount")
+    }
+
+    fun saveCurrentAsTemplate() {
+        val state = _uiState.value
+        val desc = state.descripcion.trim()
+        val monto = state.montoOriginalParsed
+        if (desc.isBlank() || monto <= 0.0) {
+            emitSnackbar("Ingresa una descripción y un monto mayor a 0 para guardar la plantilla.")
+            return
+        }
+        val plantilla = GastoPlantilla(
+            id = UUID.randomUUID().toString(),
+            descripcion = desc,
+            categoria = state.categoria,
+            moneda = state.moneda.code,
+            montoOriginal = monto,
+            modoReparto = state.modoReparto.sheetValue
+        )
+        viewModelScope.launch {
+            preferencesRepository.saveExpenseTemplate(plantilla)
+            _snackbarMessages.emit("Plantilla \"$desc\" guardada.")
+        }
+    }
+
+    fun applyTemplate(plantilla: GastoPlantilla) {
+        userSelectedCategoryManually = true
+        val targetMoneda = Moneda.fromCode(plantilla.moneda)
+        val formattedAmount = if (targetMoneda == Moneda.CLP) {
+            plantilla.montoOriginal.roundToLong().toString()
+        } else {
+            "%.2f".format(plantilla.montoOriginal).replace(",", ".")
+        }
+        val parsedModo = ModoReparto.fromSheetValue(plantilla.modoReparto)
+            .takeIf { it in ModoReparto.selectableModes } ?: _uiState.value.modoReparto
+
+        _uiState.update { state ->
+            val matchedCategory = state.expenseCategories.firstOrNull {
+                it.equals(plantilla.categoria, ignoreCase = true)
+            } ?: state.expenseCategories.firstOrNull() ?: Constants.DEFAULT_CATEGORIES.first()
+
+            val pctMap = if (parsedModo == ModoReparto.PORCENTAJE &&
+                state.porcentajesInput.isEmpty() &&
+                state.integrantes.isNotEmpty()
+            ) {
+                RepartoCalculator.calcularDetalleReparto(
+                    modo = ModoReparto.IGUALES,
+                    integrantes = state.integrantes,
+                    pagadoPorEmail = state.pagadoPorEmail
+                ).mapValues { (_, v) -> "%.2f".format(v).replace(",", ".") }
+            } else {
+                state.porcentajesInput
+            }
+            state.copy(
+                tipoMovimiento = TipoMovimiento.GASTO,
+                categoria = matchedCategory,
+                descripcion = plantilla.descripcion,
+                montoInput = formattedAmount,
+                modoReparto = parsedModo,
+                porcentajesInput = pctMap,
+                appliedSuggestionId = null,
+                validationError = null
+            )
+        }
+        onMonedaSelected(targetMoneda)
+    }
+
+    fun deleteTemplate(templateId: String) {
+        viewModelScope.launch {
+            preferencesRepository.deleteExpenseTemplate(templateId)
+            _snackbarMessages.emit("Plantilla eliminada.")
+        }
+    }
+
+    private fun applyDuplicateMovimiento(mov: Movimiento) {
+        userPickedDate = false
+        userSelectedCategoryManually = true
+        val today = DateTimeUtils.todayIsoSantiago()
+        val formattedAmount = if (mov.moneda == Moneda.CLP) {
+            mov.montoOriginal.roundToLong().toString().take(MAX_CLP_DIGITS)
+        } else {
+            "%.2f".format(mov.montoOriginal).replace(",", ".")
+        }
+        val parsedDetalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
+        val normalizedModo = when (mov.modoReparto) {
+            ModoReparto.INGRESO -> ModoReparto.PERSONAL
+            ModoReparto.CIEN_COMUN -> ModoReparto.IGUALES
+            ModoReparto.TRANSFERENCIA -> ModoReparto.IGUALES
+            else -> mov.modoReparto
+        }
+
+        _uiState.update { state ->
+            val targetCategories = when (mov.tipoMovimiento) {
+                TipoMovimiento.INGRESO -> state.incomeCategories
+                TipoMovimiento.TRANSFERENCIA -> listOf(Constants.CATEGORY_TRANSFERENCIA)
+                TipoMovimiento.GASTO -> state.expenseCategories
+            }
+            val matchedCategory = if (mov.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
+                Constants.CATEGORY_TRANSFERENCIA
+            } else {
+                targetCategories.firstOrNull { it.equals(mov.categoria, ignoreCase = true) }
+                    ?: mov.categoria.ifBlank { targetCategories.firstOrNull().orEmpty() }
+            }
+            val payer = state.integrantes.firstOrNull {
+                it.email.equals(mov.pagadoPor, ignoreCase = true)
+            }?.email ?: mov.pagadoPor.ifBlank { state.pagadoPorEmail }
+
+            val recipients = if (mov.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
+                val fromDetalle = parsedDetalle.keys
+                    .filterNot { it.equals(payer, ignoreCase = true) }
+                    .toSet()
+                resolveTransferRecipients(
+                    members = state.integrantes,
+                    payerEmail = payer,
+                    currentRecipients = fromDetalle,
+                    autoSelectSingle = true
+                )
+            } else {
+                state.transferRecipientEmails
+            }
+
+            val pctMap = if (normalizedModo == ModoReparto.PORCENTAJE &&
+                parsedDetalle.isNotEmpty()
+            ) {
+                state.integrantes.associate { member ->
+                    val pct = parsedDetalle.entries
+                        .firstOrNull { it.key.equals(member.email, ignoreCase = true) }
+                        ?.value
+                    member.email to (pct?.let { "%.2f".format(it).replace(",", ".") } ?: "")
+                }
+            } else {
+                state.porcentajesInput
+            }
+
+            state.copy(
+                tipoMovimiento = mov.tipoMovimiento,
+                fechaIso = today,
+                pagadoPorEmail = payer,
+                transferRecipientEmails = recipients,
+                transferRecipientAmounts = emptyMap(),
+                categoria = matchedCategory,
+                descripcion = mov.descripcion,
+                montoInput = formattedAmount,
+                modoReparto = if (mov.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
+                    state.modoReparto
+                } else {
+                    normalizedModo
+                },
+                porcentajesInput = pctMap,
+                appliedSuggestionId = null,
+                validationError = null
+            )
+        }
+        onMonedaSelected(mov.moneda)
+        emitSnackbar("Movimiento copiado con fecha de hoy. Revisa y guarda.")
+    }
+
+    fun applyBankSuggestion(suggestion: BankSuggestionEntity) {
+        userPickedDate = true
+        userSelectedCategoryManually = false
+        val targetMoneda = Moneda.fromCode(suggestion.moneda)
+        val formattedAmount = if (targetMoneda == Moneda.CLP) {
+            suggestion.montoOriginal.roundToLong().toString()
+        } else {
+            "%.2f".format(suggestion.montoOriginal).replace(",", ".")
+        }
+        _uiState.update { state ->
+            val suggested = CategoryHistoryMatcher.suggestCategory(
+                description = suggestion.descripcion,
+                history = categoryHistory,
+                availableCategories = state.expenseCategories
+            )
+            val expenseCategory = suggested ?: if (state.tipoMovimiento == TipoMovimiento.GASTO &&
+                state.expenseCategories.any { it.equals(state.categoria, ignoreCase = true) }
+            ) {
+                state.categoria
+            } else {
+                state.expenseCategories.firstOrNull() ?: Constants.DEFAULT_CATEGORIES.first()
+            }
+            state.copy(
+                tipoMovimiento = TipoMovimiento.GASTO,
+                categoria = expenseCategory,
+                fechaIso = suggestion.fechaIso,
+                descripcion = suggestion.descripcion,
+                montoInput = formattedAmount,
+                appliedSuggestionId = suggestion.id,
+                validationError = null
+            )
+        }
+        onMonedaSelected(targetMoneda)
+    }
+
+    fun dismissBankSuggestion(suggestionId: Long) {
+        viewModelScope.launch {
+            bankSuggestionDao.deleteById(suggestionId)
+            _uiState.update { state ->
+                if (state.appliedSuggestionId == suggestionId) {
+                    state.copy(appliedSuggestionId = null)
+                } else {
+                    state
+                }
+            }
         }
     }
 
@@ -343,6 +681,7 @@ class NuevoGastoViewModel @Inject constructor(
     }
 
     fun onTipoMovimientoSelected(tipo: TipoMovimiento) {
+        userSelectedCategoryManually = false
         _uiState.update { state ->
             if (state.tipoMovimiento == tipo) return@update state
             val defaultCategory = when (tipo) {
@@ -443,8 +782,9 @@ class NuevoGastoViewModel @Inject constructor(
 
     fun onTransferRecipientAmountChanged(email: String, value: String) {
         _uiState.update { state ->
+            val sanitized = sanitizeAmountInput(value, state.moneda)
             state.copy(
-                transferRecipientAmounts = state.transferRecipientAmounts + (email to value),
+                transferRecipientAmounts = state.transferRecipientAmounts + (email to sanitized),
                 validationError = null
             )
         }
@@ -471,6 +811,7 @@ class NuevoGastoViewModel @Inject constructor(
     }
 
     fun onCategorySelected(category: String) {
+        userSelectedCategoryManually = true
         _uiState.update { it.copy(categoria = category, validationError = null) }
     }
 
@@ -647,18 +988,77 @@ class NuevoGastoViewModel @Inject constructor(
     }
 
     fun onDescriptionChanged(value: String) {
-        _uiState.update { it.copy(descripcion = value, validationError = null) }
+        _uiState.update { state ->
+            val autoCategory = if (!userSelectedCategoryManually &&
+                state.tipoMovimiento != TipoMovimiento.TRANSFERENCIA
+            ) {
+                CategoryHistoryMatcher.suggestCategory(
+                    description = value,
+                    history = categoryHistory,
+                    availableCategories = state.availableCategories
+                )
+            } else {
+                null
+            }
+            state.copy(
+                descripcion = value,
+                categoria = autoCategory ?: state.categoria,
+                validationError = null
+            )
+        }
     }
 
     fun onAmountChanged(value: String) {
-        _uiState.update { it.copy(montoInput = value, validationError = null) }
+        _uiState.update { state ->
+            val sanitized = sanitizeAmountInput(value, state.moneda)
+            state.copy(montoInput = sanitized, validationError = null)
+        }
+    }
+
+    fun appendPlusToAmount() {
+        _uiState.update { state ->
+            if (state.moneda != Moneda.CLP) return@update state
+            val updated = AmountExpressionEvaluator.appendPlus(state.montoInput)
+            state.copy(montoInput = updated, validationError = null)
+        }
+    }
+
+    private fun sanitizeAmountInput(raw: String, moneda: Moneda): String {
+        if (moneda != Moneda.CLP) return raw
+        return AmountExpressionEvaluator.sanitizeClpExpression(raw)
     }
 
     fun onMonedaSelected(moneda: Moneda) {
         if (moneda == Moneda.CLP) {
-            _uiState.update {
-                it.copy(
+            _uiState.update { state ->
+                val cleanMonto = if (state.montoInput.isBlank()) {
+                    ""
+                } else if (AmountExpressionEvaluator.hasAddition(state.montoInput)) {
+                    AmountExpressionEvaluator.sanitizeClpExpression(state.montoInput)
+                } else {
+                    val parsed = ValidationUtils.parseNumber(state.montoInput)
+                    if (parsed != null && parsed > 0.0) {
+                        parsed.roundToLong().toString().take(MAX_CLP_DIGITS)
+                    } else {
+                        state.montoInput.filter { it.isDigit() }.take(MAX_CLP_DIGITS)
+                    }
+                }
+                val cleanTransferAmounts = state.transferRecipientAmounts.mapValues { (_, raw) ->
+                    if (AmountExpressionEvaluator.hasAddition(raw)) {
+                        AmountExpressionEvaluator.sanitizeClpExpression(raw)
+                    } else {
+                        val parsed = ValidationUtils.parseNumber(raw)
+                        if (parsed != null && parsed > 0.0) {
+                            parsed.roundToLong().toString().take(MAX_CLP_DIGITS)
+                        } else {
+                            raw.filter { it.isDigit() }.take(MAX_CLP_DIGITS)
+                        }
+                    }
+                }
+                state.copy(
                     moneda = Moneda.CLP,
+                    montoInput = cleanMonto,
+                    transferRecipientAmounts = cleanTransferAmounts,
                     tipoCambioInput = "1.0",
                     isLoadingUsdRate = false,
                     usdRateStatusText = null,
@@ -668,9 +1068,24 @@ class NuevoGastoViewModel @Inject constructor(
             return
         }
 
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val resolvedMonto = if (AmountExpressionEvaluator.hasAddition(state.montoInput)) {
+                AmountExpressionEvaluator.evaluateClpExpression(state.montoInput)?.toString()
+                    .orEmpty()
+            } else {
+                state.montoInput
+            }
+            val resolvedTransferAmounts = state.transferRecipientAmounts.mapValues { (_, raw) ->
+                if (AmountExpressionEvaluator.hasAddition(raw)) {
+                    AmountExpressionEvaluator.evaluateClpExpression(raw)?.toString().orEmpty()
+                } else {
+                    raw
+                }
+            }
+            state.copy(
                 moneda = Moneda.USD,
+                montoInput = resolvedMonto,
+                transferRecipientAmounts = resolvedTransferAmounts,
                 isLoadingUsdRate = true,
                 usdRateStatusText = "Consultando dólar en mindicador.cl...",
                 validationError = null
@@ -723,6 +1138,9 @@ class NuevoGastoViewModel @Inject constructor(
             }
             state.copy(modoReparto = modo, porcentajesInput = pctMap, validationError = null)
         }
+        viewModelScope.launch {
+            preferencesRepository.saveLastModoReparto(modo)
+        }
     }
 
     fun onPorcentajeChanged(email: String, value: String) {
@@ -750,11 +1168,24 @@ class NuevoGastoViewModel @Inject constructor(
         }
     }
 
+    fun dismissDuplicateWarning() {
+        _uiState.update { it.copy(pendingDuplicateWarning = null) }
+    }
+
+    fun confirmDuplicateSave() {
+        _uiState.update { it.copy(pendingDuplicateWarning = null) }
+        guardarGastoInternal(bypassDuplicateCheck = true)
+    }
+
     /**
      * Guarda el gasto, ingreso o transferencia localmente en Room y encola SyncMovimientosWorker.
      * Nunca llama directamente a Google Sheets ni recalcula Liquidación desde la UI.
      */
     fun guardarGasto() {
+        guardarGastoInternal(bypassDuplicateCheck = false)
+    }
+
+    private fun guardarGastoInternal(bypassDuplicateCheck: Boolean) {
         val state = _uiState.value
         if (state.isSaving) return
         if (state.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
@@ -848,6 +1279,7 @@ class NuevoGastoViewModel @Inject constructor(
         }
         val mesAnio = DateTimeUtils.deriveMesAnio(state.fechaIso)
         val detalleJson = RepartoCalculator.toJson(detalleReparto)
+        val cleanDescripcion = state.descripcion.trim()
 
         val entity = PendingMovimientoEntity(
             idUuid = UUID.randomUUID().toString(),
@@ -855,7 +1287,7 @@ class NuevoGastoViewModel @Inject constructor(
             mesAnio = mesAnio,
             pagadoPor = pagadoPor,
             categoria = state.categoria,
-            descripcion = state.descripcion.trim(),
+            descripcion = cleanDescripcion,
             moneda = state.moneda.code,
             montoOriginal = montoOriginal,
             tipoCambio = tipoCambio,
@@ -866,16 +1298,67 @@ class NuevoGastoViewModel @Inject constructor(
             tipoMovimiento = state.tipoMovimiento.sheetValue
         )
 
-        _uiState.update { it.copy(isSaving = true, validationError = null) }
+        val appliedSuggestionId = state.appliedSuggestionId
+        val fingerprint = buildMovementFingerprint(
+            fecha = entity.fecha,
+            montoClp = entity.montoClp,
+            descripcion = entity.descripcion,
+            tipoMovimiento = entity.tipoMovimiento
+        )
+        _uiState.update {
+            it.copy(isSaving = true, validationError = null, pendingDuplicateWarning = null)
+        }
         viewModelScope.launch {
             try {
+                if (!bypassDuplicateCheck) {
+                    val existsInSession = fingerprint in recentSavedFingerprints
+                    val existsInPending = pendingMovimientoDao.countMatchingRecent(
+                        fecha = entity.fecha,
+                        montoClp = entity.montoClp,
+                        descripcion = entity.descripcion,
+                        tipoMovimiento = entity.tipoMovimiento
+                    ) > 0
+                    if (existsInSession || existsInPending) {
+                        _uiState.update {
+                            it.copy(
+                                isSaving = false,
+                                pendingDuplicateWarning = DuplicateMovementWarning(
+                                    descripcion = entity.descripcion,
+                                    montoClp = entity.montoClp,
+                                    fechaIso = entity.fecha
+                                )
+                            )
+                        }
+                        return@launch
+                    }
+                }
+
                 pendingMovimientoDao.insert(entity)
+                recentSavedFingerprints.add(fingerprint)
+                if (recentSavedFingerprints.size > MAX_RECENT_FINGERPRINTS) {
+                    recentSavedFingerprints.iterator().let { iter ->
+                        if (iter.hasNext()) {
+                            iter.next()
+                            iter.remove()
+                        }
+                    }
+                }
+                preferencesRepository.recordCategoryForDescription(
+                    description = entity.descripcion,
+                    category = entity.categoria
+                )
+                if (appliedSuggestionId != null) {
+                    bankSuggestionDao.deleteById(appliedSuggestionId)
+                }
                 syncScheduler.enqueueSync()
+                userSelectedCategoryManually = false
                 _uiState.update {
                     it.copy(
                         isSaving = false,
                         descripcion = "",
                         montoInput = "",
+                        appliedSuggestionId = null,
+                        pendingDuplicateWarning = null,
                         validationError = null
                     )
                 }
@@ -897,6 +1380,14 @@ class NuevoGastoViewModel @Inject constructor(
             }
         }
     }
+
+    private fun buildMovementFingerprint(
+        fecha: String,
+        montoClp: Long,
+        descripcion: String,
+        tipoMovimiento: String
+    ): String =
+        "${fecha.trim()}|$montoClp|${descripcion.trim().lowercase()}|${tipoMovimiento.uppercase()}"
 
     private fun guardarTransferencia(state: NuevoGastoUiState) {
         if (state.userEmail.isBlank()) {
@@ -943,7 +1434,11 @@ class NuevoGastoViewModel @Inject constructor(
             } else {
                 state.montoInput
             }
-            val montoOriginal = ValidationUtils.parseNumber(rawInput) ?: 0.0
+            val montoOriginal = if (state.moneda == Moneda.CLP) {
+                AmountExpressionEvaluator.evaluateClpExpression(rawInput)?.toDouble() ?: 0.0
+            } else {
+                ValidationUtils.parseNumber(rawInput) ?: 0.0
+            }
             if (montoOriginal <= 0.0) {
                 val msg = if (isMulti) {
                     "Ingresa un monto válido mayor a 0 para ${recipient.displayName}."
@@ -1028,5 +1523,7 @@ class NuevoGastoViewModel @Inject constructor(
     companion object {
         // Cambiar a true para volver a habilitar el selector de modo de reparto en Ingresos.
         internal const val ALLOW_INCOME_SPLIT_SELECTION = false
+        private const val MAX_CLP_DIGITS = 12
+        private const val MAX_RECENT_FINGERPRINTS = 20
     }
 }

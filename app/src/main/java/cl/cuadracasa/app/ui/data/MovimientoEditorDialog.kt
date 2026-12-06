@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cl.cuadracasa.app.core.Constants
@@ -49,6 +50,7 @@ import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
+import cl.cuadracasa.app.ui.common.ClpAmountVisualTransformation
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -396,7 +398,15 @@ internal fun MovimientoEditorDialog(
                             selected = moneda == option,
                             onClick = {
                                 moneda = option
-                                if (option == Moneda.CLP) tipoCambioInput = "1.0"
+                                if (option == Moneda.CLP) {
+                                    tipoCambioInput = "1.0"
+                                    val parsedCurrent = ValidationUtils.parseNumber(montoInput)
+                                    montoInput = if (parsedCurrent != null && parsedCurrent > 0.0) {
+                                        parsedCurrent.roundToLong().toString().take(12)
+                                    } else {
+                                        montoInput.filter { it.isDigit() }.take(12)
+                                    }
+                                }
                             },
                             label = { Text(option.code) }
                         )
@@ -405,9 +415,26 @@ internal fun MovimientoEditorDialog(
 
                 OutlinedTextField(
                     value = montoInput,
-                    onValueChange = { montoInput = it },
+                    onValueChange = { raw ->
+                        montoInput = if (moneda == Moneda.CLP) {
+                            raw.filter { it.isDigit() }.take(12)
+                        } else {
+                            raw
+                        }
+                    },
                     label = { Text("Monto (${moneda.code})") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (moneda == Moneda.CLP) {
+                            KeyboardType.Number
+                        } else {
+                            KeyboardType.Decimal
+                        }
+                    ),
+                    visualTransformation = if (moneda == Moneda.CLP) {
+                        ClpAmountVisualTransformation
+                    } else {
+                        VisualTransformation.None
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

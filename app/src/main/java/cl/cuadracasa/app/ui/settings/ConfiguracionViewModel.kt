@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 data class ConfiguracionUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
+    val enabledBankIds: Set<String> = emptySet(),
     val currentUserEmail: String = "",
     val integrantes: List<Integrante> = emptyList(),
     val isLoading: Boolean = false,
@@ -67,15 +68,22 @@ class ConfiguracionViewModel @Inject constructor(
             combine(
                 preferencesRepository.themeModeFlow,
                 preferencesRepository.dynamicColorFlow,
-                preferencesRepository.userEmailFlow
-            ) { themeMode, dynamicColor, email ->
-                Triple(themeMode, dynamicColor, email.orEmpty())
-            }.collect { (themeMode, dynamicColor, email) ->
+                preferencesRepository.userEmailFlow,
+                preferencesRepository.enabledBankNotificationIdsFlow
+            ) { themeMode, dynamicColor, email, enabledBankIds ->
+                LocalSettingsSnapshot(
+                    themeMode = themeMode,
+                    dynamicColor = dynamicColor,
+                    email = email.orEmpty(),
+                    enabledBankIds = enabledBankIds
+                )
+            }.collect { snapshot ->
                 _uiState.update {
                     it.copy(
-                        themeMode = themeMode,
-                        dynamicColor = dynamicColor,
-                        currentUserEmail = email
+                        themeMode = snapshot.themeMode,
+                        dynamicColor = snapshot.dynamicColor,
+                        currentUserEmail = snapshot.email,
+                        enabledBankIds = snapshot.enabledBankIds
                     )
                 }
             }
@@ -91,6 +99,16 @@ class ConfiguracionViewModel @Inject constructor(
     fun onDynamicColorChanged(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.saveDynamicColor(enabled)
+        }
+    }
+
+    fun onBankNotificationToggled(bankId: String) {
+        val currentlyEnabled = bankId in _uiState.value.enabledBankIds
+        viewModelScope.launch {
+            preferencesRepository.setBankNotificationEnabled(
+                bankId = bankId,
+                enabled = !currentlyEnabled
+            )
         }
     }
 
@@ -437,6 +455,13 @@ class ConfiguracionViewModel @Inject constructor(
             _snackbarMessages.emit(message)
         }
     }
+
+    private data class LocalSettingsSnapshot(
+        val themeMode: ThemeMode,
+        val dynamicColor: Boolean,
+        val email: String,
+        val enabledBankIds: Set<String>
+    )
 
     companion object {
         internal fun validateMemberMutationAllowed(

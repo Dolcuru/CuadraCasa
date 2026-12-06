@@ -21,7 +21,8 @@ import kotlin.math.roundToLong
 data class PresupuestoLoadResult(
     val currentMonth: String,
     val currentMonthItems: List<PresupuestoItem>,
-    val previousMonthItems: List<PresupuestoItem>
+    val previousMonthItems: List<PresupuestoItem>,
+    val itemsByMonth: Map<String, List<PresupuestoItem>> = emptyMap()
 )
 
 /**
@@ -345,44 +346,30 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
                 .execute()
 
             val rows = response.getValues().orEmpty()
-            val currentByKey = LinkedHashMap<String, PresupuestoItem>()
-            val previousByKey = LinkedHashMap<String, PresupuestoItem>()
+            val byMonth = LinkedHashMap<String, LinkedHashMap<String, PresupuestoItem>>()
 
             for (index in 1 until rows.size) {
                 val sheetRow = index + 1
                 val item = parsePresupuestoRow(sheetRow, rows[index]) ?: continue
+                val month = item.mesReferencia.trim()
+                if (month.isBlank()) continue
                 val key = item.categoria.trim().lowercase()
-                when (item.mesReferencia) {
-                    currentMonth -> {
-                        val existing = currentByKey[key]
-                        val shouldReplace = existing == null ||
-                            (
-                                existing.presupuestoMensualClp == 0L &&
-                                    item.presupuestoMensualClp > 0L
-                                )
-                        if (shouldReplace) {
-                            currentByKey[key] = item
-                        }
-                    }
-
-                    previousMonth -> {
-                        val existing = previousByKey[key]
-                        val shouldReplace = existing == null ||
-                            (
-                                existing.presupuestoMensualClp == 0L &&
-                                    item.presupuestoMensualClp > 0L
-                                )
-                        if (shouldReplace) {
-                            previousByKey[key] = item
-                        }
-                    }
+                val monthMap = byMonth.getOrPut(month) { LinkedHashMap() }
+                val existing = monthMap[key]
+                val shouldReplace = existing == null ||
+                    (existing.presupuestoMensualClp == 0L && item.presupuestoMensualClp > 0L)
+                if (shouldReplace) {
+                    monthMap[key] = item
                 }
             }
 
+            val itemsByMonth = byMonth.mapValues { (_, itemsMap) -> itemsMap.values.toList() }
+
             PresupuestoLoadResult(
                 currentMonth = currentMonth,
-                currentMonthItems = currentByKey.values.toList(),
-                previousMonthItems = previousByKey.values.toList()
+                currentMonthItems = itemsByMonth[currentMonth].orEmpty(),
+                previousMonthItems = itemsByMonth[previousMonth].orEmpty(),
+                itemsByMonth = itemsByMonth
             )
         }
     }

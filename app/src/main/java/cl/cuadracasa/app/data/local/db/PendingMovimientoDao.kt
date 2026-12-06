@@ -73,6 +73,22 @@ interface PendingMovimientoDao {
     )
     suspend fun renameCategory(oldName: String, newName: String, tipoMovimiento: String): Int
 
+    @Query(
+        """
+        SELECT COUNT(*) FROM pending_movimientos
+        WHERE fecha = :fecha
+          AND montoClp = :montoClp
+          AND LOWER(TRIM(descripcion)) = LOWER(TRIM(:descripcion))
+          AND UPPER(tipoMovimiento) = UPPER(:tipoMovimiento)
+        """
+    )
+    suspend fun countMatchingRecent(
+        fecha: String,
+        montoClp: Long,
+        descripcion: String,
+        tipoMovimiento: String
+    ): Int
+
     @Query("DELETE FROM pending_movimientos WHERE idUuid = :idUuid")
     suspend fun deleteByUuid(idUuid: String)
 

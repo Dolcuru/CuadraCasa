@@ -9,6 +9,8 @@ import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
+import cl.cuadracasa.app.domain.logic.BudgetMonthPace
+import cl.cuadracasa.app.domain.logic.BudgetPaceCalculator
 import cl.cuadracasa.app.domain.model.PresupuestoItem
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
@@ -30,6 +32,8 @@ data class BudgetConflictState(val item: PresupuestoItem, val pendingLocalAmount
 
 data class PresupuestoUiState(
     val currentMonth: String = DateTimeUtils.currentMonthSantiago(),
+    val selectedMonth: String = DateTimeUtils.currentMonthSantiago(),
+    val itemsByMonth: Map<String, List<PresupuestoItem>> = emptyMap(),
     val items: List<PresupuestoItem> = emptyList(),
     val previousMonthItems: List<PresupuestoItem> = emptyList(),
     val isLoading: Boolean = false,
@@ -38,6 +42,32 @@ data class PresupuestoUiState(
     val showCopyPreviousMonthDialog: Boolean = false,
     val conflictState: BudgetConflictState? = null
 ) {
+    val availableMonths: List<String> by lazy {
+        (itemsByMonth.keys + currentMonth + selectedMonth)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
+
+    val isViewingCurrentMonth: Boolean
+        get() = selectedMonth == currentMonth
+
+    val canGoPreviousMonth: Boolean
+        get() {
+            val idx = availableMonths.indexOf(selectedMonth)
+            return idx > 0
+        }
+
+    val canGoNextMonth: Boolean
+        get() {
+            val idx = availableMonths.indexOf(selectedMonth)
+            return idx >= 0 && idx < availableMonths.lastIndex
+        }
+
+    val monthPace: BudgetMonthPace? by lazy {
+        BudgetPaceCalculator.paceForMonth(selectedMonth)
+    }
+
     val totalPresupuestado: Long by lazy { items.sumOf { it.presupuestoMensualClp } }
     val totalGastado: Long by lazy { items.sumOf { it.gastadoMesClp } }
     val totalDisponible: Long by lazy { totalPresupuestado - totalGastado }
@@ -125,7 +155,21 @@ class PresupuestoViewModel @Inject constructor(
                 val hasPreviousBudgets = result.previousMonthItems.any {
                     it.presupuestoMensualClp > 0L
                 }
-                topBarStateRepository.updateBudgetCopyAvailability(hasPreviousBudgets)
+                val resolvedByMonth = if (result.itemsByMonth.isNotEmpty()) {
+                    result.itemsByMonth
+                } else {
+                    mapOf(result.currentMonth to result.currentMonthItems)
+                }
+                val previousSelected = _uiState.value.selectedMonth
+                val nextSelectedMonth = if (previousSelected in resolvedByMonth.keys) {
+                    previousSelected
+                } else {
+                    result.currentMonth
+                }
+                val visibleItems = resolvedByMonth[nextSelectedMonth].orEmpty()
+                topBarStateRepository.updateBudgetCopyAvailability(
+                    hasPreviousBudgets && nextSelectedMonth == result.currentMonth
+                )
                 lastLoadedAtMillis = System.currentTimeMillis()
                 lastConfigVersion = householdConfigRepository.configVersion
                 lastDataVersion = sheetsRepository.dataVersion
@@ -133,7 +177,9 @@ class PresupuestoViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         currentMonth = result.currentMonth,
-                        items = result.currentMonthItems,
+                        selectedMonth = nextSelectedMonth,
+                        itemsByMonth = resolvedByMonth,
+                        items = visibleItems,
                         previousMonthItems = result.previousMonthItems,
                         isLoading = false,
                         errorMessage = null,
@@ -155,8 +201,45 @@ class PresupuestoViewModel @Inject constructor(
         }
     }
 
+    fun selectPreviousMonth() {
+        val state = _uiState.value
+        val months = state.availableMonths
+        val idx = months.indexOf(state.selectedMonth)
+        if (idx <= 0) return
+        switchSelectedMonth(months[idx - 1])
+    }
+
+    fun selectNextMonth() {
+        val state = _uiState.value
+        val months = state.availableMonths
+        val idx = months.indexOf(state.selectedMonth)
+        if (idx < 0 || idx >= months.lastIndex) return
+        switchSelectedMonth(months[idx + 1])
+    }
+
+    private fun switchSelectedMonth(targetMonth: String) {
+        val state = _uiState.value
+        val hasPreviousBudgets = state.previousMonthItems.any { it.presupuestoMensualClp > 0L }
+        topBarStateRepository.updateBudgetCopyAvailability(
+            hasPreviousBudgets && targetMonth == state.currentMonth
+        )
+        _uiState.update {
+            it.copy(
+                selectedMonth = targetMonth,
+                items = it.itemsByMonth[targetMonth].orEmpty()
+            )
+        }
+    }
+
     fun requestCopyPreviousMonth() {
-        if (_uiState.value.previousMonthItems.any { it.presupuestoMensualClp > 0L }) {
+        val state = _uiState.value
+        if (!state.isViewingCurrentMonth) {
+            viewModelScope.launch {
+                _snackbarMessages.emit("Solo puedes copiar montos en el mes actual.")
+            }
+            return
+        }
+        if (state.previousMonthItems.any { it.presupuestoMensualClp > 0L }) {
             _uiState.update { it.copy(showCopyPreviousMonthDialog = true) }
         } else {
             viewModelScope.launch {
@@ -193,8 +276,15 @@ class PresupuestoViewModel @Inject constructor(
                 lastLoadedAtMillis = System.currentTimeMillis()
                 lastConfigVersion = householdConfigRepository.configVersion
                 lastDataVersion = sheetsRepository.dataVersion
+                val reloadedByMonth = if (reloaded.itemsByMonth.isNotEmpty()) {
+                    reloaded.itemsByMonth
+                } else {
+                    mapOf(reloaded.currentMonth to reloaded.currentMonthItems)
+                }
                 _uiState.update {
                     it.copy(
+                        selectedMonth = reloaded.currentMonth,
+                        itemsByMonth = reloadedByMonth,
                         items = reloaded.currentMonthItems,
                         isLoading = false
                     )
@@ -313,7 +403,11 @@ class PresupuestoViewModel @Inject constructor(
                     val updatedItems = state.items.map {
                         if (it.rowNumber == rowNumber) requireNotNull(refreshed) else it
                     }
-                    state.copy(items = updatedItems, isSavingRow = null)
+                    state.copy(
+                        items = updatedItems,
+                        itemsByMonth = state.itemsByMonth + (state.selectedMonth to updatedItems),
+                        isSavingRow = null
+                    )
                 }
                 _snackbarMessages.emit("Fila recargada desde el servidor.")
             } catch (e: CancellationException) {
@@ -404,7 +498,11 @@ class PresupuestoViewModel @Inject constructor(
                     val updatedItems = state.items.map {
                         if (it.rowNumber == rowNumber) requireNotNull(refreshed) else it
                     }
-                    state.copy(items = updatedItems, isSavingRow = null)
+                    state.copy(
+                        items = updatedItems,
+                        itemsByMonth = state.itemsByMonth + (state.selectedMonth to updatedItems),
+                        isSavingRow = null
+                    )
                 }
             } else {
                 _uiState.update { it.copy(isSavingRow = null) }

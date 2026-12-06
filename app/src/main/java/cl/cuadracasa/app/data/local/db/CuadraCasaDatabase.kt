@@ -6,12 +6,13 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [PendingMovimientoEntity::class],
-    version = 3,
+    entities = [PendingMovimientoEntity::class, BankSuggestionEntity::class],
+    version = 4,
     exportSchema = false
 )
 abstract class CuadraCasaDatabase : RoomDatabase() {
     abstract fun pendingMovimientoDao(): PendingMovimientoDao
+    abstract fun bankSuggestionDao(): BankSuggestionDao
 }
 
 object CuadraCasaMigrations {
@@ -63,6 +64,32 @@ object CuadraCasaMigrations {
             )
             db.execSQL("DROP TABLE pending_movimientos")
             db.execSQL("ALTER TABLE pending_movimientos_new RENAME TO pending_movimientos")
+        }
+    }
+
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS bank_suggestions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    bankId TEXT NOT NULL,
+                    bankName TEXT NOT NULL,
+                    descripcion TEXT NOT NULL,
+                    moneda TEXT NOT NULL,
+                    montoOriginal REAL NOT NULL,
+                    fechaIso TEXT NOT NULL,
+                    dedupKey TEXT NOT NULL,
+                    detectedAt INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS index_bank_suggestions_dedupKey
+                ON bank_suggestions (dedupKey)
+                """.trimIndent()
+            )
         }
     }
 }

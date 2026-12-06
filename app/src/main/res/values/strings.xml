@@ -1,3 +1,10 @@
 <resources>
     <string name="app_name">CuadraCasa</string>
+    <string name="bank_notification_listener_label">Detección de compras bancarias</string>
+    <string name="shortcut_registrar_short">Registrar</string>
+    <string name="shortcut_registrar_long">Registrar gasto</string>
+    <string name="shortcut_pegar_short">Pegar compra</string>
+    <string name="shortcut_pegar_long">Pegar compra del banco</string>
+    <string name="shortcut_saldos_short">Saldos</string>
+    <string name="shortcut_saldos_long">Ver saldos del hogar</string>
 </resources>

@@ -3,10 +3,14 @@ package cl.cuadracasa.app.ui.navigation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.local.AppShortcutAction
+import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.remote.MindicadorClient
 import cl.cuadracasa.app.data.remote.SheetsRepository
+import cl.cuadracasa.app.domain.model.Movimiento
+import cl.cuadracasa.app.ui.balances.MovimientoFilter
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -31,6 +35,7 @@ data class MainTopBarUiState(
 @HiltViewModel
 class MainTopBarViewModel @Inject constructor(
     private val topBarStateRepository: TopBarStateRepository,
+    private val crossTabNavigationRepository: CrossTabNavigationRepository,
     private val mindicadorClient: MindicadorClient,
     private val sheetsRepository: SheetsRepository,
     private val preferencesRepository: PreferencesRepository,
@@ -125,5 +130,27 @@ class MainTopBarViewModel @Inject constructor(
 
     fun selectResumenMonth(mesAnio: String) {
         topBarStateRepository.selectResumenMonth(mesAnio)
+    }
+
+    fun requestDatosCategoryFilter(category: String, month: String?) {
+        crossTabNavigationRepository.requestDatosFilter(
+            searchQuery = category,
+            month = month,
+            filter = MovimientoFilter.GASTOS
+        )
+    }
+
+    val shortcutAction: StateFlow<AppShortcutAction?> =
+        crossTabNavigationRepository.shortcutAction
+
+    fun consumeShortcutAction(): AppShortcutAction? =
+        crossTabNavigationRepository.consumeShortcutAction()
+
+    fun requestAutoPasteFromClipboard() {
+        crossTabNavigationRepository.requestAutoPasteFromClipboard()
+    }
+
+    fun requestDuplicateMovimiento(movimiento: Movimiento) {
+        crossTabNavigationRepository.requestDuplicateMovimiento(movimiento)
     }
 }

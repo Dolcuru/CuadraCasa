@@ -3,6 +3,7 @@ package cl.cuadracasa.app.ui.summary
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AddCard
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Warning
@@ -37,11 +40,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,6 +84,7 @@ import kotlin.math.abs
 fun ResumenScreen(
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onNavigateToRegistrar: () -> Unit,
+    onCategoryClick: (category: String, month: String) -> Unit = { _, _ -> },
     viewModel: ResumenViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -158,7 +166,10 @@ fun ResumenScreen(
                                     modifier = Modifier.weight(0.85f),
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
-                                    BudgetIndicatorsCard(data = data)
+                                    BudgetIndicatorsCard(
+                                        data = data,
+                                        onCategoryClick = onCategoryClick
+                                    )
                                 }
                             }
                         }
@@ -175,7 +186,10 @@ fun ResumenScreen(
 
                         // 3. Indicadores del Presupuesto Familiar (mes actual)
                         item {
-                            BudgetIndicatorsCard(data = data)
+                            BudgetIndicatorsCard(
+                                data = data,
+                                onCategoryClick = onCategoryClick
+                            )
                         }
 
                         // 4. Aportes / Ingresos por integrante (mes actual)
@@ -715,7 +729,10 @@ private fun LegendDot(color: Color, label: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BudgetIndicatorsCard(data: ResumenFamiliarData) {
+private fun BudgetIndicatorsCard(
+    data: ResumenFamiliarData,
+    onCategoryClick: (category: String, month: String) -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -872,21 +889,52 @@ private fun BudgetIndicatorsCard(data: ResumenFamiliarData) {
 
             HorizontalDivider()
 
-            // Top 3 categorías con mayor gasto del mes
-            Text(
-                text = "Top 3 categorías de gasto",
-                style = MaterialTheme.typography.labelLarge
-            )
-            if (data.topCategoriasGasto.isEmpty()) {
+            // Categorías con mayor gasto del mes (Top 3 expandible a todas)
+            var showAllCategories by rememberSaveable { mutableStateOf(false) }
+            val allCategories = data.todasCategoriasGasto
+            val visibleCategories = if (showAllCategories) {
+                allCategories
+            } else {
+                data.topCategoriasGasto
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (showAllCategories) {
+                        "Todas las categorías (${allCategories.size})"
+                    } else {
+                        "Top 3 categorías de gasto"
+                    },
+                    style = MaterialTheme.typography.labelLarge
+                )
+                if (allCategories.size > 3) {
+                    TextButton(onClick = { showAllCategories = !showAllCategories }) {
+                        Text(
+                            text = if (showAllCategories) {
+                                "Ver top 3"
+                            } else {
+                                "Ver todas (${allCategories.size})"
+                            }
+                        )
+                    }
+                }
+            }
+            if (visibleCategories.isEmpty()) {
                 Text(
                     text = "Sin gastos registrados en el mes actual.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    data.topCategoriasGasto.forEach { cat ->
-                        TopCategoryRow(item = cat)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    visibleCategories.forEach { cat ->
+                        TopCategoryRow(
+                            item = cat,
+                            onClick = { onCategoryClick(cat.categoria, data.currentMonth) }
+                        )
                     }
                 }
             }
@@ -968,9 +1016,14 @@ private fun BudgetIndicatorsCard(data: ResumenFamiliarData) {
 }
 
 @Composable
-private fun TopCategoryRow(item: CategoriaGastoResumen) {
+private fun TopCategoryRow(item: CategoriaGastoResumen, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1028,6 +1081,12 @@ private fun TopCategoryRow(item: CategoriaGastoResumen) {
                 fontFeatureSettings = "tnum"
             ),
             fontWeight = FontWeight.SemiBold
+        )
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = "Ver movimientos de ${item.categoria}",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
         )
     }
 }

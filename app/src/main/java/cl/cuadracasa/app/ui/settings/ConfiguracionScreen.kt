@@ -4,6 +4,8 @@ import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,12 +23,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -35,6 +41,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,27 +67,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.local.ThemeMode
+import cl.cuadracasa.app.data.notifications.BankNotificationAccessHelper
 import cl.cuadracasa.app.domain.model.Integrante
+import cl.cuadracasa.app.domain.model.SupportedBank
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.SignOutConfirmDialog
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ConfiguracionScreen(
     pendingCount: Int,
+    spreadsheetId: String? = null,
+    onOpenSpreadsheet: (String) -> Unit = {},
     onShowSnackbar: (String) -> Unit,
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onSignOut: () -> Unit,
@@ -87,11 +105,36 @@ fun ConfiguracionScreen(
     viewModel: ConfiguracionViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isBankNotificationsAvailable = remember(context) {
+        BankNotificationAccessHelper.isListenerServiceRegistered(context)
+    }
+    var hasNotificationAccess by remember {
+        mutableStateOf(
+            isBankNotificationsAvailable &&
+                BankNotificationAccessHelper.isNotificationAccessEnabled(context)
+        )
+    }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingMember by remember { mutableStateOf<Integrante?>(null) }
     var deletingMember by remember { mutableStateOf<Integrante?>(null) }
     var showSignOutDialog by remember { mutableStateOf(false) }
     var resetConfirmationStep by remember { mutableIntStateOf(0) }
+
+    if (isBankNotificationsAvailable) {
+        DisposableEffect(lifecycleOwner, context) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    hasNotificationAccess =
+                        BankNotificationAccessHelper.isNotificationAccessEnabled(context)
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.loadMembers(onRequireReauth, force = false)
@@ -358,6 +401,149 @@ fun ConfiguracionScreen(
                     }
                 }
 
+                // Sección 1b: Detección local de compras bancarias (visible solo si el servicio
+                // está declarado en AndroidManifest.xml)
+                if (isBankNotificationsAvailable) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surface
+                            ),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = "Detección de compras bancarias",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.semantics { heading() }
+                                )
+                                Text(
+                                    text = "Lee solo notificaciones de los bancos que elijas " +
+                                        "para sugerirte rellenar un gasto al abrir la app. Todo " +
+                                        "se procesa localmente y nada se envía sin tu " +
+                                        "confirmación.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Permiso de notificaciones",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Text(
+                                        text = if (hasNotificationAccess) {
+                                            "Activo"
+                                        } else {
+                                            "Desactivado"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (hasNotificationAccess) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                BankNotificationAccessHelper
+                                                    .createNotificationAccessSettingsIntent()
+                                            )
+                                        }.onFailure {
+                                            onShowSnackbar(
+                                                "No se pudo abrir la configuración de " +
+                                                    "notificaciones."
+                                            )
+                                        }
+                                    },
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.NotificationsActive,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.size(8.dp))
+                                    Text(
+                                        if (hasNotificationAccess) {
+                                            "Administrar permiso en Android"
+                                        } else {
+                                            "Activar acceso a notificaciones"
+                                        }
+                                    )
+                                }
+                                if (!hasNotificationAccess &&
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                                ) {
+                                    Text(
+                                        text = "Si Android bloquea el interruptor por " +
+                                            "instalación APK: abre Info de la app → ⋮ → " +
+                                            "Permitir configuración restringida.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                HorizontalDivider()
+                                Text(
+                                    text = "Bancos a escuchar",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    SupportedBank.entries.forEach { bank ->
+                                        val selected = bank.id in uiState.enabledBankIds
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                viewModel.onBankNotificationToggled(bank.id)
+                                            },
+                                            leadingIcon = if (selected) {
+                                                {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Check,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            } else {
+                                                null
+                                            },
+                                            label = { Text(bank.displayName) }
+                                        )
+                                    }
+                                }
+                                if (uiState.enabledBankIds.isNotEmpty() &&
+                                    !hasNotificationAccess
+                                ) {
+                                    Text(
+                                        text = "Activa el permiso arriba para empezar a " +
+                                            "detectar compras.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Sección 2: Integrantes del hogar
                 item {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -475,6 +661,57 @@ fun ConfiguracionScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                            if (!spreadsheetId.isNullOrBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { onOpenSpreadsheet(spreadsheetId) },
+                                        shape = MaterialTheme.shapes.medium,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(
+                                            text = "Abrir Sheets",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val url = ValidationUtils.canonicalSpreadsheetUrl(
+                                                spreadsheetId
+                                            )
+                                            clipboardManager.setText(AnnotatedString(url))
+                                            onShowSnackbar("Enlace de la planilla copiado.")
+                                        },
+                                        shape = MaterialTheme.shapes.medium,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(
+                                            text = "Copiar enlace",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
                             OutlinedButton(
                                 onClick = { showSignOutDialog = true },

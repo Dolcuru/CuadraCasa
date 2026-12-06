@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.ui.balances
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -51,7 +55,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.domain.logic.ResumenCalculator
+import cl.cuadracasa.app.domain.logic.SettlementShareFormatter
 import cl.cuadracasa.app.domain.model.TransferenciaSugerida
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.MovimientoCard
@@ -72,9 +79,29 @@ fun SaldosMovimientosScreen(
     viewModel: SaldosMovimientosViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val windowSizeClass = LocalWindowSizeClass.current
     val isExpanded = windowSizeClass.widthSizeClass == WindowWidthSizeClass.Expanded
     var pendingConfirm by remember { mutableStateOf<SettlementConfirmation?>(null) }
+
+    val shareSettlement: () -> Unit = {
+        val monthLabel = ResumenCalculator.formatMonthLabel(DateTimeUtils.currentMonthSantiago())
+        val text = SettlementShareFormatter.format(
+            liquidacion = uiState.liquidacion,
+            monthLabel = monthLabel,
+            displayNameFor = uiState::displayNameFor
+        )
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "CuadraCasa · Liquidación")
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(sendIntent, "Compartir liquidación"))
+        }.onFailure {
+            onShowSnackbar("No se encontró una app para compartir.")
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refresh(onRequireReauth, force = false)
@@ -190,6 +217,7 @@ fun SaldosMovimientosScreen(
                     ) {
                         settlementSectionItems(
                             uiState = uiState,
+                            onShareSettlement = shareSettlement,
                             onSettleSingle = {
                                 pendingConfirm = SettlementConfirmation.Single(it)
                             },
@@ -224,6 +252,7 @@ fun SaldosMovimientosScreen(
                 ) {
                     settlementSectionItems(
                         uiState = uiState,
+                        onShareSettlement = shareSettlement,
                         onSettleSingle = {
                             pendingConfirm = SettlementConfirmation.Single(it)
                         },
@@ -247,15 +276,40 @@ fun SaldosMovimientosScreen(
 
 private fun LazyListScope.settlementSectionItems(
     uiState: SaldosMovimientosUiState,
+    onShareSettlement: () -> Unit,
     onSettleSingle: (TransferenciaSugerida) -> Unit,
     onSettleAll: () -> Unit
 ) {
     item {
-        Text(
-            text = "Liquidación del hogar",
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.semantics { heading() }
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Liquidación del hogar",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() }
+            )
+            if (uiState.liquidacion.saldos.isNotEmpty() ||
+                uiState.liquidacion.transferencias.isNotEmpty()
+            ) {
+                TextButton(
+                    onClick = onShareSettlement,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text("Compartir")
+                }
+            }
+        }
     }
 
     uiState.errorMessage?.let { error ->

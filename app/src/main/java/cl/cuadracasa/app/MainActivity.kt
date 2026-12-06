@@ -25,7 +25,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
+import cl.cuadracasa.app.data.local.AppShortcutAction
+import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
+import cl.cuadracasa.app.data.local.SharedPurchaseTextRepository
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.ThemeMode
@@ -59,10 +62,17 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var preferencesRepository: PreferencesRepository
 
+    @Inject
+    lateinit var sharedPurchaseTextRepository: SharedPurchaseTextRepository
+
+    @Inject
+    lateinit var crossTabNavigationRepository: CrossTabNavigationRepository
+
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleIncomingIntent(intent)
 
         setContent {
             val windowSizeClass = calculateWindowSizeClass(this@MainActivity)
@@ -181,6 +191,7 @@ class MainActivity : ComponentActivity() {
                         syncStatus = syncStatus,
                         pendingCount = pendingCount,
                         externalSnackbarMessages = snackbarFlow,
+                        sharedPurchaseTextFlow = sharedPurchaseTextRepository.pendingText,
                         onboardingViewModel = onboardingViewModel,
                         onRequestGoogleAuth = requestGoogleAuth,
                         onRetryManualSync = { syncScheduler.enqueueSync() },
@@ -212,5 +223,38 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.action == ACTION_SHORTCUT) {
+            val target = AppShortcutAction.fromExtra(intent.getStringExtra(EXTRA_SHORTCUT_TARGET))
+            if (target != null) {
+                crossTabNavigationRepository.requestShortcutAction(target)
+            }
+            return
+        }
+        handleIncomingShareIntent(intent)
+    }
+
+    private fun handleIncomingShareIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+        val body = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        val combined = listOf(subject, body).filter { it.isNotBlank() }.joinToString(" ")
+        if (combined.isNotBlank()) {
+            sharedPurchaseTextRepository.submitSharedText(combined)
+        }
+    }
+
+    companion object {
+        private const val ACTION_SHORTCUT = "cl.cuadracasa.app.ACTION_SHORTCUT"
+        private const val EXTRA_SHORTCUT_TARGET = "shortcut_target"
     }
 }

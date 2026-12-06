@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_registrar"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_registrar"
+        android:shortcutShortLabel="@string/shortcut_registrar_short"
+        android:shortcutLongLabel="@string/shortcut_registrar_long">
+        <intent
+            android:action="cl.cuadracasa.app.ACTION_SHORTCUT"
+            android:targetPackage="cl.cuadracasa.app"
+            android:targetClass="cl.cuadracasa.app.MainActivity">
+            <extra
+                android:name="shortcut_target"
+                android:value="registrar" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_pegar_compra"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_pegar"
+        android:shortcutShortLabel="@string/shortcut_pegar_short"
+        android:shortcutLongLabel="@string/shortcut_pegar_long">
+        <intent
+            android:action="cl.cuadracasa.app.ACTION_SHORTCUT"
+            android:targetPackage="cl.cuadracasa.app"
+            android:targetClass="cl.cuadracasa.app.MainActivity">
+            <extra
+                android:name="shortcut_target"
+                android:value="pegar_compra" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_saldos"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_saldos"
+        android:shortcutShortLabel="@string/shortcut_saldos_short"
+        android:shortcutLongLabel="@string/shortcut_saldos_long">
+        <intent
+            android:action="cl.cuadracasa.app.ACTION_SHORTCUT"
+            android:targetPackage="cl.cuadracasa.app"
+            android:targetClass="cl.cuadracasa.app.MainActivity">
+            <extra
+                android:name="shortcut_target"
+                android:value="saldos" />
+        </intent>
+    </shortcut>
+</shortcuts>

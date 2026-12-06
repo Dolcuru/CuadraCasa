@@ -17,6 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -28,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -51,8 +54,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.domain.logic.BudgetMonthPace
+import cl.cuadracasa.app.domain.logic.BudgetPaceCalculator
 import cl.cuadracasa.app.domain.logic.ResumenCalculator
 import cl.cuadracasa.app.domain.model.PresupuestoItem
+import cl.cuadracasa.app.ui.common.ClpAmountVisualTransformation
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.semanticColors
@@ -65,6 +71,7 @@ import kotlinx.coroutines.flow.emptyFlow
 fun PresupuestoScreen(
     onShowSnackbar: (String) -> Unit,
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
+    onCategoryClick: (category: String, month: String) -> Unit = { _, _ -> },
     copyPreviousMonthEvents: Flow<Unit> = emptyFlow(),
     viewModel: PresupuestoViewModel = hiltViewModel()
 ) {
@@ -88,6 +95,7 @@ fun PresupuestoScreen(
     }
 
     val currentMonthLabel = ResumenCalculator.formatMonthLabel(uiState.currentMonth)
+    val selectedMonthLabel = ResumenCalculator.formatMonthLabel(uiState.selectedMonth)
 
     // Diálogo para copiar presupuesto del mes anterior al cambiar de mes
     if (uiState.showCopyPreviousMonthDialog) {
@@ -162,9 +170,10 @@ fun PresupuestoScreen(
                     Text(item.categoria, style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
                         value = amountText,
-                        onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
+                        onValueChange = { amountText = it.filter { ch -> ch.isDigit() }.take(12) },
                         label = { Text("Presupuesto mensual (CLP)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ClpAmountVisualTransformation,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -203,17 +212,45 @@ fun PresupuestoScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "Presupuesto",
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        Text(
-                            text = currentMonthLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Presupuesto",
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Text(
+                                text = selectedMonthLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (uiState.availableMonths.size > 1) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = viewModel::selectPreviousMonth,
+                                    enabled = uiState.canGoPreviousMonth
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ChevronLeft,
+                                        contentDescription = "Mes anterior"
+                                    )
+                                }
+                                IconButton(
+                                    onClick = viewModel::selectNextMonth,
+                                    enabled = uiState.canGoNextMonth
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ChevronRight,
+                                        contentDescription = "Mes siguiente"
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -252,7 +289,11 @@ fun PresupuestoScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Disponible este mes",
+                                    text = if (uiState.isViewingCurrentMonth) {
+                                        "Disponible este mes"
+                                    } else {
+                                        "Disponible ($selectedMonthLabel)"
+                                    },
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -274,6 +315,17 @@ fun PresupuestoScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            uiState.monthPace?.let { pace ->
+                                Text(
+                                    text = "Día ${pace.dayOfMonth} de ${pace.daysInMonth} · " +
+                                        "${pace.elapsedPercent}% del mes transcurrido",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        .copy(alpha = 0.85f)
+                                )
+                            }
                             if (uiState.totalPresupuestado > 0L) {
                                 LinearProgressIndicator(
                                     progress = { totalProgress },
@@ -331,8 +383,10 @@ fun PresupuestoScreen(
                 items(uiState.items, key = { it.rowNumber }) { item ->
                     PresupuestoCategoryCard(
                         item = item,
+                        monthPace = uiState.monthPace,
                         isSaving = uiState.isSavingRow == item.rowNumber,
                         editEnabled = uiState.isSavingRow == null && !uiState.isLoading,
+                        onCardClick = { onCategoryClick(item.categoria, uiState.selectedMonth) },
                         onEditClick = { editingItem = item }
                     )
                 }
@@ -346,8 +400,10 @@ fun PresupuestoScreen(
 @Composable
 private fun PresupuestoCategoryCard(
     item: PresupuestoItem,
+    monthPace: BudgetMonthPace?,
     isSaving: Boolean,
     editEnabled: Boolean,
+    onCardClick: () -> Unit,
     onEditClick: () -> Unit
 ) {
     val progress = item.porcentajeUso.toFloat().coerceIn(0f, 1f)
@@ -357,13 +413,19 @@ private fun PresupuestoCategoryCard(
     val semanticColors = MaterialTheme.semanticColors
     val isOverBudget = item.presupuestoMensualClp > 0L &&
         item.gastadoMesClp > item.presupuestoMensualClp
+    val isOverPace = !isOverBudget && BudgetPaceCalculator.isOverPace(
+        spentClp = item.gastadoMesClp,
+        budgetClp = item.presupuestoMensualClp,
+        pace = monthPace
+    )
     val progressColor = when {
         isOverBudget -> semanticColors.negative
-        item.porcentajeUso >= 0.8 -> semanticColors.warning
+        item.porcentajeUso >= 0.8 || isOverPace -> semanticColors.warning
         else -> semanticColors.positive
     }
 
     Card(
+        onClick = onCardClick,
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
@@ -381,13 +443,48 @@ private fun PresupuestoCategoryCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = item.categoria,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = item.categoria,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isOverBudget) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            shape = MaterialTheme.shapes.extraSmall
+                        ) {
+                            Text(
+                                text = "Excedido",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else if (isOverPace) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            shape = MaterialTheme.shapes.extraSmall
+                        ) {
+                            Text(
+                                text = "Sobre ritmo",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 if (isSaving) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else {

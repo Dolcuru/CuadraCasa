@@ -48,6 +48,7 @@ data class ResumenFamiliarData(
     val disponiblePresupuestoClp: Long,
     val porcentajeEjecutadoPresupuesto: Double?,
     val topCategoriasGasto: List<CategoriaGastoResumen>,
+    val todasCategoriasGasto: List<CategoriaGastoResumen> = topCategoriasGasto,
     val gastosMesAnteriorClp: Long,
     val variacionVsMesAnteriorClp: Long,
     val variacionVsMesAnteriorPct: Double?,
@@ -176,9 +177,8 @@ object ResumenCalculator {
             }
         }
 
-        val topCategoriasGasto = gastosPorCategoria.entries
+        val todasCategoriasGasto = gastosPorCategoria.entries
             .sortedByDescending { it.value.second }
-            .take(3)
             .map { (key, pair) ->
                 val (catName, spent) = pair
                 val budget = budgetByCategoryKey[key] ?: 0L
@@ -195,6 +195,7 @@ object ResumenCalculator {
                     superaPresupuesto = budget > 0L && spent > budget
                 )
             }
+        val topCategoriasGasto = todasCategoriasGasto.take(3)
 
         // Comparación vs mes anterior y promedio mensual en los últimos 12 meses con actividad
         val gastosMesAnteriorClp = movsByMonth[previousMonth]
@@ -270,6 +271,7 @@ object ResumenCalculator {
             disponiblePresupuestoClp = disponiblePresupuestoClp,
             porcentajeEjecutadoPresupuesto = porcentajeEjecutadoPresupuesto,
             topCategoriasGasto = topCategoriasGasto,
+            todasCategoriasGasto = todasCategoriasGasto,
             gastosMesAnteriorClp = gastosMesAnteriorClp,
             variacionVsMesAnteriorClp = variacionVsMesAnteriorClp,
             variacionVsMesAnteriorPct = variacionVsMesAnteriorPct,

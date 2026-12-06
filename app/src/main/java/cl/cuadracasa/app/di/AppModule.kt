@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
+import cl.cuadracasa.app.data.local.db.BankSuggestionDao
 import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
 import cl.cuadracasa.app.data.local.db.CuadraCasaMigrations
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
@@ -48,11 +49,15 @@ object AppModule {
         )
             .addMigrations(
                 CuadraCasaMigrations.MIGRATION_1_2,
-                CuadraCasaMigrations.MIGRATION_2_3
+                CuadraCasaMigrations.MIGRATION_2_3,
+                CuadraCasaMigrations.MIGRATION_3_4
             )
             .build()
 
     @Provides
     fun providePendingMovimientoDao(db: CuadraCasaDatabase): PendingMovimientoDao =
         db.pendingMovimientoDao()
+
+    @Provides
+    fun provideBankSuggestionDao(db: CuadraCasaDatabase): BankSuggestionDao = db.bankSuggestionDao()
 }
