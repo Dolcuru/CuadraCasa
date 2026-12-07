@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -108,7 +109,7 @@ fun MainTopBarSection(
         metrics.selectedResumenMonth.all { it.isDigit() }
     val subtitleText = when {
         metrics.monthlyExpenseClp != null -> {
-            val label = if (isWholeYearSelected) "Gasto del año" else "Gasto del mes"
+            val label = if (isWholeYearSelected) "Año" else "Gasto"
             "$label: ${ValidationUtils.formatClp(metrics.monthlyExpenseClp)}"
         }
 
@@ -186,7 +187,13 @@ fun MainTopBarSection(
                                 )
                             }
                             if (pendingCount > 0) {
-                                BadgedBox(badge = { Badge { Text(pendingCount.toString()) } }) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge(modifier = Modifier.clearAndSetSemantics {}) {
+                                            Text(pendingCount.toString())
+                                        }
+                                    }
+                                ) {
                                     reauthIcon()
                                 }
                             } else {
@@ -195,7 +202,9 @@ fun MainTopBarSection(
                         } else if (pendingCount > 0) {
                             BadgedBox(
                                 badge = {
-                                    Badge { Text(pendingCount.toString()) }
+                                    Badge(modifier = Modifier.clearAndSetSemantics {}) {
+                                        Text(pendingCount.toString())
+                                    }
                                 }
                             ) {
                                 Icon(
@@ -270,7 +279,7 @@ private fun SmartUtilityStrip(
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // 0. Indicador rápido de la casa activa cuando hay 2 o más casas guardadas
@@ -278,9 +287,11 @@ private fun SmartUtilityStrip(
         if (topBarState.hasMultipleHouseholds && !activeHouseName.isNullOrBlank()) {
             UtilityChip(
                 text = activeHouseName,
+                contentDescription = "Casa activa: $activeHouseName. Cambiar en Ajustes",
                 icon = Icons.Default.Home,
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                outlined = true,
                 onClick = {
                     if (currentRoute != Routes.TAB_CONFIGURACION) {
                         onNavigateToRoute(Routes.TAB_CONFIGURACION)
@@ -301,9 +312,12 @@ private fun SmartUtilityStrip(
                     } else {
                         metrics.currentMonthLabel.take(3).ifBlank { metrics.selectedResumenMonth }
                     }
+                val periodFullLabel = selectedOption?.fullLabel ?: label
                 Box {
                     UtilityChip(
                         text = label,
+                        contentDescription =
+                            "Período del resumen: $periodFullLabel. Tocar para cambiar",
                         icon = Icons.Default.CalendarMonth,
                         trailingIcon = Icons.Default.ArrowDropDown,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -342,9 +356,11 @@ private fun SmartUtilityStrip(
             Routes.TAB_REGISTRAR -> {
                 UtilityChip(
                     text = "Ver registros",
+                    contentDescription = "Ver todos los registros en Datos",
                     icon = Icons.Default.CheckCircle,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    outlined = true,
                     onClick = { onNavigateToRoute(Routes.TAB_DATOS) }
                 )
             }
@@ -353,6 +369,7 @@ private fun SmartUtilityStrip(
                 if (metrics.canCopyPreviousBudget) {
                     UtilityChip(
                         text = "Copiar mes ant.",
+                        contentDescription = "Copiar presupuesto del mes anterior",
                         icon = Icons.Default.ContentCopy,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -366,9 +383,11 @@ private fun SmartUtilityStrip(
             else -> {
                 UtilityChip(
                     text = "Resumen",
+                    contentDescription = "Volver al resumen familiar",
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    outlined = true,
                     onClick = { onNavigateToRoute(Routes.TAB_RESUMEN) }
                 )
             }
@@ -378,6 +397,7 @@ private fun SmartUtilityStrip(
         val syncChipSpec = when {
             syncStatus == SyncStatus.SINCRONIZANDO -> ChipSpec(
                 label = "Sincronizando…",
+                a11yDescription = "Sincronizando movimientos con Google Sheets",
                 icon = Icons.Default.Sync,
                 bg = MaterialTheme.colorScheme.secondaryContainer,
                 fg = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -387,6 +407,7 @@ private fun SmartUtilityStrip(
 
             syncStatus == SyncStatus.REQUIERE_REAUTORIZACION -> ChipSpec(
                 label = "Reautorizar",
+                a11yDescription = "Requiere reautorizar cuenta de Google para sincronizar",
                 icon = Icons.Default.Warning,
                 bg = MaterialTheme.colorScheme.tertiaryContainer,
                 fg = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -396,6 +417,7 @@ private fun SmartUtilityStrip(
 
             syncStatus == SyncStatus.ERROR_REINTENTAR_MANUAL -> ChipSpec(
                 label = "Error sync",
+                a11yDescription = "Error de sincronización. Tocar para reintentar",
                 icon = Icons.Default.SyncProblem,
                 bg = MaterialTheme.colorScheme.errorContainer,
                 fg = MaterialTheme.colorScheme.onErrorContainer,
@@ -405,6 +427,11 @@ private fun SmartUtilityStrip(
 
             pendingCount > 0 -> ChipSpec(
                 label = "$pendingCount pend.",
+                a11yDescription = if (pendingCount == 1) {
+                    "1 movimiento pendiente por sincronizar. Tocar para sincronizar"
+                } else {
+                    "$pendingCount movimientos pendientes por sincronizar. Tocar para sincronizar"
+                },
                 icon = Icons.Default.CloudUpload,
                 bg = MaterialTheme.colorScheme.tertiaryContainer,
                 fg = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -417,6 +444,7 @@ private fun SmartUtilityStrip(
         if (syncChipSpec != null) {
             UtilityChip(
                 text = syncChipSpec.label,
+                contentDescription = syncChipSpec.a11yDescription,
                 icon = syncChipSpec.icon,
                 containerColor = syncChipSpec.bg,
                 contentColor = syncChipSpec.fg,
@@ -425,27 +453,30 @@ private fun SmartUtilityStrip(
             )
         }
 
-        // 3. KPI financiero persistente: saldo neto personal (si está disponible)
+        // 3. KPI financiero persistente: saldo neto personal (tono sobrio con valor semántico)
         metrics.userNetBalanceClp?.let { balance ->
             val formatted = when {
                 balance > 0L -> "+${ValidationUtils.formatClp(balance)}"
                 balance < 0L -> ValidationUtils.formatClp(balance)
                 else -> "\$0"
             }
-            val (balanceContainer, balanceContent) = when {
-                balance > 0L -> semantic.positiveContainer to semantic.onPositiveContainer
-
-                balance < 0L -> semantic.negativeContainer to semantic.onNegativeContainer
-
-                else ->
-                    MaterialTheme.colorScheme.surfaceContainerHigh to
-                        MaterialTheme.colorScheme.onSurfaceVariant
+            val balanceContent = when {
+                balance > 0L -> semantic.positive
+                balance < 0L -> semantic.negative
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            val balanceBorder = when {
+                balance > 0L -> semantic.positive.copy(alpha = 0.35f)
+                balance < 0L -> semantic.negative.copy(alpha = 0.35f)
+                else -> MaterialTheme.colorScheme.outlineVariant
             }
             UtilityChip(
                 text = "Saldo $formatted",
-                containerColor = balanceContainer,
+                contentDescription = "Tu saldo personal es $formatted. Tocar para ver liquidación",
+                containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = balanceContent,
-                outlined = balance == 0L,
+                outlined = true,
+                borderColor = balanceBorder,
                 onClick = { onNavigateToRoute(Routes.TAB_SALDOS) }
             )
         }
@@ -462,8 +493,13 @@ private fun SmartUtilityStrip(
         }
         UtilityChip(
             text = usdLabel,
+            contentDescription = if (topBarState.isRefreshingUsd) {
+                "Actualizando valor del dólar"
+            } else {
+                "Dólar observado: $usdLabel. Tocar para actualizar"
+            },
             icon = Icons.Default.CurrencyExchange,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             outlined = true,
             enabled = !topBarState.isRefreshingUsd,
@@ -474,6 +510,7 @@ private fun SmartUtilityStrip(
 
 private data class ChipSpec(
     val label: String,
+    val a11yDescription: String,
     val icon: ImageVector,
     val bg: Color,
     val fg: Color,
@@ -484,10 +521,12 @@ private data class ChipSpec(
 @Composable
 private fun UtilityChip(
     text: String,
+    contentDescription: String,
     containerColor: Color,
     contentColor: Color,
     onClick: () -> Unit,
     outlined: Boolean = false,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
     enabled: Boolean = true,
     icon: ImageVector? = null,
     trailingIcon: ImageVector? = null
@@ -495,6 +534,9 @@ private fun UtilityChip(
     AssistChip(
         onClick = onClick,
         enabled = enabled,
+        modifier = Modifier.semantics {
+            this.contentDescription = contentDescription
+        },
         shape = MaterialTheme.shapes.small,
         label = {
             Text(
@@ -538,8 +580,8 @@ private fun UtilityChip(
         border = if (outlined) {
             AssistChipDefaults.assistChipBorder(
                 enabled = enabled,
-                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                disabledBorderColor = MaterialTheme.colorScheme.outlineVariant
+                borderColor = borderColor,
+                disabledBorderColor = borderColor
             )
         } else {
             null
@@ -549,40 +591,56 @@ private fun UtilityChip(
 
 @Preview(showBackground = true, widthDp = 360)
 @Composable
+private fun MainTopBarSectionLightPreview() {
+    CuadraCasaTheme(darkTheme = false) {
+        Surface {
+            MainTopBarSectionPreviewContent()
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 360)
+@Preview(showBackground = true, widthDp = 360, fontScale = 1.3f)
+@Composable
 private fun MainTopBarSectionDarkPreview() {
     CuadraCasaTheme(darkTheme = true) {
         Surface {
-            MainTopBarSection(
-                currentRoute = Routes.TAB_RESUMEN,
-                userName = "Daniel Olc",
-                userEmail = "daniel@hogar.cl",
-                spreadsheetId = "sheet123",
-                syncStatus = SyncStatus.INACTIVO,
-                pendingCount = 2,
-                topBarState = MainTopBarUiState(
-                    metrics = TopBarLiveMetrics(
-                        currentMonthLabel = "Diciembre 2026",
-                        monthlyExpenseClp = 420_000L,
-                        userNetBalanceClp = 35_000L,
-                        availableMonths = listOf(
-                            TopBarMonthOption("2026-11", "Nov", "Noviembre 2026"),
-                            TopBarMonthOption("2026-12", "Dic", "Diciembre 2026")
-                        ),
-                        selectedResumenMonth = "2026-12",
-                        canCopyPreviousBudget = true
-                    ),
-                    usdRate = 952.4
-                ),
-                onOpenDrawer = {},
-                onSyncNow = {},
-                onReauthorizeAndSync = {},
-                onOpenSpreadsheet = {},
-                onShareSpreadsheet = {},
-                onRefreshUsdRate = {},
-                onSelectResumenMonth = {},
-                onCopyPreviousBudget = {},
-                onNavigateToRoute = {}
-            )
+            MainTopBarSectionPreviewContent()
         }
     }
+}
+
+@Composable
+private fun MainTopBarSectionPreviewContent() {
+    MainTopBarSection(
+        currentRoute = Routes.TAB_RESUMEN,
+        userName = "Daniel Olc",
+        userEmail = "daniel@hogar.cl",
+        spreadsheetId = "sheet123",
+        syncStatus = SyncStatus.INACTIVO,
+        pendingCount = 2,
+        topBarState = MainTopBarUiState(
+            metrics = TopBarLiveMetrics(
+                currentMonthLabel = "Diciembre 2026",
+                monthlyExpenseClp = 420_000L,
+                userNetBalanceClp = 35_000L,
+                availableMonths = listOf(
+                    TopBarMonthOption("2026-11", "Nov", "Noviembre 2026"),
+                    TopBarMonthOption("2026-12", "Dic", "Diciembre 2026")
+                ),
+                selectedResumenMonth = "2026-12",
+                canCopyPreviousBudget = true
+            ),
+            usdRate = 952.4
+        ),
+        onOpenDrawer = {},
+        onSyncNow = {},
+        onReauthorizeAndSync = {},
+        onOpenSpreadsheet = {},
+        onShareSpreadsheet = {},
+        onRefreshUsdRate = {},
+        onSelectResumenMonth = {},
+        onCopyPreviousBudget = {},
+        onNavigateToRoute = {}
+    )
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
@@ -46,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -54,6 +56,11 @@ import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+
+private val CategoriasTipoOptions = listOf(
+    TipoMovimiento.GASTO to "Gastos",
+    TipoMovimiento.INGRESO to "Ingresos"
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,11 +145,6 @@ fun CategoriasScreen(
         )
     }
 
-    val tipoOptions = listOf(
-        TipoMovimiento.GASTO to "Gastos",
-        TipoMovimiento.INGRESO to "Ingresos"
-    )
-
     PullToRefreshBox(
         isRefreshing = uiState.isLoading,
         onRefresh = { viewModel.loadCategories(onRequireReauth) },
@@ -180,13 +182,13 @@ fun CategoriasScreen(
 
                     item {
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            tipoOptions.forEachIndexed { index, (tipo, label) ->
+                            CategoriasTipoOptions.forEachIndexed { index, (tipo, label) ->
                                 SegmentedButton(
                                     selected = uiState.selectedTipo == tipo,
                                     onClick = { viewModel.onTipoSelected(tipo) },
                                     shape = SegmentedButtonDefaults.itemShape(
                                         index = index,
-                                        count = tipoOptions.size
+                                        count = CategoriasTipoOptions.size
                                     ),
                                     label = {
                                         Text(
@@ -202,12 +204,56 @@ fun CategoriasScreen(
 
                     if (uiState.isSaving) {
                         item {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics {
+                                        contentDescription = "Guardando categorías"
+                                    }
+                            )
                         }
                     }
 
                     uiState.errorMessage?.let { error ->
                         item { ErrorBannerCard(message = error) }
+                    }
+
+                    if (uiState.activeCategories.isEmpty() && !uiState.isLoading) {
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.medium,
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                ),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Category,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Text(
+                                        text = "Aún no hay categorías registradas en este tipo.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     if (uiState.activeCategories.isNotEmpty()) {
@@ -311,7 +357,7 @@ fun CategoriasScreen(
                             }
                         },
                         text = {
-                            Text(if (uiState.isSaving) "Guardando..." else "Agregar categoría")
+                            Text(if (uiState.isSaving) "Guardando…" else "Agregar categoría")
                         },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)

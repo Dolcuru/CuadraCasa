@@ -25,14 +25,18 @@ import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ImportMovementFilter(val label: String) {
     TODOS("Todos"),
@@ -109,6 +113,29 @@ class ImportarCartolaViewModel @Inject constructor(
                 _uiState.update { it.copy(activeHouseName = house?.nombre.orEmpty()) }
             }
         }
+        viewModelScope.launch {
+            preferencesRepository.spreadsheetIdFlow
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    lastConfigVersion = -1L
+                    _uiState.update { state ->
+                        state.copy(
+                            integrantes = emptyList(),
+                            selectedPayerEmail = "",
+                            lastImportSummary = null,
+                            errorMessage = null,
+                            items = state.items.map { item ->
+                                if (item.alreadyInSheet) {
+                                    item.copy(alreadyInSheet = false, selected = true)
+                                } else {
+                                    item
+                                }
+                            }
+                        )
+                    }
+                }
+        }
     }
 
     fun loadContext(onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
@@ -177,51 +204,62 @@ class ImportarCartolaViewModel @Inject constructor(
                 )
             }
             val currentState = _uiState.value
-            val parsedByUuid = LinkedHashMap<String, ParsedStatementMovement>()
-            val allSkipped = mutableListOf<SkippedStatementLine>()
-            val allWarnings = mutableListOf<String>()
-            val fileNames = mutableListOf<String>()
-            val sourceKinds = linkedSetOf<String>()
+            val parseOutcome = withContext(Dispatchers.Default) {
+                val parsedByUuid = LinkedHashMap<String, ParsedStatementMovement>()
+                val allSkipped = mutableListOf<SkippedStatementLine>()
+                val allWarnings = mutableListOf<String>()
+                val fileNames = mutableListOf<String>()
+                val sourceKinds = linkedSetOf<String>()
 
-            for (uri in uris) {
-                try {
-                    val file = statementFileReader.read(uri)
-                    fileNames.add(file.fileName)
-                    val result = StatementParserRegistry.parse(
-                        fileName = file.fileName,
-                        extractedText = file.text,
-                        availableExpenseCategories = currentState.expenseCategories,
-                        availableIncomeCategories = currentState.incomeCategories
-                    )
-                    if (result.movements.isNotEmpty()) {
-                        sourceKinds.add("${result.bankName} (${result.sourceKind.label})")
+                for (uri in uris) {
+                    try {
+                        val file = statementFileReader.read(uri)
+                        fileNames.add(file.fileName)
+                        val result = StatementParserRegistry.parse(
+                            fileName = file.fileName,
+                            extractedText = file.text,
+                            availableExpenseCategories = currentState.expenseCategories,
+                            availableIncomeCategories = currentState.incomeCategories
+                        )
+                        if (result.movements.isNotEmpty()) {
+                            sourceKinds.add("${result.bankName} (${result.sourceKind.label})")
+                        }
+                        result.movements.forEach { mov ->
+                            parsedByUuid.putIfAbsent(mov.idUuid.lowercase(), mov)
+                        }
+                        allSkipped.addAll(result.skipped)
+                        allWarnings.addAll(result.warnings)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        allWarnings.add(e.message ?: "No se pudo leer uno de los archivos.")
                     }
-                    result.movements.forEach { mov ->
-                        parsedByUuid.putIfAbsent(mov.idUuid, mov)
-                    }
-                    allSkipped.addAll(result.skipped)
-                    allWarnings.addAll(result.warnings)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    allWarnings.add(e.message ?: "No se pudo leer uno de los archivos.")
                 }
-            }
 
-            val sorted = parsedByUuid.values.sortedWith(
-                compareByDescending<ParsedStatementMovement> { it.fechaIso }
-                    .thenBy { it.descripcion }
-            )
+                val sorted = parsedByUuid.values.sortedWith(
+                    compareByDescending<ParsedStatementMovement> { it.fechaIso }
+                        .thenBy { it.descripcion }
+                )
+                StatementBatchOutcome(
+                    fileNames = fileNames,
+                    detectedSourcesSummary = sourceKinds.joinToString(" · "),
+                    items = sorted,
+                    skippedLines = allSkipped,
+                    warnings = allWarnings
+                )
+            }
 
             _uiState.update {
                 it.copy(
                     isReadingFiles = false,
-                    loadedFileNames = fileNames,
-                    detectedSourcesSummary = sourceKinds.joinToString(" · "),
-                    items = sorted,
-                    skippedLines = allSkipped,
-                    warnings = allWarnings,
-                    errorMessage = if (sorted.isEmpty() && allWarnings.isEmpty()) {
+                    loadedFileNames = parseOutcome.fileNames,
+                    detectedSourcesSummary = parseOutcome.detectedSourcesSummary,
+                    items = parseOutcome.items,
+                    skippedLines = parseOutcome.skippedLines,
+                    warnings = parseOutcome.warnings,
+                    errorMessage = if (parseOutcome.items.isEmpty() &&
+                        parseOutcome.warnings.isEmpty()
+                    ) {
                         "No se encontraron movimientos reconocibles en los archivos seleccionados."
                     } else {
                         null
@@ -347,11 +385,11 @@ class ImportarCartolaViewModel @Inject constructor(
                 }
                 val existingMovimientos = sheetsRepository.getMovimientos(spreadsheetId)
                 val existingUuids = existingMovimientos
-                    .map { it.idUuid.trim() }
+                    .map { it.idUuid.trim().lowercase() }
                     .filter { it.isNotBlank() }
                     .toHashSet()
 
-                val uniqueNew = toImport.filterNot { it.idUuid in existingUuids }
+                val uniqueNew = toImport.filterNot { it.idUuid.trim().lowercase() in existingUuids }
                 val duplicateCount = toImport.size - uniqueNew.size
 
                 val integrantes = householdConfigRepository.getConfiguracion(spreadsheetId)
@@ -418,7 +456,9 @@ class ImportarCartolaViewModel @Inject constructor(
                     }
                 }
 
-                val uploadedIds = (existingUuids + newMovimientos.map { it.idUuid }).toSet()
+                val uploadedIds = (
+                    existingUuids + newMovimientos.map { it.idUuid.trim().lowercase() }
+                    ).toSet()
                 val houseLabel = snapshot.activeHouseName.ifBlank { "la planilla activa" }
                 val summary = when {
                     newMovimientos.isEmpty() && duplicateCount > 0 ->
@@ -439,7 +479,7 @@ class ImportarCartolaViewModel @Inject constructor(
                         importProgressText = null,
                         lastImportSummary = summary,
                         items = state.items.map { item ->
-                            if (item.idUuid in uploadedIds) {
+                            if (item.idUuid.trim().lowercase() in uploadedIds) {
                                 item.copy(alreadyInSheet = true, selected = false)
                             } else {
                                 item
@@ -478,15 +518,27 @@ class ImportarCartolaViewModel @Inject constructor(
                 return ModoReparto.INGRESO to "{}"
             }
             val cleanPayer = pagadoPorEmail.trim()
-            if (cleanPayer.isBlank() && integrantes.isEmpty()) {
+            val activeMembers = integrantes.filter { it.email.isNotBlank() }
+            if (selectedModoReparto == ModoReparto.PERSONAL && cleanPayer.isBlank()) {
+                return selectedModoReparto to "{}"
+            }
+            if (selectedModoReparto == ModoReparto.IGUALES && activeMembers.isEmpty()) {
                 return selectedModoReparto to "{}"
             }
             val detalle = RepartoCalculator.calcularDetalleReparto(
                 modo = selectedModoReparto,
-                integrantes = integrantes,
+                integrantes = activeMembers,
                 pagadoPorEmail = cleanPayer
             )
             return selectedModoReparto to RepartoCalculator.toJson(detalle)
         }
     }
+
+    private data class StatementBatchOutcome(
+        val fileNames: List<String>,
+        val detectedSourcesSummary: String,
+        val items: List<ParsedStatementMovement>,
+        val skippedLines: List<SkippedStatementLine>,
+        val warnings: List<String>
+    )
 }

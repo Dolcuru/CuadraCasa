@@ -160,10 +160,18 @@ fun SaldosMovimientosScreen(
                             modifier = Modifier.verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val transferCountText = if (confirm.transferencias.size == 1) {
+                                "1 transferencia"
+                            } else {
+                                "${confirm.transferencias.size} transferencias"
+                            }
                             Text(
-                                text = "Se registrarán ${confirm.transferencias.size} " +
-                                    "transferencias por un total de " +
-                                    "${ValidationUtils.formatClp(totalClp)}:"
+                                text = "Se registrarán $transferCountText " +
+                                    "por un total de " +
+                                    "${ValidationUtils.formatClp(totalClp)}:",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFeatureSettings = "tnum"
+                                )
                             )
                             confirm.transferencias.forEach { t ->
                                 Text(
@@ -360,7 +368,9 @@ private fun LazyListScope.settlementSectionItems(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Column(
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics(mergeDescendants = true) {},
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Row(
@@ -402,7 +412,8 @@ private fun LazyListScope.settlementSectionItems(
                                     contentColor = MaterialTheme.colorScheme.primary
                                 ),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                shape = MaterialTheme.shapes.small
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Text(if (isPending) "Pendiente" else "Saldar")
                             }
@@ -417,10 +428,17 @@ private fun LazyListScope.settlementSectionItems(
                         Button(
                             onClick = onSettleAll,
                             enabled = !uiState.isSettling,
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.fillMaxWidth()
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                         ) {
-                            Text("Saldar todas ($actionableCount)")
+                            Text(
+                                text = "Saldar todas ($actionableCount)",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
                         }
                     }
                 }
@@ -448,7 +466,9 @@ private fun LazyListScope.settlementSectionItems(
                 else -> MaterialTheme.colorScheme.onSurface
             }
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {},
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface
@@ -522,7 +542,9 @@ private fun LazyListScope.movementsSectionItems(
         }
         Text(
             text = "Movimientos recientes (${uiState.filteredMovimientos.size})",
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontFeatureSettings = "tnum"
+            ),
             modifier = Modifier.semantics { heading() }
         )
         Spacer(modifier = Modifier.height(8.dp))

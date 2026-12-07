@@ -43,6 +43,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -286,6 +288,33 @@ class NuevoGastoViewModel @Inject constructor(
                     }
                 }
             }
+        }
+        viewModelScope.launch {
+            preferencesRepository.spreadsheetIdFlow
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    lastLoadedAtMillis = 0L
+                    lastConfigVersion = -1L
+                    recentSavedFingerprints.clear()
+                    val cached = preferencesRepository.getCachedMembers()
+                    _uiState.update { state ->
+                        val defaultPayer = cached.firstOrNull {
+                            it.email.equals(state.userEmail, ignoreCase = true)
+                        }?.email
+                            ?: state.userEmail.ifBlank { cached.firstOrNull()?.email.orEmpty() }
+                        state.copy(
+                            integrantes = cached,
+                            pagadoPorEmail = defaultPayer,
+                            transferRecipientEmails = emptySet(),
+                            transferRecipientAmounts = emptyMap(),
+                            porcentajesInput = emptyMap(),
+                            expenseCategories = Constants.DEFAULT_CATEGORIES,
+                            incomeCategories = Constants.INCOME_CATEGORIES,
+                            membersError = null
+                        )
+                    }
+                }
         }
         viewModelScope.launch {
             bankSuggestionDao.observeAll().collect { suggestions ->
@@ -1087,7 +1116,7 @@ class NuevoGastoViewModel @Inject constructor(
                 montoInput = resolvedMonto,
                 transferRecipientAmounts = resolvedTransferAmounts,
                 isLoadingUsdRate = true,
-                usdRateStatusText = "Consultando dólar en mindicador.cl...",
+                usdRateStatusText = "Consultando dólar en mindicador.cl…",
                 validationError = null
             )
         }
@@ -1242,8 +1271,8 @@ class NuevoGastoViewModel @Inject constructor(
         val integrantesParaReparto = state.integrantes.ifEmpty {
             listOf(Integrante(state.userEmail, state.userName))
         }
-        val effectiveModoReparto = if (isIngreso && !ALLOW_INCOME_SPLIT_SELECTION) {
-            ModoReparto.PERSONAL
+        val effectiveModoReparto = if (isIngreso) {
+            ModoReparto.INGRESO
         } else {
             state.modoReparto
         }
@@ -1521,8 +1550,6 @@ class NuevoGastoViewModel @Inject constructor(
     }
 
     companion object {
-        // Cambiar a true para volver a habilitar el selector de modo de reparto en Ingresos.
-        internal const val ALLOW_INCOME_SPLIT_SELECTION = false
         private const val MAX_CLP_DIGITS = 12
         private const val MAX_RECENT_FINGERPRINTS = 20
     }

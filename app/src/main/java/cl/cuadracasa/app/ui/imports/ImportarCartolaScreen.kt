@@ -20,8 +20,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
@@ -51,6 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -178,9 +184,9 @@ fun ImportarCartolaScreen(
                                         filePicker.launch(
                                             arrayOf(
                                                 "application/pdf",
-                                                "text/csv",
-                                                "text/comma-separated-values",
-                                                "text/plain"
+                                                "text/*",
+                                                "application/csv",
+                                                "application/vnd.ms-excel"
                                             )
                                         )
                                     },
@@ -220,7 +226,14 @@ fun ImportarCartolaScreen(
                                 }
                             }
                             if (uiState.isReadingFiles) {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .semantics {
+                                            contentDescription =
+                                                "Leyendo y clasificando movimientos"
+                                        }
+                                )
                                 Text(
                                     text = "Leyendo y clasificando movimientos…",
                                     style = MaterialTheme.typography.bodySmall,
@@ -298,9 +311,18 @@ fun ImportarCartolaScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val filesText = if (uiState.loadedFileNames.size == 1) {
+                                        "1 archivo"
+                                    } else {
+                                        "${uiState.loadedFileNames.size} archivos"
+                                    }
+                                    val movementsText = if (uiState.items.size == 1) {
+                                        "1 movimiento"
+                                    } else {
+                                        "${uiState.items.size} movimientos"
+                                    }
                                     Text(
-                                        text = "${uiState.loadedFileNames.size} archivo(s) · " +
-                                            "${uiState.items.size} movimientos",
+                                        text = "$filesText · $movementsText",
                                         style = MaterialTheme.typography.titleSmall.copy(
                                             fontFeatureSettings = "tnum"
                                         ),
@@ -393,15 +415,16 @@ fun ImportarCartolaScreen(
                                     }
                                 }
 
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
                                         text = "Reparto:",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.align(Alignment.CenterVertically)
                                     )
                                     listOf(ModoReparto.PERSONAL, ModoReparto.IGUALES).forEach { m ->
                                         val isSelected = uiState.selectedModoReparto == m
@@ -413,19 +436,17 @@ fun ImportarCartolaScreen(
                                     }
                                 }
 
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        ImportMovementFilter.entries.forEach { filter ->
-                                            FilterChip(
-                                                selected = uiState.filter == filter,
-                                                onClick = { viewModel.setFilter(filter) },
-                                                label = { Text(filter.label) }
-                                            )
-                                        }
+                                    ImportMovementFilter.entries.forEach { filter ->
+                                        FilterChip(
+                                            selected = uiState.filter == filter,
+                                            onClick = { viewModel.setFilter(filter) },
+                                            label = { Text(filter.label) }
+                                        )
                                     }
                                     val anyUnselected = uiState.filteredItems.any {
                                         !it.selected && !it.alreadyInSheet
@@ -475,7 +496,13 @@ fun ImportarCartolaScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         uiState.importProgressText?.let { progress ->
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics {
+                                        contentDescription = progress
+                                    }
+                            )
                             Text(
                                 text = progress,
                                 style = MaterialTheme.typography.bodySmall,
@@ -497,10 +524,10 @@ fun ImportarCartolaScreen(
                             )
                             Spacer(modifier = Modifier.size(8.dp))
                             Text(
-                                text = if (selectedCount > 0) {
-                                    "Importar $selectedCount movimiento(s) a Sheets"
-                                } else {
-                                    "Sin movimientos nuevos seleccionados"
+                                text = when (selectedCount) {
+                                    0 -> "Sin movimientos nuevos seleccionados"
+                                    1 -> "Importar 1 movimiento a Sheets"
+                                    else -> "Importar $selectedCount movimientos a Sheets"
                                 }
                             )
                         }
@@ -526,26 +553,29 @@ private fun ImportMovementRow(
     }
     val prefix = if (isIncome) "+" else "-"
 
+    val canInteract = enabled && !item.alreadyInSheet
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled && !item.alreadyInSheet, onClick = onToggle)
+            .toggleable(
+                value = item.selected,
+                enabled = canInteract,
+                role = Role.Checkbox,
+                onValueChange = { onToggle() }
+            )
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Checkbox(
             checked = item.selected,
-            onCheckedChange = if (enabled && !item.alreadyInSheet) {
-                { onToggle() }
-            } else {
-                null
-            },
-            enabled = enabled && !item.alreadyInSheet
+            onCheckedChange = null,
+            enabled = canInteract,
+            modifier = Modifier.clearAndSetSemantics {}
         )
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = item.descripcion,
@@ -554,20 +584,15 @@ private fun ImportMovementRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "${item.fechaIso} · ${item.sourceLabel}",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = "${item.fechaIso} · ${item.sourceLabel}",
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -576,17 +601,38 @@ private fun ImportMovementRow(
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
+                        .heightIn(min = 36.dp)
                         .clip(MaterialTheme.shapes.small)
-                        .clickable(enabled = enabled && !item.alreadyInSheet) {
+                        .clickable(
+                            enabled = canInteract,
+                            role = Role.Button,
+                            onClickLabel = "Cambiar categoría"
+                        ) {
                             onEditCategory()
                         }
+                        .semantics {
+                            contentDescription = "Categoría: ${item.categoria}"
+                        }
                 ) {
-                    Text(
-                        text = item.categoria,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = item.categoria,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (canInteract) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
                 if (item.alreadyInSheet) {
                     Text(
@@ -626,7 +672,7 @@ private fun CategoryPickerDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = itemDescription,
@@ -641,9 +687,14 @@ private fun CategoryPickerDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clip(MaterialTheme.shapes.small)
-                            .clickable { onSelect(cat) }
-                            .padding(horizontal = 8.dp, vertical = 12.dp),
+                            .selectable(
+                                selected = isCurrent,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(cat) }
+                            )
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -655,7 +706,7 @@ private fun CategoryPickerDialog(
                         if (isCurrent) {
                             Icon(
                                 imageVector = Icons.Default.Check,
-                                contentDescription = "Seleccionada",
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -704,8 +755,10 @@ private fun SkippedLinesDialog(skipped: List<SkippedStatementLine>, onDismiss: (
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
                 if (skipped.size > 40) {
+                    val remaining = skipped.size - 40
+                    val label = if (remaining == 1) "1 registro más" else "$remaining registros más"
                     Text(
-                        text = "… y ${skipped.size - 40} registro(s) más.",
+                        text = "… y $label.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

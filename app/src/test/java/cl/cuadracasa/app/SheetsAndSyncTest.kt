@@ -247,7 +247,7 @@ class SheetsAndSyncTest {
 
         val plan = SyncMovimientosWorker.planPendingBatch(
             batch = listOf(pending("u1"), pending("u2"), pending("u3")),
-            existingUuids = setOf("u1", "u3")
+            existingUuids = setOf("U1", "u3")
         )
         assertEquals(listOf("u1", "u3"), plan.alreadyInSheetUuids)
         assertEquals(listOf("u2"), plan.toSendEntities.map { it.idUuid })

@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -161,6 +162,17 @@ class ResumenViewModel @Inject constructor(
                             wholeYear = false
                         )
                     }
+                }
+        }
+        viewModelScope.launch {
+            preferencesRepository.spreadsheetIdFlow
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    userPickedPeriod = false
+                    lastLoadedAtMillis = 0L
+                    periodSelection.value = ResumenPeriodSelection()
+                    remoteState.value = ResumenRemoteState()
                 }
         }
         viewModelScope.observeSyncCompletion(syncStatusRepository) {

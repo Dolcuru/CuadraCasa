@@ -2,6 +2,7 @@ package cl.cuadracasa.app.domain.logic.statements
 
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.TipoMovimiento
+import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -77,6 +78,7 @@ object CsvStatementParser : BankStatementParser {
         incomeCategories: List<String>
     ): StatementParseResult {
         val movements = mutableListOf<ParsedStatementMovement>()
+        val seenSeeds = HashMap<String, Int>()
         for (row in dataRows) {
             if (row.size < 10) continue
             val uuid = row.getOrNull(0)?.trim().orEmpty()
@@ -100,8 +102,9 @@ object CsvStatementParser : BankStatementParser {
                 )
             }
             val effectiveUuid = uuid.ifBlank {
-                StatementIdGenerator.deterministicUuid(
-                    "CSV_CC|$fechaIso|${tipo.sheetValue}|$monto|${desc.take(30)}"
+                StatementIdGenerator.nextDeterministicUuid(
+                    "CSV_CC|$fechaIso|${tipo.sheetValue}|$monto|${desc.take(30)}",
+                    seenSeeds
                 )
             }
             movements.add(
@@ -184,6 +187,7 @@ object CsvStatementParser : BankStatementParser {
 
         val movements = mutableListOf<ParsedStatementMovement>()
         val skipped = mutableListOf<SkippedStatementLine>()
+        val seenSeeds = HashMap<String, Int>()
 
         for (row in rows.drop(headerIdx + 1)) {
             val fechaIso = parseFlexibleDate(row.getOrNull(dateCol).orEmpty()) ?: continue
@@ -230,8 +234,9 @@ object CsvStatementParser : BankStatementParser {
                 availableExpenseCategories = expenseCategories,
                 availableIncomeCategories = incomeCategories
             )
-            val uuid = StatementIdGenerator.deterministicUuid(
-                "CSV_GEN|$fechaIso|${tipo.sheetValue}|$amount|${desc.take(30)}"
+            val uuid = StatementIdGenerator.nextDeterministicUuid(
+                "CSV_GEN|$fechaIso|${tipo.sheetValue}|$amount|${desc.take(30)}",
+                seenSeeds
             )
             movements.add(
                 ParsedStatementMovement(
@@ -297,19 +302,19 @@ object CsvStatementParser : BankStatementParser {
     }
 
     internal fun parseFlexibleDate(raw: String): String? {
-        val clean = raw.trim()
+        val clean = raw.trim().removePrefix("'").trim()
         ISO_DATE_REGEX.find(clean)?.let { m ->
             val y = m.groupValues[1].toIntOrNull() ?: return null
             val mo = m.groupValues[2].toIntOrNull() ?: return null
             val d = m.groupValues[3].toIntOrNull() ?: return null
-            if (mo in 1..12 && d in 1..31) return "%04d-%02d-%02d".format(y, mo, d)
+            return runCatching { LocalDate.of(y, mo, d).toString() }.getOrNull()
         }
         DMY_DATE_REGEX.find(clean)?.let { m ->
             val d = m.groupValues[1].toIntOrNull() ?: return null
             val mo = m.groupValues[2].toIntOrNull() ?: return null
             var y = m.groupValues[3].toIntOrNull() ?: return null
             if (y < 100) y += 2000
-            if (mo in 1..12 && d in 1..31) return "%04d-%02d-%02d".format(y, mo, d)
+            return runCatching { LocalDate.of(y, mo, d).toString() }.getOrNull()
         }
         return null
     }

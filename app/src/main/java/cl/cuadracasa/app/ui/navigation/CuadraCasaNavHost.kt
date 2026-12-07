@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -44,6 +45,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailDefaults
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -148,7 +150,7 @@ fun CuadraCasaAppRoot(
         if (syncStatus == SyncStatus.SINCRONIZANDO &&
             previousSyncStatus != SyncStatus.SINCRONIZANDO
         ) {
-            snackbarHostState.showSnackbar("Sincronizando movimientos con Google Sheets...")
+            snackbarHostState.showSnackbar("Sincronizando movimientos con Google Sheets…")
         }
         previousSyncStatus = syncStatus
     }
@@ -499,6 +501,9 @@ private fun MainTabsScaffold(
             if (useNavigationRail) {
                 NavigationRail(
                     containerColor = MaterialTheme.colorScheme.surface,
+                    windowInsets = NavigationRailDefaults.windowInsets.union(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Start)
+                    ),
                     header = {
                         IconButton(
                             onClick = { coroutineScope.launch { drawerState.open() } }

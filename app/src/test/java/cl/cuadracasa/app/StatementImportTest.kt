@@ -1,5 +1,7 @@
 package cl.cuadracasa.app
 
+import cl.cuadracasa.app.data.local.StatementFileReader
+import cl.cuadracasa.app.domain.logic.MovimientosCsvExporter
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
 import cl.cuadracasa.app.domain.logic.statements.StatementParserRegistry
 import cl.cuadracasa.app.domain.logic.statements.StatementSourceKind
@@ -9,7 +11,9 @@ import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.expense.NuevoGastoUiState
 import cl.cuadracasa.app.ui.imports.ImportarCartolaUiState
 import cl.cuadracasa.app.ui.imports.ImportarCartolaViewModel
+import java.nio.charset.Charset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -206,5 +210,44 @@ class StatementImportTest {
         )
         assertEquals(ModoReparto.INGRESO, modoIng)
         assertEquals("{}", jsonIng)
+
+        // Sin pagador o sin integrantes no lanza excepción
+        val (_, jsonBlankPayer) = ImportarCartolaViewModel.resolveImportReparto(
+            tipoMovimiento = TipoMovimiento.GASTO,
+            selectedModoReparto = ModoReparto.PERSONAL,
+            integrantes = members,
+            pagadoPorEmail = ""
+        )
+        assertEquals("{}", jsonBlankPayer)
+    }
+
+    @Test
+    fun `preserva compras identicas del mismo dia y rechaza fechas invalidas`() {
+        val csv = """
+            Fecha;Descripción;Cargo;Abono
+            '2026-03-10;Metro Valparaiso;850;
+            '2026-03-10;Metro Valparaiso;850;
+            31/02/2026;Fecha imposible;5000;
+        """.trimIndent()
+
+        val firstPass = StatementParserRegistry.parse("cartola.csv", csv)
+        val secondPass = StatementParserRegistry.parse("cartola.csv", csv)
+
+        assertEquals(2, firstPass.movements.size)
+        assertNotEquals(firstPass.movements[0].idUuid, firstPass.movements[1].idUuid)
+        assertEquals(firstPass.movements[0].idUuid, secondPass.movements[0].idUuid)
+        assertEquals(firstPass.movements[1].idUuid, secondPass.movements[1].idUuid)
+    }
+
+    @Test
+    fun `decodifica CSV en Windows-1252 y genera nombre de archivo anual en CsvExporter`() {
+        val win1252Bytes = "Mantención;Pensión;Crédito".toByteArray(Charset.forName("windows-1252"))
+        assertEquals(
+            "Mantención;Pensión;Crédito",
+            StatementFileReader.decodeUtf8OrWindows1252(win1252Bytes)
+        )
+        assertEquals("cuadracasa_2025.csv", MovimientosCsvExporter.buildFileName("2025"))
+        assertEquals("cuadracasa_2025-07.csv", MovimientosCsvExporter.buildFileName("2025-07"))
+        assertEquals("cuadracasa_movimientos.csv", MovimientosCsvExporter.buildFileName(null))
     }
 }

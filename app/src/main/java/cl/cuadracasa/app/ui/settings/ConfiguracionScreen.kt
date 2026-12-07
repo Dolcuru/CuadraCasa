@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -76,8 +77,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -663,7 +666,13 @@ fun ConfiguracionScreen(
 
                 if (uiState.isSaving) {
                     item {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics {
+                                    contentDescription = "Guardando configuración"
+                                }
+                        )
                     }
                 }
 
@@ -710,7 +719,11 @@ fun ConfiguracionScreen(
                     ) {
                         if (uiState.isSaving) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .semantics {
+                                        contentDescription = "Guardando integrante"
+                                    },
                                 strokeWidth = 2.dp
                             )
                         } else {
@@ -768,6 +781,10 @@ fun ConfiguracionScreen(
                                     OutlinedButton(
                                         onClick = { onOpenSpreadsheet(spreadsheetId) },
                                         shape = MaterialTheme.shapes.medium,
+                                        contentPadding = PaddingValues(
+                                            horizontal = 10.dp,
+                                            vertical = 8.dp
+                                        ),
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 48.dp)
@@ -793,6 +810,10 @@ fun ConfiguracionScreen(
                                             onShowSnackbar("Enlace de la planilla copiado.")
                                         },
                                         shape = MaterialTheme.shapes.medium,
+                                        contentPadding = PaddingValues(
+                                            horizontal = 10.dp,
+                                            vertical = 8.dp
+                                        ),
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 48.dp)
@@ -1073,8 +1094,13 @@ private fun HouseholdSourcesCard(
             )
 
             if (pendingCount > 0) {
+                val pendingText = if (pendingCount == 1) {
+                    "1 movimiento pendiente"
+                } else {
+                    "$pendingCount movimientos pendientes"
+                }
                 Text(
-                    text = "Tienes $pendingCount movimiento(s) pendiente(s). Sincroniza antes " +
+                    text = "Tienes $pendingText. Sincroniza antes " +
                         "de cambiar o agregar otra casa.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
@@ -1082,7 +1108,13 @@ private fun HouseholdSourcesCard(
             }
 
             if (isBusy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics {
+                            contentDescription = "Cambiando de casa"
+                        }
+                )
             }
 
             households.forEachIndexed { index, house ->
@@ -1093,11 +1125,16 @@ private fun HouseholdSourcesCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(MaterialTheme.shapes.small)
                         .clickable(
                             enabled = !isActive && canSwitch,
+                            onClickLabel = "Cambiar a ${house.nombre}",
                             onClick = { onSelectHousehold(house) }
                         )
+                        .semantics {
+                            stateDescription = if (isActive) "Casa activa" else "Inactiva"
+                        }
                         .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1108,11 +1145,7 @@ private fun HouseholdSourcesCard(
                         } else {
                             Icons.Default.RadioButtonUnchecked
                         },
-                        contentDescription = if (isActive) {
-                            "Casa activa"
-                        } else {
-                            "Cambiar a ${house.nombre}"
-                        },
+                        contentDescription = null,
                         tint = if (isActive) {
                             MaterialTheme.colorScheme.primary
                         } else {
@@ -1192,6 +1225,7 @@ private fun HouseholdSourcesCard(
                     onClick = onLinkHouseholdClick,
                     enabled = canSwitch,
                     shape = MaterialTheme.shapes.medium,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -1212,6 +1246,7 @@ private fun HouseholdSourcesCard(
                     onClick = onCreateHouseholdClick,
                     enabled = canSwitch,
                     shape = MaterialTheme.shapes.medium,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)

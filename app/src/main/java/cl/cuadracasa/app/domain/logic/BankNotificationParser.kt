@@ -31,7 +31,7 @@ object BankNotificationParser {
         "codigo",
         "token",
         "otp",
-        "autoriza",
+        "autorizar",
         "aprueba",
         "aprobar",
         "verificación",

@@ -17,7 +17,12 @@ fun SignOutConfirmDialog(pendingCount: Int, onDismiss: () -> Unit, onConfirm: ()
         title = { Text("Cerrar sesión") },
         text = {
             val warning = if (pendingCount > 0) {
-                "Tienes $pendingCount movimiento(s) pendiente(s) por sincronizar; " +
+                val movementWord = if (pendingCount == 1) {
+                    "1 movimiento pendiente"
+                } else {
+                    "$pendingCount movimientos pendientes"
+                }
+                "Tienes $movementWord por sincronizar; " +
                     "se eliminarán de este dispositivo si cierras sesión antes de " +
                     "sincronizar.\n\n"
             } else {

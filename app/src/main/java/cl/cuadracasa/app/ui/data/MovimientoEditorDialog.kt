@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -54,6 +55,12 @@ import cl.cuadracasa.app.ui.common.ClpAmountVisualTransformation
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToLong
+
+private val EditorTipoOptions = listOf(
+    TipoMovimiento.GASTO to "Gasto",
+    TipoMovimiento.INGRESO to "Ingreso",
+    TipoMovimiento.TRANSFERENCIA to "Transferencia"
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -134,6 +141,7 @@ internal fun MovimientoEditorDialog(
     var categoryExpanded by remember { mutableStateOf(false) }
 
     val isTransferencia = tipo == TipoMovimiento.TRANSFERENCIA
+    val isIngreso = tipo == TipoMovimiento.INGRESO
     val availableReceptores = remember(effectiveMembers, pagadoPor) {
         effectiveMembers.filterNot { it.email.equals(pagadoPor, ignoreCase = true) }
     }
@@ -155,13 +163,16 @@ internal fun MovimientoEditorDialog(
     val montoClpRaw = montoParsed * tipoCambioEffective
     val isMontoClpValid = montoClpRaw.isFinite() && montoClpRaw <= Long.MAX_VALUE.toDouble()
     val montoClp = if (isMontoClpValid) montoClpRaw.roundToLong().coerceAtLeast(0L) else 0L
-    val parsedPorcentajes = effectiveMembers.associate { member ->
-        member.email to
-            (ValidationUtils.parseNumber(porcentajesInput[member.email].orEmpty()) ?: 0.0)
+    val parsedPorcentajes = remember(effectiveMembers, porcentajesInput) {
+        effectiveMembers.associate { member ->
+            member.email to
+                (ValidationUtils.parseNumber(porcentajesInput[member.email].orEmpty()) ?: 0.0)
+        }
     }
     val hasNegativePorcentaje = parsedPorcentajes.values.any { it < 0.0 }
     val porcentajeSum = parsedPorcentajes.values.sum()
     val isPorcentajeValid = isTransferencia ||
+        isIngreso ||
         modoReparto != ModoReparto.PORCENTAJE ||
         (!hasNegativePorcentaje && abs(porcentajeSum - 100.0) <= 0.01)
     val isReceptorValid = !isTransferencia ||
@@ -215,13 +226,8 @@ internal fun MovimientoEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val tipoOptions = listOf(
-                    TipoMovimiento.GASTO to "Gasto",
-                    TipoMovimiento.INGRESO to "Ingreso",
-                    TipoMovimiento.TRANSFERENCIA to "Transferencia"
-                )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    tipoOptions.forEachIndexed { index, (option, label) ->
+                    EditorTipoOptions.forEachIndexed { index, (option, label) ->
                         SegmentedButton(
                             selected = tipo == option,
                             onClick = {
@@ -260,7 +266,10 @@ internal fun MovimientoEditorDialog(
                                     }
                                 }
                             },
-                            shape = SegmentedButtonDefaults.itemShape(index, tipoOptions.size),
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index,
+                                EditorTipoOptions.size
+                            ),
                             label = {
                                 Text(
                                     text = label,
@@ -274,7 +283,10 @@ internal fun MovimientoEditorDialog(
 
                 OutlinedButton(
                     onClick = { showDatePicker = true },
-                    modifier = Modifier.fillMaxWidth()
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                 ) {
                     Icon(
                         Icons.Default.CalendarMonth,
@@ -282,7 +294,12 @@ internal fun MovimientoEditorDialog(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.size(8.dp))
-                    Text("Fecha: $fechaIso")
+                    Text(
+                        text = "Fecha: $fechaIso",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
                 }
 
                 Text(
@@ -458,7 +475,7 @@ internal fun MovimientoEditorDialog(
                     color = MaterialTheme.colorScheme.primary
                 )
 
-                if (!isTransferencia) {
+                if (!isTransferencia && !isIngreso) {
                     Text("Modo de reparto", style = MaterialTheme.typography.labelLarge)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -551,9 +568,17 @@ internal fun MovimientoEditorDialog(
                         resolvedCategoria = Constants.CATEGORY_TRANSFERENCIA
                         resolvedDescripcion = descripcion.trim()
                             .ifBlank { "Transferencia a $receptorName" }
+                    } else if (isIngreso) {
+                        resolvedModo = ModoReparto.INGRESO
+                        resolvedDetalleJson = "{}"
+                        resolvedCategoria = categoria
+                        resolvedDescripcion = descripcion.trim()
                     } else {
+                        val existingDetalleEmpty =
+                            RepartoCalculator.fromJson(initial.detalleRepartoJson).isEmpty()
                         val splitChanged = tipo != initial.tipoMovimiento ||
                             modoReparto != initialNormalizedModo ||
+                            existingDetalleEmpty ||
                             (
                                 modoReparto == ModoReparto.PERSONAL &&
                                     !pagadoPor.equals(initial.pagadoPor, ignoreCase = true)

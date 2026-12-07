@@ -225,5 +225,16 @@ class BankNotificationParserTest {
                 postTimeMillis = fallbackTimeMillis
             )
         )
+
+        val authorizedPurchase = BankNotificationParser.parse(
+            bank = SupportedBank.SANTANDER,
+            title = "Santander",
+            text = "Compra autorizada por \$18.990 en JUMBO COSTANERA el 05/12/2026 a las 11:10.",
+            postTimeMillis = fallbackTimeMillis
+        )
+        assertNotNull(authorizedPurchase)
+        authorizedPurchase!!
+        assertEquals(18990.0, authorizedPurchase.montoOriginal, 0.001)
+        assertEquals("JUMBO COSTANERA", authorizedPurchase.descripcion)
     }
 }

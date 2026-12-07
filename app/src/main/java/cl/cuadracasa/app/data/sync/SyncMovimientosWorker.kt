@@ -51,7 +51,9 @@ class SyncMovimientosWorker @AssistedInject constructor(
 
     companion object {
         private const val TAG = "SyncMovimientosWorker"
-        private const val BATCH_DELAY_MS = 3_000L
+        private const val BATCH_DELAY_MS = 1_200L
+        private const val INITIAL_BATCH_SIZE = 100
+        private const val RETRY_BATCH_SIZE = 25
         internal const val MAX_RETRY_ATTEMPTS = 3
 
         internal fun shouldRetry(runAttemptCount: Int): Boolean =
@@ -61,10 +63,14 @@ class SyncMovimientosWorker @AssistedInject constructor(
             batch: List<PendingMovimientoEntity>,
             existingUuids: Set<String>
         ): PendingBatchPlan {
+            val normalizedExisting = existingUuids
+                .map { it.trim().lowercase() }
+                .filter { it.isNotBlank() }
+                .toHashSet()
             val alreadyInSheet = mutableListOf<String>()
             val toSend = mutableListOf<PendingMovimientoEntity>()
             for (entity in batch) {
-                if (entity.idUuid in existingUuids) {
+                if (entity.idUuid.trim().lowercase() in normalizedExisting) {
                     alreadyInSheet.add(entity.idUuid)
                 } else {
                     toSend.add(entity)
@@ -150,11 +156,11 @@ class SyncMovimientosWorker @AssistedInject constructor(
             }
 
             val existingUuids = allMovimientos
-                .map { it.idUuid }
+                .map { it.idUuid.trim().lowercase() }
                 .filter { it.isNotBlank() }
                 .toMutableSet()
 
-            val batchSize = if (runAttemptCount > 0) 2 else 5
+            val batchSize = if (runAttemptCount > 0) RETRY_BATCH_SIZE else INITIAL_BATCH_SIZE
 
             // 2. Bucle de sincronización por lotes
             while (true) {
@@ -178,7 +184,7 @@ class SyncMovimientosWorker @AssistedInject constructor(
                     }
 
                     toSendDomain.forEach { mov ->
-                        existingUuids.add(mov.idUuid)
+                        existingUuids.add(mov.idUuid.trim().lowercase())
                         allMovimientos.add(mov)
                     }
                     pendingMovimientoDao.deleteByUuids(plan.toSendEntities.map { it.idUuid })

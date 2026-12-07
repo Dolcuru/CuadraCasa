@@ -59,4 +59,15 @@ internal object StatementIdGenerator {
      */
     fun deterministicUuid(seed: String): String =
         UUID.nameUUIDFromBytes(seed.toByteArray(StandardCharsets.UTF_8)).toString()
+
+    /**
+     * Variante con contador por archivo: la 1.ª ocurrencia mantiene el seed original (compatible
+     * con movimientos ya importados) y las compras idénticas del mismo día reciben `#2`, `#3`, …
+     */
+    fun nextDeterministicUuid(baseSeed: String, seenCounts: MutableMap<String, Int>): String {
+        val count = (seenCounts[baseSeed] ?: 0) + 1
+        seenCounts[baseSeed] = count
+        val effectiveSeed = if (count == 1) baseSeed else "$baseSeed#$count"
+        return deterministicUuid(effectiveSeed)
+    }
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -76,8 +77,11 @@ import cl.cuadracasa.app.domain.logic.ResumenMensual
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.LocalWindowSizeClass
+import cl.cuadracasa.app.ui.theme.rememberReducedMotionEnabled
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlin.math.abs
+
+private val ChartGridFractions = floatArrayOf(0f, 0.5f, 1f)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -302,7 +306,8 @@ private fun EmptyResumenCard(onNavigateToRegistrar: () -> Unit) {
             )
             Button(
                 onClick = onNavigateToRegistrar,
-                shape = MaterialTheme.shapes.medium
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.AddCard,
@@ -319,7 +324,7 @@ private fun EmptyResumenCard(onNavigateToRegistrar: () -> Unit) {
 private fun CurrentMonthKpiSection(data: ResumenFamiliarData, isExpanded: Boolean) {
     val incomeCard: @Composable (Modifier) -> Unit = { mod ->
         Card(
-            modifier = mod,
+            modifier = mod.semantics(mergeDescendants = true) {},
             shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surface
@@ -352,7 +357,7 @@ private fun CurrentMonthKpiSection(data: ResumenFamiliarData, isExpanded: Boolea
 
     val expenseCard: @Composable (Modifier) -> Unit = { mod ->
         Card(
-            modifier = mod,
+            modifier = mod.semantics(mergeDescendants = true) {},
             shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surface
@@ -406,7 +411,7 @@ private fun CurrentMonthKpiSection(data: ResumenFamiliarData, isExpanded: Boolea
                 contentColor = balanceContentColor
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            modifier = mod
+            modifier = mod.semantics(mergeDescendants = true) {}
         ) {
             Column(
                 modifier = Modifier
@@ -497,14 +502,23 @@ private fun TwelveMonthHistoryCard(
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val highlightColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val monthRowState = rememberLazyListState()
+    val reducedMotion = rememberReducedMotionEnabled()
 
-    LaunchedEffect(selectedMonth, isWholeYear, historial) {
-        if (isWholeYear) {
-            monthRowState.animateScrollToItem(0)
+    LaunchedEffect(selectedMonth, isWholeYear, historial, reducedMotion) {
+        val targetIdx = if (isWholeYear) {
+            0
         } else {
             val selectedIndex = historial.indexOfFirst { it.mesAnio == selectedMonth }
             if (selectedIndex >= 0) {
-                val targetIdx = if (selectedYear != null) selectedIndex + 1 else selectedIndex
+                if (selectedYear != null) selectedIndex + 1 else selectedIndex
+            } else {
+                -1
+            }
+        }
+        if (targetIdx >= 0) {
+            if (reducedMotion) {
+                monthRowState.scrollToItem(targetIdx)
+            } else {
                 monthRowState.animateScrollToItem(targetIdx)
             }
         }
@@ -548,14 +562,33 @@ private fun TwelveMonthHistoryCard(
                     maxOf(it.ingresosClp, it.gastosClp)
                 }.coerceAtLeast(1L)
 
+                if (historial.any { it.ingresosClp > 0L || it.gastosClp > 0L }) {
+                    Text(
+                        text = "Escala máx.: ${ValidationUtils.formatClp(maxValue)}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                val chartScope = selectedYear?.let { "del año $it" }
+                    ?: "de los últimos ${historial.size} meses"
+                val selectedLabelPrefix = if (isWholeYear) {
+                    "Período seleccionado"
+                } else {
+                    "Mes seleccionado"
+                }
                 val chartDescription = selectedMonthDetail?.let { detail ->
-                    "Gráfico de ingresos y gastos de los últimos ${historial.size} meses. " +
-                        "Mes seleccionado: ${detail.fullLabel}, ingresos " +
+                    "Gráfico de ingresos y gastos $chartScope. " +
+                        "$selectedLabelPrefix: ${detail.fullLabel}, ingresos " +
                         "${ValidationUtils.formatClp(detail.ingresosClp)}, gastos " +
                         "${ValidationUtils.formatClp(detail.gastosClp)}, balance " +
                         "${formatSignedClp(detail.balanceClp)}. " +
-                        "Usa los botones de mes debajo para cambiar la selección."
-                } ?: "Gráfico de ingresos y gastos de los últimos ${historial.size} meses."
+                        "Usa los botones debajo para cambiar la selección."
+                } ?: "Gráfico de ingresos y gastos $chartScope."
 
                 // Gráfico de barras pareadas en Canvas nativo
                 Canvas(
@@ -579,7 +612,7 @@ private fun TwelveMonthHistoryCard(
                     val slotWidth = size.width / historial.size
 
                     // Líneas guía horizontales (0%, 50%, 100%)
-                    listOf(0f, 0.5f, 1f).forEach { fraction ->
+                    ChartGridFractions.forEach { fraction ->
                         val y = topPadding + usableHeight * (1f - fraction)
                         drawLine(
                             color = gridColor,
@@ -1092,12 +1125,14 @@ private fun BudgetIndicatorsCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (data.mesesConActividadGastos > 0) {
-                            "${data.mesesConActividadGastos} mes(es) con actividad"
-                        } else {
-                            "Sin meses con gastos"
+                        text = when (data.mesesConActividadGastos) {
+                            0 -> "Sin meses con gastos"
+                            1 -> "1 mes con actividad"
+                            else -> "${data.mesesConActividadGastos} meses con actividad"
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.End
                     )
@@ -1114,7 +1149,11 @@ private fun TopCategoryRow(item: CategoriaGastoResumen, isWholeYear: Boolean, on
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .clip(MaterialTheme.shapes.small)
-            .clickable(onClick = onClick)
+            .clickable(
+                onClickLabel = "Ver movimientos de ${item.categoria}",
+                onClick = onClick
+            )
+            .semantics(mergeDescendants = true) {}
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -1176,7 +1215,7 @@ private fun TopCategoryRow(item: CategoriaGastoResumen, isWholeYear: Boolean, on
         )
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = "Ver movimientos de ${item.categoria}",
+            contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)
         )

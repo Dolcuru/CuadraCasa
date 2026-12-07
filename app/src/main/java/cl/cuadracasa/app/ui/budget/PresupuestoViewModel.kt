@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -93,6 +95,15 @@ class PresupuestoViewModel @Inject constructor(
     private var lastDataVersion: Long = -1L
 
     init {
+        viewModelScope.launch {
+            preferencesRepository.spreadsheetIdFlow
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    lastLoadedAtMillis = 0L
+                    _uiState.value = PresupuestoUiState()
+                }
+        }
         viewModelScope.observeSyncCompletion(syncStatusRepository) {
             val state = _uiState.value
             if (state.isSavingRow == null && !state.isLoading && state.conflictState == null) {
@@ -345,7 +356,7 @@ class PresupuestoViewModel @Inject constructor(
             if (!matchesTargetRow(remoteRow, item)) {
                 _uiState.update { it.copy(isSavingRow = null) }
                 _snackbarMessages.emit(
-                    "La fila del presupuesto cambió en Google Sheets. Recargando..."
+                    "La fila del presupuesto cambió en Google Sheets. Recargando…"
                 )
                 loadOrInitializeCurrentMonth(onRequireReauth, force = true)
                 return@launchWithReauthRetry
@@ -457,7 +468,7 @@ class PresupuestoViewModel @Inject constructor(
             if (!matchesTargetRow(remoteRow, conflict.item)) {
                 _uiState.update { it.copy(isSavingRow = null) }
                 _snackbarMessages.emit(
-                    "La fila del presupuesto cambió en Google Sheets. Recargando..."
+                    "La fila del presupuesto cambió en Google Sheets. Recargando…"
                 )
                 loadOrInitializeCurrentMonth(onRequireReauth, force = true)
                 return@launchWithReauthRetry

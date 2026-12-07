@@ -3,6 +3,7 @@ package cl.cuadracasa.app.ui.expense
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -66,7 +68,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -93,6 +98,12 @@ import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.semanticColors
 import java.time.LocalDate
 import kotlin.math.roundToLong
+
+private val NuevoGastoTipoOptions = listOf(
+    TipoMovimiento.GASTO to "Gasto",
+    TipoMovimiento.INGRESO to "Ingreso",
+    TipoMovimiento.TRANSFERENCIA to "Transferencia"
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -292,21 +303,16 @@ fun NuevoGastoScreen(
                 }
 
                 // Selector Gasto / Ingreso / Transferencia
-                val tipoOptions = listOf(
-                    TipoMovimiento.GASTO to "Gasto",
-                    TipoMovimiento.INGRESO to "Ingreso",
-                    TipoMovimiento.TRANSFERENCIA to "Transferencia"
-                )
                 SingleChoiceSegmentedButtonRow(
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    tipoOptions.forEachIndexed { index, (tipo, label) ->
+                    NuevoGastoTipoOptions.forEachIndexed { index, (tipo, label) ->
                         SegmentedButton(
                             selected = uiState.tipoMovimiento == tipo,
                             onClick = { viewModel.onTipoMovimientoSelected(tipo) },
                             shape = SegmentedButtonDefaults.itemShape(
                                 index = index,
-                                count = tipoOptions.size
+                                count = NuevoGastoTipoOptions.size
                             ),
                             label = {
                                 Text(
@@ -366,15 +372,22 @@ fun NuevoGastoScreen(
                 // Fecha
                 OutlinedButton(
                     onClick = { showDatePicker = true },
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth()
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.CalendarMonth,
                         contentDescription = null,
                         modifier = Modifier.padding(end = 8.dp)
                     )
-                    Text("Fecha: ${uiState.fechaIso}")
+                    Text(
+                        text = "Fecha: ${uiState.fechaIso}",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
                 }
 
                 // Pagado por / Aportado por / Remitente (chips de integrantes)
@@ -396,7 +409,11 @@ fun NuevoGastoScreen(
                     )
                     if (uiState.isLoadingMembers) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier
+                                .size(18.dp)
+                                .semantics {
+                                    contentDescription = "Cargando integrantes del hogar"
+                                },
                             strokeWidth = 2.dp
                         )
                     } else if (uiState.membersError != null || uiState.integrantes.isEmpty()) {
@@ -435,7 +452,11 @@ fun NuevoGastoScreen(
                             leadingIcon = {
                                 if (uiState.isSavingMember) {
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .semantics {
+                                                contentDescription = "Guardando integrante"
+                                            },
                                         strokeWidth = 2.dp
                                     )
                                 } else {
@@ -519,7 +540,11 @@ fun NuevoGastoScreen(
                             trailingIcon = {
                                 if (uiState.isSavingCategory) {
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .semantics {
+                                                contentDescription = "Guardando categoría"
+                                            },
                                         strokeWidth = 2.dp
                                     )
                                 } else {
@@ -737,7 +762,11 @@ fun NuevoGastoScreen(
                         trailingIcon = if (uiState.isLoadingUsdRate) {
                             {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .semantics {
+                                            contentDescription = "Cargando tipo de cambio"
+                                        },
                                     strokeWidth = 2.dp
                                 )
                             }
@@ -750,9 +779,7 @@ fun NuevoGastoScreen(
                 }
 
                 // Modo de reparto (solo Gasto; oculto en Transferencia e Ingreso)
-                if (!isTransferencia &&
-                    (!isIngreso || NuevoGastoViewModel.ALLOW_INCOME_SPLIT_SELECTION)
-                ) {
+                if (!isTransferencia && !isIngreso) {
                     Text(
                         text = "Modo de reparto",
                         style = MaterialTheme.typography.titleMedium,
@@ -889,7 +916,11 @@ fun NuevoGastoScreen(
                         ) {
                             if (uiState.isSaving) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .semantics {
+                                            contentDescription = "Guardando movimiento"
+                                        },
                                     strokeWidth = 2.dp,
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
@@ -933,18 +964,31 @@ private fun ExpenseTemplatesRow(
                     label = {
                         Text(
                             text = "${plantilla.descripcion} · $amountLabel",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     },
                     trailingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Eliminar plantilla ${plantilla.descripcion}",
+                        Box(
                             modifier = Modifier
-                                .size(16.dp)
-                                .clickable { onDelete(plantilla.id) }
-                        )
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "Eliminar plantilla ${plantilla.descripcion}",
+                                    onClick = { onDelete(plantilla.id) }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Eliminar plantilla ${plantilla.descripcion}",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 )
             }
@@ -1035,7 +1079,9 @@ private fun BankSuggestionBanner(
                         } else {
                             suggestion.fechaIso
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                     )
                 }
@@ -1056,7 +1102,7 @@ private fun BankSuggestionBanner(
             ) {
                 Button(
                     onClick = onApply,
-                    shape = MaterialTheme.shapes.small,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)

@@ -169,6 +169,17 @@ class RoundTwoImprovementsTest {
         assertEquals(1, stateDecGastos.filteredCount)
         assertEquals(53_000L, stateDecGastos.filteredGastosClp)
         assertEquals(0L, stateDecGastos.filteredIngresosClp)
+
+        // Si un registro pendiente ya aterrizó en Sheets (mismo UUID con distinta caja),
+        // no debe duplicarse ni sumarse dos veces en Datos.
+        val syncedCopy = decGasto.copy(idUuid = "1".uppercase())
+        val stateWithOverlap = DatosUiState(
+            pendingMovimientos = listOf(decGasto.copy(idUuid = "abc-1")),
+            syncedMovimientos = listOf(syncedCopy.copy(idUuid = "ABC-1"), novGasto)
+        )
+        assertEquals(0, stateWithOverlap.filteredPending.size)
+        assertEquals(2, stateWithOverlap.filteredCount)
+        assertEquals(94_500L, stateWithOverlap.filteredGastosClp)
     }
 
     @Test

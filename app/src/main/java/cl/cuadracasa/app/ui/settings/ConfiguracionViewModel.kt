@@ -734,7 +734,12 @@ class ConfiguracionViewModel @Inject constructor(
     companion object {
         internal fun validateHouseholdSwitchAllowed(pendingCount: Int): String? {
             if (pendingCount > 0) {
-                return "Tienes $pendingCount movimiento(s) pendiente(s) por sincronizar. " +
+                val pendingLabel = if (pendingCount == 1) {
+                    "1 movimiento pendiente"
+                } else {
+                    "$pendingCount movimientos pendientes"
+                }
+                return "Tienes $pendingLabel por sincronizar. " +
                     "Sincroniza antes de cambiar de casa."
             }
             return null
@@ -746,7 +751,12 @@ class ConfiguracionViewModel @Inject constructor(
             memberLabel: String
         ): String? {
             if (pendingCount > 0) {
-                return "Hay $pendingCount movimiento(s) pendiente(s) por sincronizar. " +
+                val pendingLabel = if (pendingCount == 1) {
+                    "1 movimiento pendiente"
+                } else {
+                    "$pendingCount movimientos pendientes"
+                }
+                return "Hay $pendingLabel por sincronizar. " +
                     "Sincroniza antes de quitar o cambiar el correo de $memberLabel."
             }
             if (saldoNetoClp != null && abs(saldoNetoClp) > 1L) {

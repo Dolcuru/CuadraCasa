@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -71,9 +73,23 @@ data class DatosUiState(
         return emails.joinToString(", ") { displayNameFor(it) }
     }
 
+    private val syncedUuidSet: Set<String> by lazy {
+        syncedMovimientos
+            .map { it.idUuid.trim().lowercase() }
+            .filter { it.isNotBlank() }
+            .toHashSet()
+    }
+
+    private val dedupedPending: List<Movimiento> by lazy {
+        pendingMovimientos.filterNot { mov ->
+            val key = mov.idUuid.trim().lowercase()
+            key.isNotBlank() && key in syncedUuidSet
+        }
+    }
+
     val availableYears: List<Int> by lazy {
         buildSet {
-            pendingMovimientos.forEach {
+            dedupedPending.forEach {
                 it.mesAnio.take(4).toIntOrNull()?.let { y -> add(y) }
             }
             syncedMovimientos.forEach {
@@ -86,7 +102,7 @@ data class DatosUiState(
     val availableMonths: List<String> by lazy {
         val yearPrefix = selectedYear?.let { "$it-" }
         buildSet {
-            pendingMovimientos.forEach {
+            dedupedPending.forEach {
                 if (it.mesAnio.isNotBlank() &&
                     (yearPrefix == null || it.mesAnio.startsWith(yearPrefix))
                 ) {
@@ -114,7 +130,7 @@ data class DatosUiState(
                 byKey[key] = member.email.trim() to member.displayName
             }
         }
-        (pendingMovimientos + syncedMovimientos).forEach { mov ->
+        (dedupedPending + syncedMovimientos).forEach { mov ->
             val email = mov.pagadoPor.trim()
             val key = email.lowercase()
             if (key.isNotBlank() && !byKey.containsKey(key)) {
@@ -124,7 +140,7 @@ data class DatosUiState(
         byKey.values.toList()
     }
 
-    val filteredPending: List<Movimiento> by lazy { applyFilters(pendingMovimientos) }
+    val filteredPending: List<Movimiento> by lazy { applyFilters(dedupedPending) }
 
     val filteredSynced: List<Movimiento> by lazy { applyFilters(syncedMovimientos) }
 
@@ -273,6 +289,27 @@ class DatosViewModel @Inject constructor(
                     }
                 }
             }
+        }
+        viewModelScope.launch {
+            preferencesRepository.spreadsheetIdFlow
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    lastLoadedAtMillis = 0L
+                    _uiState.update { state ->
+                        state.copy(
+                            syncedMovimientos = emptyList(),
+                            integrantes = emptyList(),
+                            selectedYear = null,
+                            selectedMonth = null,
+                            selectedPayerEmail = null,
+                            selectedFilter = MovimientoFilter.TODOS,
+                            sortOrder = DatosSortOrder.RECIENTES,
+                            searchQuery = "",
+                            errorMessage = null
+                        )
+                    }
+                }
         }
         viewModelScope.observeSyncCompletion(syncStatusRepository) {
             refreshInternal(onRequireReauth = null, force = true)

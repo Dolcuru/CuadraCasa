@@ -8,12 +8,12 @@ import cl.cuadracasa.app.domain.model.Movimiento
  */
 object MovimientosCsvExporter {
     private val formulaPrefixes = charArrayOf('=', '+', '-', '@', '\t', '\r')
-    private val monthPattern = Regex("""^\d{4}-\d{2}$""")
+    private val periodPattern = Regex("""^\d{4}(-\d{2})?$""")
 
-    fun buildFileName(selectedMonth: String?): String {
-        val cleanMonth = selectedMonth?.trim().orEmpty()
-        return if (monthPattern.matches(cleanMonth)) {
-            "cuadracasa_$cleanMonth.csv"
+    fun buildFileName(selectedPeriod: String?): String {
+        val cleanPeriod = selectedPeriod?.trim().orEmpty()
+        return if (periodPattern.matches(cleanPeriod)) {
+            "cuadracasa_$cleanPeriod.csv"
         } else {
             "cuadracasa_movimientos.csv"
         }

@@ -303,9 +303,11 @@ fun CreateSpreadsheetScreen(
 
                 if (uiState.isLoading) {
                     CircularProgressIndicator(
-                        modifier = Modifier.semantics {
-                            contentDescription = "Creando planilla"
-                        }
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .semantics {
+                                contentDescription = "Creando planilla"
+                            }
                     )
                 } else {
                     Button(

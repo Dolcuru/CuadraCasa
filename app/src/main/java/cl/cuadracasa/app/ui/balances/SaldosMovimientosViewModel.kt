@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -136,6 +138,22 @@ class SaldosMovimientosViewModel @Inject constructor(
                 _uiState.update { it.copy(pendingSettlementKeys = keys) }
             }
         }
+        viewModelScope.launch {
+            preferencesRepository.spreadsheetIdFlow
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    lastLoadedAtMillis = 0L
+                    _uiState.update { state ->
+                        state.copy(
+                            liquidacion = LiquidacionData(emptyList(), emptyList()),
+                            movimientos = emptyList(),
+                            memberNamesByEmail = emptyMap(),
+                            errorMessage = null
+                        )
+                    }
+                }
+        }
         viewModelScope.observeSyncCompletion(syncStatusRepository) {
             refreshInternal(onRequireReauth = null, force = true)
         }
@@ -190,9 +208,9 @@ class SaldosMovimientosViewModel @Inject constructor(
                 syncScheduler.enqueueSync()
                 _uiState.update { it.copy(isSettling = false) }
                 val message = if (entities.size == 1) {
-                    "Transferencia registrada. Sincronizando saldos..."
+                    "Transferencia registrada. Sincronizando saldos…"
                 } else {
-                    "${entities.size} transferencias registradas. Sincronizando saldos..."
+                    "${entities.size} transferencias registradas. Sincronizando saldos…"
                 }
                 _snackbarMessages.emit(message)
             } catch (e: CancellationException) {

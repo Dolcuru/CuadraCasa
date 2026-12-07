@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,10 +49,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +73,9 @@ import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.MovimientoCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class EditingRecord(val movimiento: Movimiento, val isPending: Boolean)
 
@@ -82,6 +88,7 @@ fun DatosScreen(
     viewModel: DatosViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var editingRecord by remember { mutableStateOf<EditingRecord?>(null) }
     var deletingRecord by remember { mutableStateOf<EditingRecord?>(null) }
@@ -185,10 +192,10 @@ fun DatosScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 modifier = Modifier.semantics { heading() }
                             )
-                            val pendingSuffix = if (pendingList.isNotEmpty()) {
-                                ", ${pendingList.size} pendiente(s)"
-                            } else {
-                                ""
+                            val pendingSuffix = when (pendingList.size) {
+                                0 -> ""
+                                1 -> " · 1 pendiente"
+                                else -> " · ${pendingList.size} pendientes"
                             }
                             Text(
                                 text = "${syncedList.size} en planilla$pendingSuffix",
@@ -201,12 +208,21 @@ fun DatosScreen(
                         if (uiState.filteredCount > 0) {
                             OutlinedButton(
                                 onClick = {
-                                    exportFilteredCsv(
-                                        context = context,
-                                        uiState = uiState,
-                                        onError = onShowSnackbar
-                                    )
-                                }
+                                    val snapshot = uiState
+                                    coroutineScope.launch {
+                                        exportFilteredCsv(
+                                            context = context,
+                                            uiState = snapshot,
+                                            onError = onShowSnackbar
+                                        )
+                                    }
+                                },
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .semantics {
+                                        contentDescription = "Exportar movimientos filtrados a CSV"
+                                    }
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.FileDownload,
@@ -225,7 +241,7 @@ fun DatosScreen(
                         value = uiState.searchQuery,
                         onValueChange = viewModel::onSearchQueryChanged,
                         placeholder = {
-                            Text("Buscar por descripción, categoría, fecha o persona...")
+                            Text("Buscar por descripción, categoría, fecha o persona…")
                         },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
@@ -360,7 +376,13 @@ fun DatosScreen(
 
                 if (uiState.isSaving) {
                     item {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics {
+                                    contentDescription = "Guardando cambios"
+                                }
+                        )
                     }
                 }
 
@@ -539,23 +561,30 @@ private fun DatosFilteredSubtotalStrip(uiState: DatosUiState, onClearFilters: ()
     }
 }
 
-private fun exportFilteredCsv(context: Context, uiState: DatosUiState, onError: (String) -> Unit) {
+private suspend fun exportFilteredCsv(
+    context: Context,
+    uiState: DatosUiState,
+    onError: (String) -> Unit
+) {
     try {
-        val csvContent = MovimientosCsvExporter.formatCsv(
-            pendingMovimientos = uiState.filteredPending,
-            syncedMovimientos = uiState.filteredSynced,
-            displayNameFor = uiState::displayNameFor,
-            recipientDisplayNameFor = uiState::recipientDisplayNameFor
-        )
-        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
-        exportsDir.listFiles()?.forEach { oldFile ->
-            if (oldFile.name.endsWith(".csv")) oldFile.delete()
+        val (fileName, csvFile) = withContext(Dispatchers.IO) {
+            val csvContent = MovimientosCsvExporter.formatCsv(
+                pendingMovimientos = uiState.filteredPending,
+                syncedMovimientos = uiState.filteredSynced,
+                displayNameFor = uiState::displayNameFor,
+                recipientDisplayNameFor = uiState::recipientDisplayNameFor
+            )
+            val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            exportsDir.listFiles()?.forEach { oldFile ->
+                if (oldFile.name.endsWith(".csv")) oldFile.delete()
+            }
+            val name = MovimientosCsvExporter.buildFileName(
+                uiState.selectedMonth ?: uiState.selectedYear?.toString()
+            )
+            val file = File(exportsDir, name)
+            file.writeText(csvContent, Charsets.UTF_8)
+            name to file
         }
-        val fileName = MovimientosCsvExporter.buildFileName(
-            uiState.selectedMonth ?: uiState.selectedYear?.toString()
-        )
-        val csvFile = File(exportsDir, fileName)
-        csvFile.writeText(csvContent, Charsets.UTF_8)
 
         val uri = FileProvider.getUriForFile(
             context,

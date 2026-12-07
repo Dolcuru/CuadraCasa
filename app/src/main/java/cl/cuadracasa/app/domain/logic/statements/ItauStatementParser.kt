@@ -1,6 +1,8 @@
 package cl.cuadracasa.app.domain.logic.statements
 
+import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.domain.model.TipoMovimiento
+import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -115,6 +117,7 @@ object ItauStatementParser : BankStatementParser {
 
         val movements = mutableListOf<ParsedStatementMovement>()
         val skipped = mutableListOf<SkippedStatementLine>()
+        val seenSeeds = HashMap<String, Int>()
 
         var inSection4 = false
         var inAfterDetail = false
@@ -197,8 +200,9 @@ object ItauStatementParser : BankStatementParser {
                 availableExpenseCategories = expenseCategories,
                 availableIncomeCategories = incomeCategories
             )
-            val uuid = StatementIdGenerator.deterministicUuid(
-                "ITAU_TC|$ref|$opDateIso|$cuota|$cargoMes|${descClean.take(30)}"
+            val uuid = StatementIdGenerator.nextDeterministicUuid(
+                "ITAU_TC|$ref|$opDateIso|$cuota|$cargoMes|${descClean.take(30)}",
+                seenSeeds
             )
 
             movements.add(
@@ -242,6 +246,7 @@ object ItauStatementParser : BankStatementParser {
 
         val movements = mutableListOf<ParsedStatementMovement>()
         val skipped = mutableListOf<SkippedStatementLine>()
+        val seenSeeds = HashMap<String, Int>()
 
         if (isHist) {
             val year = resolveStatementYear(fileName, checkingText)
@@ -250,7 +255,8 @@ object ItauStatementParser : BankStatementParser {
                 val dm = match.groupValues[1].split("/")
                 val day = dm.getOrNull(0)?.toIntOrNull() ?: continue
                 val month = dm.getOrNull(1)?.toIntOrNull() ?: continue
-                val fechaIso = "%04d-%02d-%02d".format(year, month, day)
+                val fechaIso = runCatching { LocalDate.of(year, month, day).toString() }
+                    .getOrNull() ?: continue
                 val oper = match.groupValues[2]
                 val desc = StatementCategorizer.cleanDescription(match.groupValues[3])
                 val cargo = parseClp(match.groupValues[4]) ?: 0L
@@ -261,6 +267,7 @@ object ItauStatementParser : BankStatementParser {
                 addCartolaItem(
                     movements = movements,
                     skipped = skipped,
+                    seenSeeds = seenSeeds,
                     fileName = fileName,
                     fechaIso = fechaIso,
                     oper = oper,
@@ -312,6 +319,7 @@ object ItauStatementParser : BankStatementParser {
                 addCartolaItem(
                     movements = movements,
                     skipped = skipped,
+                    seenSeeds = seenSeeds,
                     fileName = fileName,
                     fechaIso = fechaIso,
                     oper = oper,
@@ -336,6 +344,7 @@ object ItauStatementParser : BankStatementParser {
     private fun addCartolaItem(
         movements: MutableList<ParsedStatementMovement>,
         skipped: MutableList<SkippedStatementLine>,
+        seenSeeds: MutableMap<String, Int>,
         fileName: String,
         fechaIso: String,
         oper: String,
@@ -365,8 +374,9 @@ object ItauStatementParser : BankStatementParser {
             availableExpenseCategories = expenseCategories,
             availableIncomeCategories = incomeCategories
         )
-        val uuid = StatementIdGenerator.deterministicUuid(
-            "ITAU_CC|$fechaIso|$oper|${tipo.sheetValue}|$amount|${desc.take(30)}"
+        val uuid = StatementIdGenerator.nextDeterministicUuid(
+            "ITAU_CC|$fechaIso|$oper|${tipo.sheetValue}|$amount|${desc.take(30)}",
+            seenSeeds
         )
         movements.add(
             ParsedStatementMovement(
@@ -420,7 +430,7 @@ object ItauStatementParser : BankStatementParser {
                 return it
             }
         }
-        return java.time.LocalDate.now().year
+        return DateTimeUtils.todaySantiago().year
     }
 
     private fun inferTipoFromDescription(desc: String): TipoMovimiento {
@@ -442,8 +452,7 @@ object ItauStatementParser : BankStatementParser {
         val month = parts[1].toIntOrNull() ?: return null
         var year = parts[2].toIntOrNull() ?: return null
         if (year < 100) year += 2000
-        if (month !in 1..12 || day !in 1..31) return null
-        return "%04d-%02d-%02d".format(year, month, day)
+        return runCatching { LocalDate.of(year, month, day).toString() }.getOrNull()
     }
 
     private fun parseClp(raw: String): Long? {

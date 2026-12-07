@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -57,6 +59,24 @@ class CategoriasViewModel @Inject constructor(
 
     private var lastLoadedAtMillis: Long = 0L
     private var lastConfigVersion: Long = -1L
+
+    init {
+        viewModelScope.launch {
+            preferencesRepository.spreadsheetIdFlow
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    lastLoadedAtMillis = 0L
+                    _uiState.update { state ->
+                        state.copy(
+                            gastos = Constants.DEFAULT_CATEGORIES,
+                            ingresos = Constants.INCOME_CATEGORIES,
+                            errorMessage = null
+                        )
+                    }
+                }
+        }
+    }
 
     fun onTipoSelected(tipo: TipoMovimiento) {
         _uiState.update { it.copy(selectedTipo = tipo) }

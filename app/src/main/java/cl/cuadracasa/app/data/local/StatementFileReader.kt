@@ -5,10 +5,14 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -49,16 +53,18 @@ class StatementFileReader @Inject constructor(
         val input = context.contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("No se pudo abrir el archivo PDF seleccionado.")
         return input.use { stream ->
-            PDDocument.load(stream).use { doc ->
-                if (doc.isEncrypted) {
-                    throw IllegalStateException(
-                        "El PDF está protegido con contraseña. Quita la clave o expórtalo como CSV."
-                    )
+            try {
+                PDDocument.load(stream).use { doc ->
+                    if (doc.isEncrypted) {
+                        throw IllegalStateException(ENCRYPTED_PDF_MESSAGE)
+                    }
+                    val stripper = PDFTextStripper().apply {
+                        sortByPosition = true
+                    }
+                    stripper.getText(doc).orEmpty()
                 }
-                val stripper = PDFTextStripper().apply {
-                    sortByPosition = true
-                }
-                stripper.getText(doc).orEmpty()
+            } catch (_: InvalidPasswordException) {
+                throw IllegalStateException(ENCRYPTED_PDF_MESSAGE)
             }
         }
     }
@@ -66,10 +72,39 @@ class StatementFileReader @Inject constructor(
     private fun extractPlainText(uri: Uri): String {
         val input = context.contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("No se pudo abrir el archivo seleccionado.")
-        return input.use { stream ->
-            BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { reader ->
-                reader.readText()
+        val bytes = input.use { stream ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8_192)
+            var total = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > MAX_TEXT_FILE_BYTES) {
+                    throw IllegalStateException(
+                        "El archivo supera el límite de 25 MB para importar texto."
+                    )
+                }
+                out.write(buffer, 0, read)
             }
+            out.toByteArray()
+        }
+        return decodeUtf8OrWindows1252(bytes)
+    }
+
+    companion object {
+        private const val MAX_TEXT_FILE_BYTES = 25 * 1024 * 1024
+        private const val ENCRYPTED_PDF_MESSAGE =
+            "El PDF está protegido con contraseña. Quita la clave o expórtalo como CSV."
+
+        internal fun decodeUtf8OrWindows1252(bytes: ByteArray): String = try {
+            StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+        } catch (_: CharacterCodingException) {
+            String(bytes, Charset.forName("windows-1252"))
         }
     }
 
