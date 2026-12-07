@@ -403,7 +403,7 @@ fun ImportarCartolaScreen(
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    listOf(ModoReparto.IGUALES, ModoReparto.PERSONAL).forEach { m ->
+                                    listOf(ModoReparto.PERSONAL, ModoReparto.IGUALES).forEach { m ->
                                         val isSelected = uiState.selectedModoReparto == m
                                         FilterChip(
                                             selected = isSelected,

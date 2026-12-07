@@ -11,6 +11,7 @@ import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.domain.logic.LiquidacionCalculator
+import cl.cuadracasa.app.domain.logic.RepartoCalculator
 import cl.cuadracasa.app.domain.logic.statements.ParsedStatementMovement
 import cl.cuadracasa.app.domain.logic.statements.SkippedStatementLine
 import cl.cuadracasa.app.domain.logic.statements.StatementParserRegistry
@@ -45,7 +46,7 @@ data class ImportarCartolaUiState(
     val expenseCategories: List<String> = Constants.DEFAULT_CATEGORIES,
     val incomeCategories: List<String> = Constants.INCOME_CATEGORIES,
     val selectedPayerEmail: String = "",
-    val selectedModoReparto: ModoReparto = ModoReparto.IGUALES,
+    val selectedModoReparto: ModoReparto = ModoReparto.PERSONAL,
     val loadedFileNames: List<String> = emptyList(),
     val detectedSourcesSummary: String = "",
     val items: List<ParsedStatementMovement> = emptyList(),
@@ -353,7 +354,17 @@ class ImportarCartolaViewModel @Inject constructor(
                 val uniqueNew = toImport.filterNot { it.idUuid in existingUuids }
                 val duplicateCount = toImport.size - uniqueNew.size
 
+                val integrantes = householdConfigRepository.getConfiguracion(spreadsheetId)
+                val effectiveMembers = integrantes.ifEmpty {
+                    listOf(Integrante(email = payerEmail, nombre = ""))
+                }
                 val newMovimientos = uniqueNew.map { item ->
+                    val (resolvedModo, resolvedDetalleJson) = resolveImportReparto(
+                        tipoMovimiento = item.tipoMovimiento,
+                        selectedModoReparto = modoReparto,
+                        integrantes = effectiveMembers,
+                        pagadoPorEmail = payerEmail
+                    )
                     Movimiento(
                         idUuid = item.idUuid,
                         fecha = item.fechaIso,
@@ -365,8 +376,8 @@ class ImportarCartolaViewModel @Inject constructor(
                         montoOriginal = item.montoClp.toDouble(),
                         tipoCambio = 1.0,
                         montoClp = item.montoClp,
-                        modoReparto = modoReparto,
-                        detalleRepartoJson = "{}",
+                        modoReparto = resolvedModo,
+                        detalleRepartoJson = resolvedDetalleJson,
                         registradoPor = userEmail.ifBlank { payerEmail },
                         tipoMovimiento = item.tipoMovimiento
                     )
@@ -388,7 +399,6 @@ class ImportarCartolaViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(importProgressText = "Recalculando saldos y liquidación…")
                     }
-                    val integrantes = householdConfigRepository.getConfiguracion(spreadsheetId)
                     val combinedMovimientos = existingMovimientos + newMovimientos
                     val liquidacionData = LiquidacionCalculator.calcular(
                         integrantes = integrantes,
@@ -457,5 +467,26 @@ class ImportarCartolaViewModel @Inject constructor(
     companion object {
         private const val TAG = "ImportarCartolaVM"
         private const val IMPORT_BATCH_SIZE = 350
+
+        internal fun resolveImportReparto(
+            tipoMovimiento: TipoMovimiento,
+            selectedModoReparto: ModoReparto,
+            integrantes: List<Integrante>,
+            pagadoPorEmail: String
+        ): Pair<ModoReparto, String> {
+            if (tipoMovimiento == TipoMovimiento.INGRESO) {
+                return ModoReparto.INGRESO to "{}"
+            }
+            val cleanPayer = pagadoPorEmail.trim()
+            if (cleanPayer.isBlank() && integrantes.isEmpty()) {
+                return selectedModoReparto to "{}"
+            }
+            val detalle = RepartoCalculator.calcularDetalleReparto(
+                modo = selectedModoReparto,
+                integrantes = integrantes,
+                pagadoPorEmail = cleanPayer
+            )
+            return selectedModoReparto to RepartoCalculator.toJson(detalle)
+        }
     }
 }

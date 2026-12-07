@@ -1,8 +1,14 @@
 package cl.cuadracasa.app
 
+import cl.cuadracasa.app.domain.logic.RepartoCalculator
 import cl.cuadracasa.app.domain.logic.statements.StatementParserRegistry
 import cl.cuadracasa.app.domain.logic.statements.StatementSourceKind
+import cl.cuadracasa.app.domain.model.Integrante
+import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.TipoMovimiento
+import cl.cuadracasa.app.ui.expense.NuevoGastoUiState
+import cl.cuadracasa.app.ui.imports.ImportarCartolaUiState
+import cl.cuadracasa.app.ui.imports.ImportarCartolaViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -158,5 +164,47 @@ class StatementImportTest {
         )
         assertTrue(result.movements.isEmpty())
         assertTrue(result.warnings.isNotEmpty())
+    }
+
+    @Test
+    fun `reparto por defecto es Individual y genera detalleRepartoJson valido al importar`() {
+        assertEquals(ModoReparto.PERSONAL, NuevoGastoUiState().modoReparto)
+        assertEquals(ModoReparto.PERSONAL, ImportarCartolaUiState().selectedModoReparto)
+        assertEquals(ModoReparto.PERSONAL, ModoReparto.selectableModes.first())
+
+        val members = listOf(
+            Integrante("nico@casa.cl", "Nico"),
+            Integrante("cony@casa.cl", "Cony")
+        )
+
+        val (modoInd, jsonInd) = ImportarCartolaViewModel.resolveImportReparto(
+            tipoMovimiento = TipoMovimiento.GASTO,
+            selectedModoReparto = ModoReparto.PERSONAL,
+            integrantes = members,
+            pagadoPorEmail = "nico@casa.cl"
+        )
+        assertEquals(ModoReparto.PERSONAL, modoInd)
+        assertEquals(mapOf("nico@casa.cl" to 100.0), RepartoCalculator.fromJson(jsonInd))
+
+        val (modoEq, jsonEq) = ImportarCartolaViewModel.resolveImportReparto(
+            tipoMovimiento = TipoMovimiento.GASTO,
+            selectedModoReparto = ModoReparto.IGUALES,
+            integrantes = members,
+            pagadoPorEmail = "nico@casa.cl"
+        )
+        assertEquals(ModoReparto.IGUALES, modoEq)
+        assertEquals(
+            mapOf("nico@casa.cl" to 50.0, "cony@casa.cl" to 50.0),
+            RepartoCalculator.fromJson(jsonEq)
+        )
+
+        val (modoIng, jsonIng) = ImportarCartolaViewModel.resolveImportReparto(
+            tipoMovimiento = TipoMovimiento.INGRESO,
+            selectedModoReparto = ModoReparto.PERSONAL,
+            integrantes = members,
+            pagadoPorEmail = "nico@casa.cl"
+        )
+        assertEquals(ModoReparto.INGRESO, modoIng)
+        assertEquals("{}", jsonIng)
     }
 }

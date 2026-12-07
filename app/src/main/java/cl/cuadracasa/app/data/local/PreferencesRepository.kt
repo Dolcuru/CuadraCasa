@@ -76,7 +76,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         if (parsed != null && parsed in ModoReparto.selectableModes) {
             parsed
         } else {
-            ModoReparto.IGUALES
+            ModoReparto.PERSONAL
         }
     }
     val expenseTemplatesFlow: Flow<List<GastoPlantilla>> = dataStore.data.map { prefs ->
@@ -275,7 +275,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
                 val moneda = obj.get("moneda")?.takeIf { !it.isJsonNull }?.asString
                     ?: Moneda.CLP.code
                 val modo = obj.get("modoReparto")?.takeIf { !it.isJsonNull }?.asString
-                    ?: ModoReparto.IGUALES.sheetValue
+                    ?: ModoReparto.PERSONAL.sheetValue
                 GastoPlantilla(
                     id = id,
                     descripcion = desc,

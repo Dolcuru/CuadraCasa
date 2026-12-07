@@ -72,7 +72,7 @@ class RepartoCalculatorTest {
     @Test
     fun `modos seleccionables y compatibilidad de parseo con etiquetas historicas`() {
         assertEquals(
-            listOf("Partes iguales", "Porcentaje", "Individual"),
+            listOf("Individual", "Partes iguales", "Porcentaje"),
             ModoReparto.selectableModes.map { it.sheetValue }
         )
         assertEquals(ModoReparto.IGUALES, ModoReparto.fromSheetValue("Partes iguales"))

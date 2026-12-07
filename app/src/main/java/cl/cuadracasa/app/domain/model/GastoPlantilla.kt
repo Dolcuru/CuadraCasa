@@ -10,5 +10,5 @@ data class GastoPlantilla(
     val categoria: String,
     val moneda: String = Moneda.CLP.code,
     val montoOriginal: Double,
-    val modoReparto: String = ModoReparto.IGUALES.sheetValue
+    val modoReparto: String = ModoReparto.PERSONAL.sheetValue
 )

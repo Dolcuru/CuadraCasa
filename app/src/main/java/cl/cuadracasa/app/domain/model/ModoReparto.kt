@@ -9,7 +9,7 @@ enum class ModoReparto(val sheetValue: String) {
     TRANSFERENCIA("Transferencia");
 
     companion object {
-        val selectableModes: List<ModoReparto> = listOf(IGUALES, PORCENTAJE, PERSONAL)
+        val selectableModes: List<ModoReparto> = listOf(PERSONAL, IGUALES, PORCENTAJE)
 
         fun fromSheetValue(value: String): ModoReparto {
             val clean = value.trim()

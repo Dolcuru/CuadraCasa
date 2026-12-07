@@ -70,7 +70,7 @@ data class NuevoGastoUiState(
     val tipoCambioInput: String = "1.0",
     val isLoadingUsdRate: Boolean = false,
     val usdRateStatusText: String? = null,
-    val modoReparto: ModoReparto = ModoReparto.IGUALES,
+    val modoReparto: ModoReparto = ModoReparto.PERSONAL,
     val porcentajesInput: Map<String, String> = emptyMap(),
     val userEmail: String = "",
     val userName: String = "",
