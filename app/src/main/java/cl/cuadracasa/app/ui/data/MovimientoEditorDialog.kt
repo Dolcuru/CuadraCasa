@@ -12,7 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -53,6 +53,7 @@ import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.common.ClpAmountVisualTransformation
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -104,7 +105,7 @@ internal fun MovimientoEditorDialog(
             val pct = parsed.entries
                 .firstOrNull { it.key.equals(member.email, ignoreCase = true) }
                 ?.value
-            member.email to (pct?.let { "%.2f".format(it).replace(",", ".") } ?: "")
+            member.email to (pct?.let { String.format(Locale.US, "%.2f", it) } ?: "")
         }
     }
     val initialReceptorEmail = remember(initial.idUuid, effectiveMembers) {
@@ -289,16 +290,14 @@ internal fun MovimientoEditorDialog(
                         .heightIn(min = 48.dp)
                 ) {
                     Icon(
-                        Icons.Default.CalendarMonth,
+                        Icons.Default.DateRange,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.size(8.dp))
                     Text(
                         text = "Fecha: $fechaIso",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFeatureSettings = "tnum"
-                        )
+                        style = MaterialTheme.typography.labelLarge
                     )
                 }
 
@@ -423,6 +422,10 @@ internal fun MovimientoEditorDialog(
                                     } else {
                                         montoInput.filter { it.isDigit() }.take(12)
                                     }
+                                } else if ((ValidationUtils.parseNumber(tipoCambioInput) ?: 0.0) <=
+                                    1.0
+                                ) {
+                                    tipoCambioInput = ""
                                 }
                             },
                             label = { Text(option.code) }
@@ -469,9 +472,7 @@ internal fun MovimientoEditorDialog(
 
                 Text(
                     text = "Total CLP: ${ValidationUtils.formatClp(montoClp)}",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
 
@@ -497,7 +498,7 @@ internal fun MovimientoEditorDialog(
                                             pagadoPorEmail = pagadoPor
                                         )
                                         porcentajesInput = eq.mapValues { (_, v) ->
-                                            "%.2f".format(v).replace(",", ".")
+                                            String.format(Locale.US, "%.2f", v)
                                         }
                                     }
                                 },
@@ -526,9 +527,8 @@ internal fun MovimientoEditorDialog(
                             val errorText = if (hasNegativePorcentaje) {
                                 "Los porcentajes no pueden ser negativos."
                             } else {
-                                "Los porcentajes deben sumar 100% (actual: ${"%.2f".format(
-                                    porcentajeSum
-                                )}%)."
+                                val formattedSum = String.format(Locale.US, "%.2f", porcentajeSum)
+                                "Los porcentajes deben sumar 100% (actual: $formattedSum%)."
                             }
                             Text(
                                 text = errorText,

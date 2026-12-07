@@ -373,6 +373,17 @@ class ImportarCartolaViewModel @Inject constructor(
 
             val userEmail = preferencesRepository.getUserEmail().orEmpty().trim()
             val payerEmail = snapshot.selectedPayerEmail.ifBlank { userEmail }
+            if (payerEmail.isBlank()) {
+                _uiState.update {
+                    it.copy(
+                        isImporting = false,
+                        importProgressText = null,
+                        errorMessage =
+                            "Configura tu correo o selecciona quién pagó antes de importar."
+                    )
+                }
+                return@launchWithReauthRetry
+            }
             val modoReparto = snapshot.selectedModoReparto
 
             try {
@@ -451,9 +462,7 @@ class ImportarCartolaViewModel @Inject constructor(
                     val userSaldo = liquidacionData.saldos.firstOrNull {
                         it.integrante.equals(userEmail, ignoreCase = true)
                     }
-                    if (userSaldo != null) {
-                        topBarStateRepository.updateUserBalance(userSaldo.saldoNetoClp)
-                    }
+                    topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
                 }
 
                 val uploadedIds = (

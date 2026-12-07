@@ -1,8 +1,9 @@
 package cl.cuadracasa.app.ui.data
 
 import android.content.Context
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,13 +26,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.TableRows
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +61,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ShareCompat
 import androidx.core.content.FileProvider
@@ -72,6 +75,7 @@ import cl.cuadracasa.app.ui.balances.MovimientoFilter
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.MovimientoCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,6 +89,7 @@ fun DatosScreen(
     onShowSnackbar: (String) -> Unit,
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onDuplicateMovimiento: (Movimiento) -> Unit = {},
+    onNavigateToRegistrar: () -> Unit = {},
     viewModel: DatosViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -92,6 +97,7 @@ fun DatosScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var editingRecord by remember { mutableStateOf<EditingRecord?>(null) }
     var deletingRecord by remember { mutableStateOf<EditingRecord?>(null) }
+    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.refresh(onRequireReauth, force = false)
@@ -166,321 +172,497 @@ fun DatosScreen(
 
     val pendingList = uiState.filteredPending
     val syncedList = uiState.filteredSynced
+    val isInitialLoading = uiState.isLoading &&
+        uiState.syncedMovimientos.isEmpty() &&
+        uiState.pendingMovimientos.isEmpty()
 
     PullToRefreshBox(
-        isRefreshing = uiState.isLoading,
+        isRefreshing = uiState.isLoading && !isInitialLoading,
         onRefresh = { viewModel.refresh(onRequireReauth) },
         modifier = Modifier.fillMaxSize()
     ) {
-        AdaptiveContentContainer(maxWidth = 840.dp) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .imePadding(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+        if (isInitialLoading) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
             ) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Datos y registros",
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.semantics { heading() }
-                            )
-                            val pendingSuffix = when (pendingList.size) {
-                                0 -> ""
-                                1 -> " · 1 pendiente"
-                                else -> " · ${pendingList.size} pendientes"
-                            }
-                            Text(
-                                text = "${syncedList.size} en planilla$pendingSuffix",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (uiState.filteredCount > 0) {
-                            OutlinedButton(
-                                onClick = {
-                                    val snapshot = uiState
-                                    coroutineScope.launch {
-                                        exportFilteredCsv(
-                                            context = context,
-                                            uiState = snapshot,
-                                            onError = onShowSnackbar
-                                        )
-                                    }
-                                },
-                                shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .semantics {
-                                        contentDescription = "Exportar movimientos filtrados a CSV"
-                                    }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FileDownload,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("CSV")
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    OutlinedTextField(
-                        value = uiState.searchQuery,
-                        onValueChange = viewModel::onSearchQueryChanged,
-                        placeholder = {
-                            Text("Buscar por descripción, categoría, fecha o persona…")
-                        },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (uiState.searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
-                                    Icon(
-                                        Icons.Default.Clear,
-                                        contentDescription = "Limpiar búsqueda"
-                                    )
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator()
+                    Text(
+                        text = "Cargando registros de la planilla…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-
-                item {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        MovimientoFilter.entries.forEach { filter ->
-                            FilterChip(
-                                selected = uiState.selectedFilter == filter,
-                                onClick = { viewModel.onFilterSelected(filter) },
-                                label = { Text(filter.label) }
-                            )
-                        }
-                    }
-                }
-
-                if (uiState.availableYears.size > 1) {
+            }
+        } else {
+            AdaptiveContentContainer(maxWidth = 840.dp) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .imePadding(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     item {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            item(key = "year_all") {
-                                FilterChip(
-                                    selected = uiState.selectedYear == null,
-                                    onClick = { viewModel.onYearSelected(null) },
-                                    label = { Text("Todos los años") }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Datos y registros",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    modifier = Modifier.semantics { heading() }
+                                )
+                                val pendingSuffix = when (pendingList.size) {
+                                    0 -> ""
+                                    1 -> " · 1 pendiente"
+                                    else -> " · ${pendingList.size} pendientes"
+                                }
+                                Text(
+                                    text = "${syncedList.size} en planilla$pendingSuffix",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            items(uiState.availableYears, key = { "year_$it" }) { year ->
-                                FilterChip(
-                                    selected = uiState.selectedYear == year,
-                                    onClick = { viewModel.onYearSelected(year) },
-                                    label = { Text(year.toString()) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (uiState.availableMonths.isNotEmpty()) {
-                    item {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            item(key = "month_all") {
-                                FilterChip(
-                                    selected = uiState.selectedMonth == null,
-                                    onClick = { viewModel.onMonthSelected(null) },
-                                    label = { Text("Todos los meses") }
-                                )
-                            }
-                            items(uiState.availableMonths, key = { "month_$it" }) { month ->
-                                FilterChip(
-                                    selected = uiState.selectedMonth == month,
-                                    onClick = { viewModel.onMonthSelected(month) },
-                                    label = { Text(ResumenCalculator.formatMonthLabel(month)) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (uiState.availablePayers.size > 1) {
-                    item {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            item(key = "payer_all") {
-                                FilterChip(
-                                    selected = uiState.selectedPayerEmail == null,
-                                    onClick = { viewModel.onPayerSelected(null) },
-                                    label = { Text("Todas las personas") }
-                                )
-                            }
-                            items(
-                                uiState.availablePayers,
-                                key = { (email, _) -> "payer_${email.lowercase()}" }
-                            ) { (email, displayName) ->
-                                FilterChip(
-                                    selected = uiState.selectedPayerEmail
-                                        .equals(email, ignoreCase = true),
-                                    onClick = { viewModel.onPayerSelected(email) },
-                                    label = { Text(displayName) }
-                                )
+                            if (uiState.filteredCount > 0) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val snapshot = uiState
+                                        coroutineScope.launch {
+                                            exportFilteredCsv(
+                                                context = context,
+                                                uiState = snapshot,
+                                                onError = onShowSnackbar
+                                            )
+                                        }
+                                    },
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .semantics {
+                                            contentDescription =
+                                                "Exportar movimientos filtrados a CSV"
+                                        }
+                                ) {
+                                    Icon(
+                                        imageVector = CuadraCasaIcons.FileDownload,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("CSV")
+                                }
                             }
                         }
                     }
-                }
 
-                item {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(DatosSortOrder.entries, key = { "sort_${it.name}" }) { order ->
-                            FilterChip(
-                                selected = uiState.sortOrder == order,
-                                onClick = { viewModel.onSortOrderSelected(order) },
-                                label = { Text(order.label) }
-                            )
-                        }
-                    }
-                }
-
-                if (uiState.filteredCount > 0 || uiState.hasActiveFilters) {
                     item {
-                        DatosFilteredSubtotalStrip(
-                            uiState = uiState,
-                            onClearFilters = viewModel::clearFilters
-                        )
-                    }
-                }
-
-                if (uiState.isSaving) {
-                    item {
-                        LinearProgressIndicator(
+                        OutlinedTextField(
+                            value = uiState.searchQuery,
+                            onValueChange = viewModel::onSearchQueryChanged,
+                            placeholder = {
+                                Text(
+                                    text = "Buscar movimientos…",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.Search, contentDescription = null)
+                            },
+                            trailingIcon = {
+                                if (uiState.searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
+                                        Icon(
+                                            Icons.Default.Clear,
+                                            contentDescription = "Limpiar búsqueda"
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .semantics {
-                                    contentDescription = "Guardando cambios"
+                                    contentDescription =
+                                        "Buscar por descripción, categoría, fecha o persona"
                                 }
                         )
                     }
-                }
 
-                uiState.errorMessage?.let { error ->
-                    item { ErrorBannerCard(message = error) }
-                }
-
-                if (pendingList.isNotEmpty()) {
+                    // Barra compacta de toggle para filtros + resumen rápido de filtros activos
                     item {
-                        Text(
-                            text = "Pendientes locales (${pendingList.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.semantics { heading() }
+                        DatosFilterControls(
+                            uiState = uiState,
+                            expanded = filtersExpanded,
+                            onToggleExpanded = { filtersExpanded = !filtersExpanded },
+                            onFilterSelected = viewModel::onFilterSelected,
+                            onYearSelected = viewModel::onYearSelected,
+                            onMonthSelected = viewModel::onMonthSelected,
+                            onPayerSelected = viewModel::onPayerSelected,
+                            onSortOrderSelected = viewModel::onSortOrderSelected
                         )
                     }
-                    itemsIndexed(
-                        items = pendingList,
-                        key = { index, mov -> "pending_${index}_${mov.idUuid}" }
-                    ) { _, mov ->
-                        MovimientoCard(
-                            movimiento = mov,
-                            payerDisplayName = uiState.displayNameFor(mov.pagadoPor),
-                            recipientDisplayName = uiState.recipientDisplayNameFor(mov),
-                            isPending = true,
-                            actionsEnabled = !uiState.isSaving,
-                            onDuplicateClick = { onDuplicateMovimiento(mov) },
-                            onEditClick = { editingRecord = EditingRecord(mov, isPending = true) },
-                            onDeleteClick = {
-                                deletingRecord = EditingRecord(mov, isPending = true)
-                            }
-                        )
-                    }
-                    item { HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp)) }
-                }
 
-                if (syncedList.isEmpty() && pendingList.isEmpty() && !uiState.isLoading) {
-                    item {
-                        val hasFilters = uiState.hasActiveFilters
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            ),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                        ) {
-                            Column(
+                    if (uiState.filteredCount > 0 || uiState.hasActiveFilters) {
+                        item {
+                            DatosFilteredSubtotalStrip(
+                                uiState = uiState,
+                                onClearFilters = viewModel::clearFilters
+                            )
+                        }
+                    }
+
+                    if (uiState.isSaving) {
+                        item {
+                            LinearProgressIndicator(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    .semantics {
+                                        contentDescription = "Guardando cambios"
+                                    }
+                            )
+                        }
+                    }
+
+                    uiState.errorMessage?.let { error ->
+                        item { ErrorBannerCard(message = error) }
+                    }
+
+                    if (pendingList.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Pendientes locales (${pendingList.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                        }
+                        itemsIndexed(
+                            items = pendingList,
+                            key = { index, mov -> "pending_${index}_${mov.idUuid}" }
+                        ) { _, mov ->
+                            MovimientoCard(
+                                movimiento = mov,
+                                payerDisplayName = uiState.displayNameFor(mov.pagadoPor),
+                                recipientDisplayName = uiState.recipientDisplayNameFor(mov),
+                                isPending = true,
+                                actionsEnabled = !uiState.isSaving,
+                                onDuplicateClick = { onDuplicateMovimiento(mov) },
+                                onEditClick = {
+                                    editingRecord = EditingRecord(mov, isPending = true)
+                                },
+                                onDeleteClick = {
+                                    deletingRecord = EditingRecord(mov, isPending = true)
+                                }
+                            )
+                        }
+                        item { HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp)) }
+                    }
+
+                    if (syncedList.isEmpty() && pendingList.isEmpty() && !uiState.isLoading) {
+                        item {
+                            val hasFilters = uiState.hasActiveFilters
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.medium,
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                ),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (hasFilters) {
-                                        Icons.Default.Search
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (hasFilters) {
+                                            Icons.Default.Search
+                                        } else {
+                                            CuadraCasaIcons.TableRows
+                                        },
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Text(
+                                        text = if (hasFilters) {
+                                            "No se encontraron registros con los filtros actuales."
+                                        } else {
+                                            "Aún no hay registros en la planilla."
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    if (hasFilters) {
+                                        FilledTonalButton(
+                                            onClick = viewModel::clearFilters,
+                                            shape = MaterialTheme.shapes.medium,
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Text("Limpiar filtros")
+                                        }
                                     } else {
-                                        Icons.Default.TableRows
-                                    },
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                Text(
-                                    text = if (hasFilters) {
-                                        "No se encontraron registros con los filtros actuales."
-                                    } else {
-                                        "Aún no hay registros en la planilla."
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
+                                        FilledTonalButton(
+                                            onClick = onNavigateToRegistrar,
+                                            shape = MaterialTheme.shapes.medium,
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Text("Registrar movimiento")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        itemsIndexed(
+                            items = syncedList,
+                            key = { index, mov -> "synced_${index}_${mov.idUuid}" }
+                        ) { _, mov ->
+                            MovimientoCard(
+                                movimiento = mov,
+                                payerDisplayName = uiState.displayNameFor(mov.pagadoPor),
+                                recipientDisplayName = uiState.recipientDisplayNameFor(mov),
+                                isPending = false,
+                                actionsEnabled = !uiState.isSaving,
+                                onDuplicateClick = { onDuplicateMovimiento(mov) },
+                                onEditClick = {
+                                    editingRecord = EditingRecord(mov, isPending = false)
+                                },
+                                onDeleteClick = {
+                                    deletingRecord = EditingRecord(mov, isPending = false)
+                                }
+                            )
+                        }
+                    }
+
+                    item { Spacer(modifier = Modifier.height(16.dp)) }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DatosFilterControls(
+    uiState: DatosUiState,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    onFilterSelected: (MovimientoFilter) -> Unit,
+    onYearSelected: (Int?) -> Unit,
+    onMonthSelected: (String?) -> Unit,
+    onPayerSelected: (String?) -> Unit,
+    onSortOrderSelected: (DatosSortOrder) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val activeCount = uiState.activeFilterCount
+            val filterLabel = if (activeCount > 0) "Filtros ($activeCount)" else "Filtros"
+            FilterChip(
+                selected = expanded || activeCount > 0,
+                onClick = onToggleExpanded,
+                leadingIcon = {
+                    Icon(
+                        imageVector = CuadraCasaIcons.FilterList,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                label = { Text(filterLabel) }
+            )
+            if (!expanded) {
+                if (uiState.selectedFilter != MovimientoFilter.TODOS) {
+                    FilterChip(
+                        selected = true,
+                        onClick = { onFilterSelected(MovimientoFilter.TODOS) },
+                        label = { Text(uiState.selectedFilter.label) }
+                    )
+                }
+                uiState.selectedYear?.let { year ->
+                    FilterChip(
+                        selected = true,
+                        onClick = { onYearSelected(null) },
+                        label = { Text(year.toString()) }
+                    )
+                }
+                uiState.selectedMonth?.let { month ->
+                    FilterChip(
+                        selected = true,
+                        onClick = { onMonthSelected(null) },
+                        label = { Text(ResumenCalculator.formatMonthLabel(month)) }
+                    )
+                }
+                uiState.selectedPayerEmail?.let { email ->
+                    FilterChip(
+                        selected = true,
+                        onClick = { onPayerSelected(null) },
+                        label = { Text(uiState.displayNameFor(email)) }
+                    )
+                }
+                if (uiState.sortOrder != DatosSortOrder.RECIENTES) {
+                    FilterChip(
+                        selected = true,
+                        onClick = { onSortOrderSelected(DatosSortOrder.RECIENTES) },
+                        label = { Text(uiState.sortOrder.label) }
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Tipo",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MovimientoFilter.entries.forEach { filter ->
+                                FilterChip(
+                                    selected = uiState.selectedFilter == filter,
+                                    onClick = { onFilterSelected(filter) },
+                                    label = { Text(filter.label) }
                                 )
                             }
                         }
                     }
-                } else {
-                    itemsIndexed(
-                        items = syncedList,
-                        key = { index, mov -> "synced_${index}_${mov.idUuid}" }
-                    ) { _, mov ->
-                        MovimientoCard(
-                            movimiento = mov,
-                            payerDisplayName = uiState.displayNameFor(mov.pagadoPor),
-                            recipientDisplayName = uiState.recipientDisplayNameFor(mov),
-                            isPending = false,
-                            actionsEnabled = !uiState.isSaving,
-                            onDuplicateClick = { onDuplicateMovimiento(mov) },
-                            onEditClick = { editingRecord = EditingRecord(mov, isPending = false) },
-                            onDeleteClick = {
-                                deletingRecord = EditingRecord(mov, isPending = false)
+
+                    if (uiState.availableYears.size > 1) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Año",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                item(key = "year_all") {
+                                    FilterChip(
+                                        selected = uiState.selectedYear == null,
+                                        onClick = { onYearSelected(null) },
+                                        label = { Text("Todos") }
+                                    )
+                                }
+                                items(uiState.availableYears, key = { "year_$it" }) { year ->
+                                    FilterChip(
+                                        selected = uiState.selectedYear == year,
+                                        onClick = { onYearSelected(year) },
+                                        label = { Text(year.toString()) }
+                                    )
+                                }
                             }
+                        }
+                    }
+
+                    if (uiState.availableMonths.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Mes",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                item(key = "month_all") {
+                                    FilterChip(
+                                        selected = uiState.selectedMonth == null,
+                                        onClick = { onMonthSelected(null) },
+                                        label = { Text("Todos") }
+                                    )
+                                }
+                                items(uiState.availableMonths, key = { "month_$it" }) { month ->
+                                    FilterChip(
+                                        selected = uiState.selectedMonth == month,
+                                        onClick = { onMonthSelected(month) },
+                                        label = { Text(ResumenCalculator.formatMonthLabel(month)) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (uiState.availablePayers.size > 1) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Persona",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                item(key = "payer_all") {
+                                    FilterChip(
+                                        selected = uiState.selectedPayerEmail == null,
+                                        onClick = { onPayerSelected(null) },
+                                        label = { Text("Todas") }
+                                    )
+                                }
+                                items(
+                                    uiState.availablePayers,
+                                    key = { (email, _) -> "payer_${email.lowercase()}" }
+                                ) { (email, displayName) ->
+                                    FilterChip(
+                                        selected = uiState.selectedPayerEmail
+                                            .equals(email, ignoreCase = true),
+                                        onClick = { onPayerSelected(email) },
+                                        label = { Text(displayName) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Orden",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            items(DatosSortOrder.entries, key = { "sort_${it.name}" }) { order ->
+                                FilterChip(
+                                    selected = uiState.sortOrder == order,
+                                    onClick = { onSortOrderSelected(order) },
+                                    label = { Text(order.label) }
+                                )
+                            }
+                        }
                     }
                 }
-
-                item { Spacer(modifier = Modifier.height(16.dp)) }
             }
         }
     }
@@ -522,13 +704,12 @@ private fun DatosFilteredSubtotalStrip(uiState: DatosUiState, onClearFilters: ()
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -538,16 +719,12 @@ private fun DatosFilteredSubtotalStrip(uiState: DatosUiState, onClearFilters: ()
             ) {
                 Text(
                     text = countLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = summaryText,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )

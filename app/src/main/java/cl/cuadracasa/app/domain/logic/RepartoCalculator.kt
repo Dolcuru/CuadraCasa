@@ -4,6 +4,7 @@ import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -62,7 +63,8 @@ object RepartoCalculator {
                     sum += rounded
                 }
                 require(abs(sum - 100.0) <= 0.01) {
-                    "Los porcentajes deben sumar exactamente 100% (actual: ${"%.2f".format(sum)}%)."
+                    val formattedSum = String.format(Locale.US, "%.2f", sum)
+                    "Los porcentajes deben sumar exactamente 100% (actual: $formattedSum%)."
                 }
                 result
             }

@@ -15,6 +15,7 @@ import com.google.api.services.sheets.v4.Sheets
 import com.google.api.services.sheets.v4.model.BatchUpdateValuesRequest
 import com.google.api.services.sheets.v4.model.ValueRange
 import java.time.LocalDate
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.floor
@@ -214,7 +215,7 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
          */
         internal fun parseSheetMesAnio(cell: Any?, fallbackFechaIso: String = ""): String {
             parseSerialDate(cell)?.let { d ->
-                return "%04d-%02d".format(d.year, d.monthValue)
+                return String.format(Locale.US, "%04d-%02d", d.year, d.monthValue)
             }
             val raw = cell?.toString()?.trim()?.removePrefix("'").orEmpty()
             ISO_MONTH_REGEX.matchEntire(raw)?.let { m ->

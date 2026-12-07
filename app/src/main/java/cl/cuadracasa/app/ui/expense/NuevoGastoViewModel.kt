@@ -26,12 +26,12 @@ import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
+import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.runCatchingNonFatal
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
-import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -47,129 +47,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
-data class DuplicateMovementWarning(
-    val descripcion: String,
-    val montoClp: Long,
-    val fechaIso: String
-)
-
-data class NuevoGastoUiState(
-    val tipoMovimiento: TipoMovimiento = TipoMovimiento.GASTO,
-    val fechaIso: String = DateTimeUtils.todayIsoSantiago(),
-    val integrantes: List<Integrante> = emptyList(),
-    val isLoadingMembers: Boolean = false,
-    val membersError: String? = null,
-    val pagadoPorEmail: String = "",
-    val transferRecipientEmails: Set<String> = emptySet(),
-    val transferRecipientAmounts: Map<String, String> = emptyMap(),
-    val expenseCategories: List<String> = Constants.DEFAULT_CATEGORIES,
-    val incomeCategories: List<String> = Constants.INCOME_CATEGORIES,
-    val categoria: String = Constants.DEFAULT_CATEGORIES.first(),
-    val descripcion: String = "",
-    val montoInput: String = "",
-    val moneda: Moneda = Moneda.CLP,
-    val tipoCambioInput: String = "1.0",
-    val isLoadingUsdRate: Boolean = false,
-    val usdRateStatusText: String? = null,
-    val modoReparto: ModoReparto = ModoReparto.PERSONAL,
-    val porcentajesInput: Map<String, String> = emptyMap(),
-    val userEmail: String = "",
-    val userName: String = "",
-    val isSaving: Boolean = false,
-    val isSavingCategory: Boolean = false,
-    val isSavingMember: Boolean = false,
-    val showManualEmailDialog: Boolean = false,
-    val validationError: String? = null,
-    val bankSuggestions: List<BankSuggestionEntity> = emptyList(),
-    val appliedSuggestionId: Long? = null,
-    val expenseTemplates: List<GastoPlantilla> = emptyList(),
-    val pendingDuplicateWarning: DuplicateMovementWarning? = null
-) {
-    val availableCategories: List<String>
-        get() = if (tipoMovimiento == TipoMovimiento.INGRESO) {
-            incomeCategories
-        } else {
-            expenseCategories
-        }
-
-    val availableTransferRecipients: List<Integrante>
-        get() = integrantes.filterNot { it.email.equals(pagadoPorEmail, ignoreCase = true) }
-
-    val selectedTransferRecipients: List<Integrante>
-        get() = availableTransferRecipients.filter { member ->
-            transferRecipientEmails.any { it.equals(member.email, ignoreCase = true) }
-        }
-
-    val isMultiRecipientTransfer: Boolean
-        get() = tipoMovimiento == TipoMovimiento.TRANSFERENCIA &&
-            selectedTransferRecipients.size >= 2
-
-    val canAddCategory: Boolean
-        get() = availableCategories.size < Constants.MAX_CATEGORIES_PER_TYPE
-
-    val canAddMoreMembers: Boolean
-        get() = integrantes.size < Constants.MAX_HOUSEHOLD_MEMBERS
-
-    val montoOriginalParsed: Double by lazy {
-        if (moneda == Moneda.CLP) {
-            AmountExpressionEvaluator.evaluateClpExpression(montoInput)?.toDouble() ?: 0.0
-        } else {
-            ValidationUtils.parseNumber(montoInput) ?: 0.0
-        }
-    }
-
-    val tipoCambioEffective: Double by lazy {
-        if (moneda == Moneda.CLP) {
-            1.0
-        } else {
-            ValidationUtils.parseNumber(tipoCambioInput) ?: 0.0
-        }
-    }
-
-    val montoClpPreview: Long by lazy {
-        if (isMultiRecipientTransfer) {
-            var total = 0L
-            for (member in selectedTransferRecipients) {
-                val rawInput = transferRecipientAmounts[member.email].orEmpty()
-                val parsed = if (moneda == Moneda.CLP) {
-                    AmountExpressionEvaluator.evaluateClpExpression(rawInput)?.toDouble() ?: 0.0
-                } else {
-                    ValidationUtils.parseNumber(rawInput) ?: 0.0
-                }
-                if (parsed <= 0.0) continue
-                val raw = parsed * tipoCambioEffective
-                if (raw.isFinite() && raw <= Long.MAX_VALUE.toDouble()) {
-                    val clp = raw.roundToLong().coerceAtLeast(0L)
-                    total = if (Long.MAX_VALUE - total >= clp) total + clp else Long.MAX_VALUE
-                }
-            }
-            total
-        } else {
-            val raw = montoOriginalParsed * tipoCambioEffective
-            if (raw.isFinite() && raw <= Long.MAX_VALUE.toDouble()) {
-                raw.roundToLong().coerceAtLeast(0L)
-            } else {
-                0L
-            }
-        }
-    }
-
-    val porcentajeSum: Double by lazy {
-        integrantes.sumOf { member ->
-            ValidationUtils.parseNumber(porcentajesInput[member.email].orEmpty()) ?: 0.0
-        }
-    }
-
-    val hasNegativePorcentaje: Boolean by lazy {
-        integrantes.any { member ->
-            (ValidationUtils.parseNumber(porcentajesInput[member.email].orEmpty()) ?: 0.0) < 0.0
-        }
-    }
-
-    val isPorcentajeSumValid: Boolean
-        get() = !hasNegativePorcentaje && abs(porcentajeSum - 100.0) <= 0.01
-}
 
 @HiltViewModel
 class NuevoGastoViewModel @Inject constructor(
@@ -194,8 +71,7 @@ class NuevoGastoViewModel @Inject constructor(
     fun consumeAutoPasteRequest(): Boolean =
         crossTabNavigationRepository.consumeAutoPasteFromClipboard()
 
-    private var lastLoadedAtMillis: Long = 0L
-    private var lastConfigVersion: Long = -1L
+    private val refreshGate = RefreshGate()
     private var userPickedDate: Boolean = false
     private var userSelectedCategoryManually: Boolean = false
     private var categoryHistory: Map<String, String> = emptyMap()
@@ -221,11 +97,7 @@ class NuevoGastoViewModel @Inject constructor(
                         else -> cachedMembers.first().email
                     }
                     val defaultPercentages = if (state.porcentajesInput.isEmpty()) {
-                        RepartoCalculator.calcularDetalleReparto(
-                            modo = ModoReparto.IGUALES,
-                            integrantes = cachedMembers,
-                            pagadoPorEmail = defaultPayer
-                        ).mapValues { (_, v) -> "%.2f".format(v).replace(",", ".") }
+                        equalPorcentajesInput(cachedMembers, defaultPayer)
                     } else {
                         state.porcentajesInput
                     }
@@ -294,8 +166,7 @@ class NuevoGastoViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {
-                    lastLoadedAtMillis = 0L
-                    lastConfigVersion = -1L
+                    refreshGate.invalidate()
                     recentSavedFingerprints.clear()
                     val cached = preferencesRepository.getCachedMembers()
                     _uiState.update { state ->
@@ -347,7 +218,7 @@ class NuevoGastoViewModel @Inject constructor(
         val formattedAmountInput = if (parsed.moneda == Moneda.CLP) {
             parsed.montoOriginal.roundToLong().toString()
         } else {
-            "%.2f".format(parsed.montoOriginal).replace(",", ".")
+            formatDecimalUs(parsed.montoOriginal)
         }
         _uiState.update { state ->
             val suggested = CategoryHistoryMatcher.suggestCategory(
@@ -374,7 +245,7 @@ class NuevoGastoViewModel @Inject constructor(
         }
         onMonedaSelected(parsed.moneda)
         val displayAmount = if (parsed.moneda == Moneda.USD) {
-            "US$${"%.2f".format(parsed.montoOriginal)}"
+            "US$${formatDecimalUs(parsed.montoOriginal)}"
         } else {
             ValidationUtils.formatClp(parsed.montoOriginal.roundToLong())
         }
@@ -409,7 +280,7 @@ class NuevoGastoViewModel @Inject constructor(
         val formattedAmount = if (targetMoneda == Moneda.CLP) {
             plantilla.montoOriginal.roundToLong().toString()
         } else {
-            "%.2f".format(plantilla.montoOriginal).replace(",", ".")
+            formatDecimalUs(plantilla.montoOriginal)
         }
         val parsedModo = ModoReparto.fromSheetValue(plantilla.modoReparto)
             .takeIf { it in ModoReparto.selectableModes } ?: _uiState.value.modoReparto
@@ -423,11 +294,7 @@ class NuevoGastoViewModel @Inject constructor(
                 state.porcentajesInput.isEmpty() &&
                 state.integrantes.isNotEmpty()
             ) {
-                RepartoCalculator.calcularDetalleReparto(
-                    modo = ModoReparto.IGUALES,
-                    integrantes = state.integrantes,
-                    pagadoPorEmail = state.pagadoPorEmail
-                ).mapValues { (_, v) -> "%.2f".format(v).replace(",", ".") }
+                equalPorcentajesInput(state.integrantes, state.pagadoPorEmail)
             } else {
                 state.porcentajesInput
             }
@@ -459,7 +326,7 @@ class NuevoGastoViewModel @Inject constructor(
         val formattedAmount = if (mov.moneda == Moneda.CLP) {
             mov.montoOriginal.roundToLong().toString().take(MAX_CLP_DIGITS)
         } else {
-            "%.2f".format(mov.montoOriginal).replace(",", ".")
+            formatDecimalUs(mov.montoOriginal)
         }
         val parsedDetalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
         val normalizedModo = when (mov.modoReparto) {
@@ -506,7 +373,7 @@ class NuevoGastoViewModel @Inject constructor(
                     val pct = parsedDetalle.entries
                         .firstOrNull { it.key.equals(member.email, ignoreCase = true) }
                         ?.value
-                    member.email to (pct?.let { "%.2f".format(it).replace(",", ".") } ?: "")
+                    member.email to (pct?.let(::formatDecimalUs) ?: "")
                 }
             } else {
                 state.porcentajesInput
@@ -542,7 +409,7 @@ class NuevoGastoViewModel @Inject constructor(
         val formattedAmount = if (targetMoneda == Moneda.CLP) {
             suggestion.montoOriginal.roundToLong().toString()
         } else {
-            "%.2f".format(suggestion.montoOriginal).replace(",", ".")
+            formatDecimalUs(suggestion.montoOriginal)
         }
         _uiState.update { state ->
             val suggested = CategoryHistoryMatcher.suggestCategory(
@@ -590,12 +457,7 @@ class NuevoGastoViewModel @Inject constructor(
                 _uiState.update { it.copy(fechaIso = today) }
             }
         }
-        val now = System.currentTimeMillis()
-        if (!force &&
-            lastLoadedAtMillis > 0L &&
-            lastConfigVersion == householdConfigRepository.configVersion &&
-            now - lastLoadedAtMillis < Constants.TAB_AUTO_REFRESH_TTL_MS
-        ) {
+        if (!force && refreshGate.isFresh(householdConfigRepository.configVersion)) {
             return
         }
         viewModelScope.launchWithReauthRetry(
@@ -620,8 +482,7 @@ class NuevoGastoViewModel @Inject constructor(
                     }
                     membersDeferred.await() to categoriesDeferred.await()
                 }
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
+                refreshGate.markLoaded(householdConfigRepository.configVersion)
                 _uiState.update { state ->
                     val defaultPayer = when {
                         members.any { it.email.equals(state.pagadoPorEmail, ignoreCase = true) } ->
@@ -642,12 +503,7 @@ class NuevoGastoViewModel @Inject constructor(
                                 state.porcentajesInput.keys != memberEmails
                             )
                     ) {
-                        val equal = RepartoCalculator.calcularDetalleReparto(
-                            modo = ModoReparto.IGUALES,
-                            integrantes = members,
-                            pagadoPorEmail = defaultPayer
-                        )
-                        equal.mapValues { (_, v) -> "%.2f".format(v).replace(",", ".") }
+                        equalPorcentajesInput(members, defaultPayer)
                     } else {
                         state.porcentajesInput
                     }
@@ -884,8 +740,7 @@ class NuevoGastoViewModel @Inject constructor(
                     name = clean,
                     isIngreso = isIngreso
                 )
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
+                refreshGate.markLoaded(householdConfigRepository.configVersion)
                 val reloaded = result.config
                 _uiState.update { current ->
                     val targetList = if (isIngreso) reloaded.ingresos else reloaded.gastos
@@ -958,8 +813,7 @@ class NuevoGastoViewModel @Inject constructor(
                     email = cleanEmail,
                     nombre = nombre
                 )
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
+                refreshGate.markLoaded(householdConfigRepository.configVersion)
                 syncScheduler.enqueueSync()
                 val reloaded = result.integrantes
                 _uiState.update { state ->
@@ -975,11 +829,7 @@ class NuevoGastoViewModel @Inject constructor(
                         state.transferRecipientEmails
                     }
                     val equalPercentages = if (reloaded.isNotEmpty()) {
-                        RepartoCalculator.calcularDetalleReparto(
-                            modo = ModoReparto.IGUALES,
-                            integrantes = reloaded,
-                            pagadoPorEmail = nextPayer
-                        ).mapValues { (_, v) -> "%.2f".format(v).replace(",", ".") }
+                        equalPorcentajesInput(reloaded, nextPayer)
                     } else {
                         state.porcentajesInput
                     }
@@ -1111,10 +961,14 @@ class NuevoGastoViewModel @Inject constructor(
                     raw
                 }
             }
+            val cleanedTipoCambio = state.tipoCambioInput.takeIf {
+                (ValidationUtils.parseNumber(it) ?: 0.0) > 1.0
+            }.orEmpty()
             state.copy(
                 moneda = Moneda.USD,
                 montoInput = resolvedMonto,
                 transferRecipientAmounts = resolvedTransferAmounts,
+                tipoCambioInput = cleanedTipoCambio,
                 isLoadingUsdRate = true,
                 usdRateStatusText = "Consultando dólar en mindicador.cl…",
                 validationError = null
@@ -1124,7 +978,10 @@ class NuevoGastoViewModel @Inject constructor(
             val result = mindicadorClient.getUsdToClpRate()
             _uiState.update { state ->
                 if (state.moneda != Moneda.USD) return@update state
-                val rateStr = result.rate?.let { "%.2f".format(it).replace(",", ".") }.orEmpty()
+                val resolvedRate = resolveUsdTipoCambioInput(
+                    fetchedRate = result.rate,
+                    currentInput = state.tipoCambioInput
+                )
                 val statusMsg = when {
                     result.rate == null ->
                         "No se pudo obtener el tipo de cambio. Ingrésalo manualmente."
@@ -1139,7 +996,7 @@ class NuevoGastoViewModel @Inject constructor(
                         "Tipo de cambio actualizado desde mindicador.cl (editable)."
                 }
                 state.copy(
-                    tipoCambioInput = rateStr.ifBlank { state.tipoCambioInput },
+                    tipoCambioInput = resolvedRate,
                     isLoadingUsdRate = false,
                     usdRateStatusText = statusMsg
                 )
@@ -1157,11 +1014,7 @@ class NuevoGastoViewModel @Inject constructor(
                 state.porcentajesInput.isEmpty() &&
                 state.integrantes.isNotEmpty()
             ) {
-                RepartoCalculator.calcularDetalleReparto(
-                    modo = ModoReparto.IGUALES,
-                    integrantes = state.integrantes,
-                    pagadoPorEmail = state.pagadoPorEmail
-                ).mapValues { (_, v) -> "%.2f".format(v).replace(",", ".") }
+                equalPorcentajesInput(state.integrantes, state.pagadoPorEmail)
             } else {
                 state.porcentajesInput
             }
@@ -1552,5 +1405,13 @@ class NuevoGastoViewModel @Inject constructor(
     companion object {
         private const val MAX_CLP_DIGITS = 12
         private const val MAX_RECENT_FINGERPRINTS = 20
+
+        internal fun resolveUsdTipoCambioInput(fetchedRate: Double?, currentInput: String): String {
+            if (fetchedRate != null && fetchedRate.isFinite() && fetchedRate > 0.0) {
+                return formatDecimalUs(fetchedRate)
+            }
+            val parsedCurrent = ValidationUtils.parseNumber(currentInput)
+            return if (parsedCurrent != null && parsedCurrent > 1.0) currentInput else ""
+        }
     }
 }

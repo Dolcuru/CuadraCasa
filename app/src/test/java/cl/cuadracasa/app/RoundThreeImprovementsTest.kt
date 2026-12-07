@@ -2,6 +2,7 @@ package cl.cuadracasa.app
 
 import androidx.compose.ui.text.AnnotatedString
 import cl.cuadracasa.app.data.local.AppShortcutAction
+import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.domain.logic.AmountExpressionEvaluator
 import cl.cuadracasa.app.domain.logic.MovimientosCsvExporter
 import cl.cuadracasa.app.domain.logic.ResumenCalculator
@@ -13,7 +14,9 @@ import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.common.ClpAmountVisualTransformation
 import cl.cuadracasa.app.ui.data.DatosSortOrder
 import cl.cuadracasa.app.ui.data.DatosUiState
+import cl.cuadracasa.app.ui.expense.NuevoGastoViewModel
 import java.time.LocalDate
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -171,6 +174,26 @@ class RoundThreeImprovementsTest {
         assertEquals(AppShortcutAction.SALDOS, AppShortcutAction.fromExtra("SALDOS"))
         assertNull(AppShortcutAction.fromExtra("desconocido"))
         assertNull(AppShortcutAction.fromExtra(null))
+    }
+
+    @Test
+    fun resolveUsdTipoCambioInputClearsDefaultClpOneWhenOfflineAndFormatsFetchedRate() {
+        assertEquals("", NuevoGastoViewModel.resolveUsdTipoCambioInput(null, "1.0"))
+        assertEquals("", NuevoGastoViewModel.resolveUsdTipoCambioInput(null, "1"))
+        assertEquals("945.5", NuevoGastoViewModel.resolveUsdTipoCambioInput(null, "945.5"))
+        assertEquals("962.40", NuevoGastoViewModel.resolveUsdTipoCambioInput(962.4, "1.0"))
+    }
+
+    @Test
+    fun parseSheetMesAnioUsesAsciiDigitsRegardlessOfDefaultLocale() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG"))
+            // 46023 = 2026-01-01 en serial de Google Sheets (base 1899-12-30)
+            assertEquals("2026-01", SheetsRepository.parseSheetMesAnio(46023.0))
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     private fun sampleMovimiento(

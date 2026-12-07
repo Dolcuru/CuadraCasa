@@ -20,17 +20,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.AddCard
-import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.TableRows
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -93,6 +86,7 @@ import cl.cuadracasa.app.ui.onboarding.LoginScreen
 import cl.cuadracasa.app.ui.onboarding.OnboardingEvent
 import cl.cuadracasa.app.ui.settings.ConfiguracionScreen
 import cl.cuadracasa.app.ui.summary.ResumenScreen
+import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.LocalWindowSizeClass
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -102,16 +96,16 @@ import kotlinx.coroutines.launch
 private data class MainNavTab(val route: String, val label: String, val icon: ImageVector)
 
 private val primaryTabs = listOf(
-    MainNavTab(Routes.TAB_RESUMEN, "Resumen", Icons.Default.Insights),
-    MainNavTab(Routes.TAB_REGISTRAR, "Registrar", Icons.Default.AddCard),
-    MainNavTab(Routes.TAB_PRESUPUESTO, "Presupuesto", Icons.Default.PieChart),
-    MainNavTab(Routes.TAB_SALDOS, "Saldos", Icons.Default.AccountBalanceWallet)
+    MainNavTab(Routes.TAB_RESUMEN, "Resumen", CuadraCasaIcons.Insights),
+    MainNavTab(Routes.TAB_REGISTRAR, "Registrar", CuadraCasaIcons.AddCard),
+    MainNavTab(Routes.TAB_PRESUPUESTO, "Presupuesto", CuadraCasaIcons.PieChart),
+    MainNavTab(Routes.TAB_SALDOS, "Saldos", CuadraCasaIcons.AccountBalanceWallet)
 )
 
 private val drawerTabs = listOf(
-    MainNavTab(Routes.TAB_CATEGORIAS, "Categorías", Icons.Default.Category),
-    MainNavTab(Routes.TAB_DATOS, "Datos", Icons.Default.TableRows),
-    MainNavTab(Routes.TAB_IMPORTAR, "Importar", Icons.Default.UploadFile),
+    MainNavTab(Routes.TAB_CATEGORIAS, "Categorías", CuadraCasaIcons.Category),
+    MainNavTab(Routes.TAB_DATOS, "Datos", CuadraCasaIcons.TableRows),
+    MainNavTab(Routes.TAB_IMPORTAR, "Importar", CuadraCasaIcons.UploadFile),
     MainNavTab(Routes.TAB_CONFIGURACION, "Ajustes", Icons.Default.Settings)
 )
 
@@ -486,7 +480,7 @@ private fun MainTabsScaffold(
                         },
                         icon = {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                imageVector = Icons.AutoMirrored.Filled.ExitToApp,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.error
                             )
@@ -553,8 +547,6 @@ private fun MainTabsScaffold(
                 topBar = {
                     MainTopBarSection(
                         currentRoute = currentRoute,
-                        userName = userName,
-                        userEmail = userEmail,
                         spreadsheetId = spreadsheetId,
                         syncStatus = syncStatus,
                         pendingCount = pendingCount,
@@ -575,9 +567,6 @@ private fun MainTabsScaffold(
                         onOpenSpreadsheet = onOpenSpreadsheet,
                         onShareSpreadsheet = onShareSpreadsheet,
                         onRefreshUsdRate = { topBarViewModel.refreshUsdRate(forceRefresh = true) },
-                        onSelectResumenMonth = { month ->
-                            topBarViewModel.selectResumenMonth(month)
-                        },
                         onCopyPreviousBudget = { copyPreviousBudgetEvents.tryEmit(Unit) },
                         onNavigateToRoute = navigateToTab
                     )
@@ -660,7 +649,8 @@ private fun MainTabsScaffold(
                     composable(Routes.TAB_SALDOS) {
                         SaldosMovimientosScreen(
                             onShowSnackbar = onShowSnackbar,
-                            onRequireReauth = onRequireReauth
+                            onRequireReauth = onRequireReauth,
+                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) }
                         )
                     }
                     composable(Routes.TAB_CATEGORIAS) {
@@ -673,6 +663,7 @@ private fun MainTabsScaffold(
                         DatosScreen(
                             onShowSnackbar = onShowSnackbar,
                             onRequireReauth = onRequireReauth,
+                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
                             onDuplicateMovimiento = { mov ->
                                 topBarViewModel.requestDuplicateMovimiento(mov)
                                 navigateToTab(Routes.TAB_REGISTRAR)

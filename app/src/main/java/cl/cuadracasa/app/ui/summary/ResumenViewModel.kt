@@ -2,7 +2,6 @@ package cl.cuadracasa.app.ui.summary
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
@@ -16,6 +15,7 @@ import cl.cuadracasa.app.domain.logic.ResumenMensual
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.PresupuestoItem
+import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import cl.cuadracasa.app.ui.navigation.TopBarMonthOption
@@ -76,10 +76,11 @@ class ResumenViewModel @Inject constructor(
     private val remoteState = MutableStateFlow(ResumenRemoteState())
     private val periodSelection = MutableStateFlow(ResumenPeriodSelection())
 
-    private var lastLoadedAtMillis: Long = 0L
-    private var lastConfigVersion: Long = -1L
-    private var lastDataVersion: Long = -1L
+    private val refreshGate = RefreshGate()
     private var userPickedPeriod: Boolean = false
+
+    @Volatile
+    private var latestPendingMovimientos: List<Movimiento> = emptyList()
 
     val uiState: StateFlow<ResumenUiState> = combine(
         remoteState,
@@ -87,6 +88,7 @@ class ResumenViewModel @Inject constructor(
         periodSelection
     ) { remote, pendingEntities, selection ->
         val pendingMovimientos = pendingEntities.map { it.toDomain() }
+        latestPendingMovimientos = pendingMovimientos
         val mergedMovimientos = ResumenCalculator.mergeMovimientos(
             sheetMovimientos = remote.sheetMovimientos,
             pendingMovimientos = pendingMovimientos
@@ -170,7 +172,7 @@ class ResumenViewModel @Inject constructor(
                 .drop(1)
                 .collect {
                     userPickedPeriod = false
-                    lastLoadedAtMillis = 0L
+                    refreshGate.invalidate()
                     periodSelection.value = ResumenPeriodSelection()
                     remoteState.value = ResumenRemoteState()
                 }
@@ -183,7 +185,10 @@ class ResumenViewModel @Inject constructor(
     fun onSelectLast12Months() {
         userPickedPeriod = true
         val currentMonth = DateTimeUtils.currentMonthSantiago()
-        val movs = remoteState.value.sheetMovimientos
+        val movs = ResumenCalculator.mergeMovimientos(
+            sheetMovimientos = remoteState.value.sheetMovimientos,
+            pendingMovimientos = latestPendingMovimientos
+        )
         val base = ResumenCalculator.calcular(
             movimientos = movs,
             presupuestoMesActual = emptyList(),
@@ -247,12 +252,11 @@ class ResumenViewModel @Inject constructor(
                 periodSelection.update { it.copy(selectedMonth = currentMonth) }
             }
         }
-        val now = System.currentTimeMillis()
         if (!force &&
-            lastLoadedAtMillis > 0L &&
-            lastConfigVersion == householdConfigRepository.configVersion &&
-            lastDataVersion == sheetsRepository.dataVersion &&
-            now - lastLoadedAtMillis < Constants.TAB_AUTO_REFRESH_TTL_MS
+            refreshGate.isFresh(
+                configVersion = householdConfigRepository.configVersion,
+                dataVersion = sheetsRepository.dataVersion
+            )
         ) {
             return
         }
@@ -286,22 +290,27 @@ class ResumenViewModel @Inject constructor(
                     )
                 }
 
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
-                lastDataVersion = sheetsRepository.dataVersion
+                refreshGate.markLoaded(
+                    configVersion = householdConfigRepository.configVersion,
+                    dataVersion = sheetsRepository.dataVersion
+                )
 
                 // Si el usuario aún no eligió período y el mes calendario actual está en $0,
                 // enfocar automáticamente el mes más reciente con actividad en los últimos 12 meses
                 if (!userPickedPeriod && periodSelection.value.selectedYear == null) {
                     val currentMonth = DateTimeUtils.currentMonthSantiago()
+                    val mergedForFocus = ResumenCalculator.mergeMovimientos(
+                        sheetMovimientos = movimientos,
+                        pendingMovimientos = latestPendingMovimientos
+                    )
                     val preview = ResumenCalculator.calcular(
-                        movimientos = movimientos,
+                        movimientos = mergedForFocus,
                         presupuestoMesActual = emptyList(),
                         integrantes = emptyList()
                     )
                     if (preview.ingresosMesClp == 0L && preview.gastosMesClp == 0L) {
                         val latestActive = ResumenCalculator.mostRecentActiveMonth(
-                            movimientos = movimientos,
+                            movimientos = mergedForFocus,
                             windowMonths = preview.historial12Meses.map { it.mesAnio }
                         )
                         if (latestActive != null && latestActive != currentMonth) {

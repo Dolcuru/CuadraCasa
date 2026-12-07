@@ -2,7 +2,6 @@ package cl.cuadracasa.app.ui.budget
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
@@ -12,6 +11,7 @@ import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.domain.logic.BudgetMonthPace
 import cl.cuadracasa.app.domain.logic.BudgetPaceCalculator
 import cl.cuadracasa.app.domain.model.PresupuestoItem
+import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import cl.cuadracasa.app.ui.common.runCatchingNonFatal
@@ -90,9 +90,7 @@ class PresupuestoViewModel @Inject constructor(
     private val _snackbarMessages = MutableSharedFlow<String>()
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
-    private var lastLoadedAtMillis: Long = 0L
-    private var lastConfigVersion: Long = -1L
-    private var lastDataVersion: Long = -1L
+    private val refreshGate = RefreshGate()
 
     init {
         viewModelScope.launch {
@@ -100,7 +98,7 @@ class PresupuestoViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {
-                    lastLoadedAtMillis = 0L
+                    refreshGate.invalidate()
                     _uiState.value = PresupuestoUiState()
                 }
         }
@@ -123,13 +121,12 @@ class PresupuestoViewModel @Inject constructor(
         onRequireReauth: ((onAuthorized: () -> Unit) -> Unit)?,
         force: Boolean
     ) {
-        val now = System.currentTimeMillis()
         if (!force &&
-            lastLoadedAtMillis > 0L &&
             _uiState.value.currentMonth == DateTimeUtils.currentMonthSantiago() &&
-            lastConfigVersion == householdConfigRepository.configVersion &&
-            lastDataVersion == sheetsRepository.dataVersion &&
-            now - lastLoadedAtMillis < Constants.TAB_AUTO_REFRESH_TTL_MS
+            refreshGate.isFresh(
+                configVersion = householdConfigRepository.configVersion,
+                dataVersion = sheetsRepository.dataVersion
+            )
         ) {
             return
         }
@@ -181,9 +178,10 @@ class PresupuestoViewModel @Inject constructor(
                 topBarStateRepository.updateBudgetCopyAvailability(
                     hasPreviousBudgets && nextSelectedMonth == result.currentMonth
                 )
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
-                lastDataVersion = sheetsRepository.dataVersion
+                refreshGate.markLoaded(
+                    configVersion = householdConfigRepository.configVersion,
+                    dataVersion = sheetsRepository.dataVersion
+                )
 
                 _uiState.update {
                     it.copy(
@@ -284,9 +282,10 @@ class PresupuestoViewModel @Inject constructor(
                     previousItems = state.previousMonthItems
                 )
                 val reloaded = sheetsRepository.loadPresupuesto(spreadsheetId)
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
-                lastDataVersion = sheetsRepository.dataVersion
+                refreshGate.markLoaded(
+                    configVersion = householdConfigRepository.configVersion,
+                    dataVersion = sheetsRepository.dataVersion
+                )
                 val reloadedByMonth = if (reloaded.itemsByMonth.isNotEmpty()) {
                     reloaded.itemsByMonth
                 } else {
@@ -501,9 +500,10 @@ class PresupuestoViewModel @Inject constructor(
                 newAmountClp = newAmountClp
             )
             val refreshed = sheetsRepository.getPresupuestoRow(spreadsheetId, rowNumber)
-            lastLoadedAtMillis = System.currentTimeMillis()
-            lastConfigVersion = householdConfigRepository.configVersion
-            lastDataVersion = sheetsRepository.dataVersion
+            refreshGate.markLoaded(
+                configVersion = householdConfigRepository.configVersion,
+                dataVersion = sheetsRepository.dataVersion
+            )
             if (matchesTargetRow(refreshed, target)) {
                 _uiState.update { state ->
                     val updatedItems = state.items.map {

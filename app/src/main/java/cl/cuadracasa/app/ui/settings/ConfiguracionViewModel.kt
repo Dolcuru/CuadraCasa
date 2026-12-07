@@ -16,6 +16,7 @@ import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.SyncScheduler
 import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.domain.model.Integrante
+import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -68,8 +69,7 @@ class ConfiguracionViewModel @Inject constructor(
     private val _snackbarMessages = MutableSharedFlow<String>()
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
-    private var lastLoadedAtMillis: Long = 0L
-    private var lastConfigVersion: Long = -1L
+    private val refreshGate = RefreshGate()
 
     init {
         viewModelScope.launch {
@@ -147,8 +147,7 @@ class ConfiguracionViewModel @Inject constructor(
                 )
                 topBarStateRepository.clear()
                 val members = householdConfigRepository.getConfiguracion(target.spreadsheetId)
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
+                refreshGate.markLoaded(householdConfigRepository.configVersion)
                 _uiState.update {
                     it.copy(
                         integrantes = members,
@@ -231,8 +230,7 @@ class ConfiguracionViewModel @Inject constructor(
                 )
                 topBarStateRepository.clear()
                 val members = householdConfigRepository.getConfiguracion(extractedId)
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
+                refreshGate.markLoaded(householdConfigRepository.configVersion)
                 _uiState.update {
                     it.copy(
                         integrantes = members,
@@ -306,8 +304,7 @@ class ConfiguracionViewModel @Inject constructor(
                 )
                 topBarStateRepository.clear()
                 val members = householdConfigRepository.getConfiguracion(result.spreadsheetId)
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
+                refreshGate.markLoaded(householdConfigRepository.configVersion)
                 _uiState.update {
                     it.copy(
                         integrantes = members,
@@ -380,12 +377,7 @@ class ConfiguracionViewModel @Inject constructor(
     }
 
     fun loadMembers(onRequireReauth: (onAuthorized: () -> Unit) -> Unit, force: Boolean = true) {
-        val now = System.currentTimeMillis()
-        if (!force &&
-            lastLoadedAtMillis > 0L &&
-            lastConfigVersion == householdConfigRepository.configVersion &&
-            now - lastLoadedAtMillis < Constants.TAB_AUTO_REFRESH_TTL_MS
-        ) {
+        if (!force && refreshGate.isFresh(householdConfigRepository.configVersion)) {
             return
         }
         viewModelScope.launchWithReauthRetry(
@@ -402,8 +394,7 @@ class ConfiguracionViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 val members = householdConfigRepository.getConfiguracion(spreadsheetId)
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
+                refreshGate.markLoaded(householdConfigRepository.configVersion)
                 _uiState.update {
                     it.copy(
                         integrantes = members,
@@ -470,8 +461,7 @@ class ConfiguracionViewModel @Inject constructor(
                     email = cleanEmail,
                     nombre = nombre
                 )
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
+                refreshGate.markLoaded(householdConfigRepository.configVersion)
                 syncScheduler.enqueueSync()
                 _uiState.update {
                     it.copy(
@@ -639,8 +629,7 @@ class ConfiguracionViewModel @Inject constructor(
                     shareNewEmails = shareNewEmails,
                     transform = transform
                 )
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
+                refreshGate.markLoaded(householdConfigRepository.configVersion)
                 if (updatedSelfProfile != null) {
                     preferencesRepository.saveUserProfile(
                         email = updatedSelfProfile.first,

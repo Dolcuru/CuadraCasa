@@ -1,7 +1,7 @@
 package cl.cuadracasa.app.ui.budget
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,11 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -66,6 +64,7 @@ import cl.cuadracasa.app.domain.model.PresupuestoItem
 import cl.cuadracasa.app.ui.common.ClpAmountVisualTransformation
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.LocalWindowSizeClass
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlin.math.abs
@@ -213,12 +212,31 @@ fun PresupuestoScreen(
         )
     }
 
+    val isInitialLoading = uiState.isLoading && uiState.items.isEmpty()
+
     PullToRefreshBox(
-        isRefreshing = uiState.isLoading,
+        isRefreshing = uiState.isLoading && !isInitialLoading,
         onRefresh = { viewModel.loadOrInitializeCurrentMonth(onRequireReauth) },
         modifier = Modifier.fillMaxSize()
     ) {
-        if (isExpanded) {
+        if (isInitialLoading) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator()
+                    Text(
+                        text = "Cargando presupuesto de $selectedMonthLabel…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else if (isExpanded) {
             AdaptiveContentContainer(maxWidth = 1200.dp) {
                 Row(
                     modifier = Modifier
@@ -242,7 +260,7 @@ fun PresupuestoScreen(
                     LazyColumn(
                         modifier = Modifier.weight(0.58f),
                         contentPadding = PaddingValues(vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         presupuestoCategoryItems(
                             uiState = uiState,
@@ -259,7 +277,7 @@ fun PresupuestoScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     presupuestoSummaryItems(
                         uiState = uiState,
@@ -311,7 +329,7 @@ private fun LazyListScope.presupuestoSummaryItems(
                         enabled = uiState.canGoPreviousMonth
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ChevronLeft,
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = "Mes anterior"
                         )
                     }
@@ -320,7 +338,7 @@ private fun LazyListScope.presupuestoSummaryItems(
                         enabled = uiState.canGoNextMonth
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ChevronRight,
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = "Mes siguiente"
                         )
                     }
@@ -394,9 +412,7 @@ private fun LazyListScope.presupuestoSummaryItems(
                     if (uiState.totalPresupuestado > 0L) {
                         Text(
                             text = "$totalPercent% usado",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
+                            style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -407,9 +423,7 @@ private fun LazyListScope.presupuestoSummaryItems(
                     } else {
                         ValidationUtils.formatClp(uiState.totalDisponible)
                     },
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
+                    style = MaterialTheme.typography.displaySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -417,9 +431,7 @@ private fun LazyListScope.presupuestoSummaryItems(
                     Text(
                         text = "Día ${pace.dayOfMonth} de ${pace.daysInMonth} · " +
                             "${pace.elapsedPercent}% del mes transcurrido",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
+                        style = MaterialTheme.typography.bodySmall,
                         color = heroContentColor.copy(alpha = 0.85f)
                     )
                 }
@@ -449,9 +461,7 @@ private fun LazyListScope.presupuestoSummaryItems(
                         )
                         Text(
                             ValidationUtils.formatClp(uiState.totalPresupuestado),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
+                            style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -463,9 +473,7 @@ private fun LazyListScope.presupuestoSummaryItems(
                         Text("Gastado", style = MaterialTheme.typography.bodySmall)
                         Text(
                             ValidationUtils.formatClp(uiState.totalGastado),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
+                            style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -492,9 +500,8 @@ private fun LazyListScope.presupuestoCategoryItems(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(
@@ -505,7 +512,7 @@ private fun LazyListScope.presupuestoCategoryItems(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.PieChart,
+                        imageVector = CuadraCasaIcons.PieChart,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(28.dp)
@@ -569,9 +576,8 @@ private fun PresupuestoCategoryCard(
             },
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
@@ -664,16 +670,12 @@ private fun PresupuestoCategoryCard(
             ) {
                 Text(
                     text = "Gastado: ${ValidationUtils.formatClp(item.gastadoMesClp)}",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
+                    style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = "Presupuesto: ${ValidationUtils.formatClp(item.presupuestoMensualClp)}",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
+                    style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.End,
                     modifier = Modifier.weight(1f)
                 )
@@ -686,9 +688,7 @@ private fun PresupuestoCategoryCard(
             ) {
                 Text(
                     text = "Disponible: ${ValidationUtils.formatClp(item.disponibleClp)}",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
+                    style = MaterialTheme.typography.bodySmall,
                     color = if (item.disponibleClp < 0) {
                         semanticColors.negative
                     } else {
@@ -702,9 +702,7 @@ private fun PresupuestoCategoryCard(
                 ) {
                     Text(
                         text = "$percentInt%",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
+                        style = MaterialTheme.typography.labelLarge,
                         color = progressColor
                     )
                     Icon(

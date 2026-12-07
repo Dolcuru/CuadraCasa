@@ -1,6 +1,5 @@
 package cl.cuadracasa.app.ui.onboarding
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,13 +12,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddCircleOutline
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -47,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cl.cuadracasa.app.R
 import cl.cuadracasa.app.ui.components.ManualEmailDialog
+import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 
 @Composable
 fun LoginScreen(
@@ -91,7 +89,7 @@ fun LoginScreen(
                     )
                     uiState.missingScopes.forEach { scope ->
                         Text(
-                            text = "• $scope",
+                            text = "• ${describeGoogleScope(scope)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -132,13 +130,11 @@ fun LoginScreen(
             verticalArrangement = Arrangement.Center
         ) {
             Image(
-                painter = painterResource(id = R.drawable.ic_login_pixel_house_bills),
-                contentDescription = "Ilustración pixel art de casa cuadrada con billetes",
-                modifier = Modifier
-                    .width(192.dp)
-                    .height(144.dp)
+                painter = painterResource(id = R.drawable.ic_login_brand_mark),
+                contentDescription = "Emblema de CuadraCasa",
+                modifier = Modifier.size(88.dp)
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = "CuadraCasa",
                 style = MaterialTheme.typography.displaySmall,
@@ -188,9 +184,8 @@ fun LoginScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
@@ -279,7 +274,7 @@ fun LoginScreen(
                             .heightIn(min = 52.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.AddCircleOutline,
+                            imageVector = CuadraCasaIcons.AddCircleOutline,
                             contentDescription = null,
                             modifier = Modifier.padding(end = 8.dp)
                         )
@@ -296,7 +291,7 @@ fun LoginScreen(
                             .heightIn(min = 52.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Link,
+                            imageVector = CuadraCasaIcons.Link,
                             contentDescription = null,
                             modifier = Modifier.padding(end = 8.dp)
                         )
@@ -305,5 +300,24 @@ fun LoginScreen(
                 }
             }
         }
+    }
+}
+
+internal fun describeGoogleScope(scope: String): String {
+    val clean = scope.trim().lowercase()
+    return when {
+        clean.contains("spreadsheets") ->
+            "Leer y actualizar la planilla de gastos del hogar en Google Sheets"
+
+        clean.contains("drive.file") ->
+            "Crear y compartir únicamente las planillas de CuadraCasa en Google Drive"
+
+        clean.contains("userinfo.email") || clean == "email" ->
+            "Leer tu correo electrónico para identificarte en el hogar"
+
+        clean.contains("userinfo.profile") || clean == "profile" ->
+            "Leer tu nombre de perfil para mostrarlo a los integrantes"
+
+        else -> "Permiso de Google requerido ($scope)"
     }
 }

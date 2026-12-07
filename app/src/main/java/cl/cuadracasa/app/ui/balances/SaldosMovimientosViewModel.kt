@@ -19,6 +19,7 @@ import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.domain.model.TransferenciaSugerida
+import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import cl.cuadracasa.app.ui.common.runCatchingNonFatal
@@ -115,9 +116,7 @@ class SaldosMovimientosViewModel @Inject constructor(
     private val _snackbarMessages = MutableSharedFlow<String>()
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
-    private var lastLoadedAtMillis: Long = 0L
-    private var lastConfigVersion: Long = -1L
-    private var lastDataVersion: Long = -1L
+    private val refreshGate = RefreshGate()
 
     init {
         viewModelScope.launch {
@@ -143,7 +142,7 @@ class SaldosMovimientosViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {
-                    lastLoadedAtMillis = 0L
+                    refreshGate.invalidate()
                     _uiState.update { state ->
                         state.copy(
                             liquidacion = LiquidacionData(emptyList(), emptyList()),
@@ -234,12 +233,11 @@ class SaldosMovimientosViewModel @Inject constructor(
         onRequireReauth: ((onAuthorized: () -> Unit) -> Unit)?,
         force: Boolean
     ) {
-        val now = System.currentTimeMillis()
         if (!force &&
-            lastLoadedAtMillis > 0L &&
-            lastConfigVersion == householdConfigRepository.configVersion &&
-            lastDataVersion == sheetsRepository.dataVersion &&
-            now - lastLoadedAtMillis < Constants.TAB_AUTO_REFRESH_TTL_MS
+            refreshGate.isFresh(
+                configVersion = householdConfigRepository.configVersion,
+                dataVersion = sheetsRepository.dataVersion
+            )
         ) {
             return
         }
@@ -283,9 +281,10 @@ class SaldosMovimientosViewModel @Inject constructor(
                     topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
                 }
 
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
-                lastDataVersion = sheetsRepository.dataVersion
+                refreshGate.markLoaded(
+                    configVersion = householdConfigRepository.configVersion,
+                    dataVersion = sheetsRepository.dataVersion
+                )
 
                 _uiState.update { state ->
                     state.copy(

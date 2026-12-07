@@ -16,6 +16,7 @@ import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.balances.MovimientoFilter
+import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import cl.cuadracasa.app.ui.common.runCatchingNonFatal
@@ -163,13 +164,17 @@ data class DatosUiState(
             .sumOf { it.montoClp }
     }
 
+    val activeFilterCount: Int
+        get() = listOf(
+            selectedYear != null,
+            selectedMonth != null,
+            selectedPayerEmail != null,
+            selectedFilter != MovimientoFilter.TODOS,
+            sortOrder != DatosSortOrder.RECIENTES
+        ).count { it }
+
     val hasActiveFilters: Boolean
-        get() = selectedYear != null ||
-            selectedMonth != null ||
-            selectedPayerEmail != null ||
-            selectedFilter != MovimientoFilter.TODOS ||
-            sortOrder != DatosSortOrder.RECIENTES ||
-            searchQuery.isNotBlank()
+        get() = activeFilterCount > 0 || searchQuery.isNotBlank()
 
     private fun applyFilters(source: List<Movimiento>): List<Movimiento> {
         val byYear = if (selectedYear == null) {
@@ -246,9 +251,7 @@ class DatosViewModel @Inject constructor(
     private val _snackbarMessages = MutableSharedFlow<String>()
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
-    private var lastLoadedAtMillis: Long = 0L
-    private var lastConfigVersion: Long = -1L
-    private var lastDataVersion: Long = -1L
+    private val refreshGate = RefreshGate()
 
     init {
         viewModelScope.launch {
@@ -295,7 +298,7 @@ class DatosViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {
-                    lastLoadedAtMillis = 0L
+                    refreshGate.invalidate()
                     _uiState.update { state ->
                         state.copy(
                             syncedMovimientos = emptyList(),
@@ -366,12 +369,11 @@ class DatosViewModel @Inject constructor(
         onRequireReauth: ((onAuthorized: () -> Unit) -> Unit)?,
         force: Boolean
     ) {
-        val now = System.currentTimeMillis()
         if (!force &&
-            lastLoadedAtMillis > 0L &&
-            lastConfigVersion == householdConfigRepository.configVersion &&
-            lastDataVersion == sheetsRepository.dataVersion &&
-            now - lastLoadedAtMillis < Constants.TAB_AUTO_REFRESH_TTL_MS
+            refreshGate.isFresh(
+                configVersion = householdConfigRepository.configVersion,
+                dataVersion = sheetsRepository.dataVersion
+            )
         ) {
             return
         }
@@ -407,9 +409,10 @@ class DatosViewModel @Inject constructor(
                     Triple(movsDeferred.await(), membersDeferred.await(), catsDeferred.await())
                 }
 
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
-                lastDataVersion = sheetsRepository.dataVersion
+                refreshGate.markLoaded(
+                    configVersion = householdConfigRepository.configVersion,
+                    dataVersion = sheetsRepository.dataVersion
+                )
 
                 _uiState.update { state ->
                     state.copy(
@@ -491,9 +494,10 @@ class DatosViewModel @Inject constructor(
                 syncScheduler.enqueueSync()
                 val reloaded = sheetsRepository.getMovimientos(spreadsheetId)
                     .sortedByDescending { it.fecha }
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
-                lastDataVersion = sheetsRepository.dataVersion
+                refreshGate.markLoaded(
+                    configVersion = householdConfigRepository.configVersion,
+                    dataVersion = sheetsRepository.dataVersion
+                )
                 _uiState.update {
                     it.copy(
                         syncedMovimientos = reloaded,
@@ -532,9 +536,10 @@ class DatosViewModel @Inject constructor(
             try {
                 sheetsRepository.deleteMovimiento(spreadsheetId, movimiento.idUuid)
                 syncScheduler.enqueueSync()
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
-                lastDataVersion = sheetsRepository.dataVersion
+                refreshGate.markLoaded(
+                    configVersion = householdConfigRepository.configVersion,
+                    dataVersion = sheetsRepository.dataVersion
+                )
                 _uiState.update { state ->
                     state.copy(
                         syncedMovimientos = state.syncedMovimientos.filterNot {

@@ -2,7 +2,6 @@ package cl.cuadracasa.app.ui.components
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,26 +10,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.SyncProblem
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,10 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,6 +47,7 @@ import cl.cuadracasa.app.ui.navigation.MainTopBarUiState
 import cl.cuadracasa.app.ui.navigation.Routes
 import cl.cuadracasa.app.ui.navigation.TopBarLiveMetrics
 import cl.cuadracasa.app.ui.navigation.TopBarMonthOption
+import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlin.math.roundToLong
@@ -70,8 +56,6 @@ import kotlin.math.roundToLong
 @Composable
 fun MainTopBarSection(
     currentRoute: String,
-    userName: String,
-    userEmail: String,
     spreadsheetId: String?,
     syncStatus: SyncStatus,
     pendingCount: Int,
@@ -84,36 +68,33 @@ fun MainTopBarSection(
     onOpenSpreadsheet: (String) -> Unit,
     onShareSpreadsheet: (String) -> Unit,
     onRefreshUsdRate: () -> Unit,
-    onSelectResumenMonth: (String) -> Unit,
     onCopyPreviousBudget: () -> Unit,
     onNavigateToRoute: (String) -> Unit
 ) {
-    val drawerSectionTitle = when (currentRoute) {
+    val screenTitle = when (currentRoute) {
+        Routes.TAB_RESUMEN -> "Resumen"
+        Routes.TAB_REGISTRAR -> "Registrar"
+        Routes.TAB_PRESUPUESTO -> "Presupuesto"
+        Routes.TAB_SALDOS -> "Saldos"
         Routes.TAB_CATEGORIAS -> "Categorías"
         Routes.TAB_DATOS -> "Datos"
         Routes.TAB_IMPORTAR -> "Importar"
         Routes.TAB_CONFIGURACION -> "Ajustes"
-        else -> null
-    }
-    val displayIdentity = remember(userName, userEmail) {
-        val cleanName = userName.trim()
-        when {
-            cleanName.isNotBlank() -> "Hola, ${cleanName.substringBefore(' ')}"
-            userEmail.isNotBlank() -> ValidationUtils.localPartOfEmail(userEmail)
-            else -> "CuadraCasa"
-        }
+        else -> "CuadraCasa"
     }
     val metrics = topBarState.metrics
+    val activeHouse = topBarState.activeHouseholdName?.takeIf { it.isNotBlank() }
+    val showMonthInSubtitle = currentRoute == Routes.TAB_RESUMEN
     val monthTag = metrics.currentMonthLabel.ifBlank { "Mes actual" }
-    val isWholeYearSelected = metrics.selectedResumenMonth.length == 4 &&
-        metrics.selectedResumenMonth.all { it.isDigit() }
     val subtitleText = when {
-        metrics.monthlyExpenseClp != null -> {
-            val label = if (isWholeYearSelected) "Año" else "Gasto"
-            "$label: ${ValidationUtils.formatClp(metrics.monthlyExpenseClp)}"
-        }
+        showMonthInSubtitle && topBarState.hasMultipleHouseholds && activeHouse != null ->
+            "$activeHouse · $monthTag"
 
-        else -> monthTag
+        showMonthInSubtitle -> monthTag
+
+        topBarState.hasMultipleHouseholds && activeHouse != null -> activeHouse
+
+        else -> null
     }
 
     Surface(
@@ -138,21 +119,21 @@ fun MainTopBarSection(
                 title = {
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            text = drawerSectionTitle ?: displayIdentity,
+                            text = screenTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = subtitleText,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (subtitleText != null) {
+                            Text(
+                                text = subtitleText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 },
                 actions = {
@@ -208,14 +189,14 @@ fun MainTopBarSection(
                                 }
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Sync,
+                                    imageVector = Icons.Default.Refresh,
                                     contentDescription =
                                         "Sincronizar ahora ($pendingCount pendientes)"
                                 )
                             }
                         } else {
                             Icon(
-                                imageVector = Icons.Default.Sync,
+                                imageVector = Icons.Default.Refresh,
                                 contentDescription = "Sincronizar ahora"
                             )
                         }
@@ -224,7 +205,7 @@ fun MainTopBarSection(
                     if (!spreadsheetId.isNullOrBlank()) {
                         IconButton(onClick = { onOpenSpreadsheet(spreadsheetId) }) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                imageVector = CuadraCasaIcons.OpenInNew,
                                 contentDescription = "Abrir en Google Sheets"
                             )
                         }
@@ -247,7 +228,6 @@ fun MainTopBarSection(
                     onSyncNow = onSyncNow,
                     onReauthorizeAndSync = onReauthorizeAndSync,
                     onRefreshUsdRate = onRefreshUsdRate,
-                    onSelectResumenMonth = onSelectResumenMonth,
                     onCopyPreviousBudget = onCopyPreviousBudget,
                     onNavigateToRoute = onNavigateToRoute
                 )
@@ -266,13 +246,32 @@ private fun SmartUtilityStrip(
     onSyncNow: () -> Unit,
     onReauthorizeAndSync: () -> Unit,
     onRefreshUsdRate: () -> Unit,
-    onSelectResumenMonth: (String) -> Unit,
     onCopyPreviousBudget: () -> Unit,
     onNavigateToRoute: (String) -> Unit
 ) {
     val metrics = topBarState.metrics
     val semantic = MaterialTheme.semanticColors
-    var showMonthMenu by remember { mutableStateOf(false) }
+    val activeHouseName = topBarState.activeHouseholdName?.takeIf { it.isNotBlank() }
+    val showHouseChip = topBarState.hasMultipleHouseholds && activeHouseName != null
+    val isDrawerRoute = currentRoute != Routes.TAB_RESUMEN &&
+        currentRoute != Routes.TAB_REGISTRAR &&
+        currentRoute != Routes.TAB_PRESUPUESTO &&
+        currentRoute != Routes.TAB_SALDOS
+    val showCopyBudgetChip = currentRoute == Routes.TAB_PRESUPUESTO &&
+        metrics.canCopyPreviousBudget
+    val showSyncChip = syncStatus != SyncStatus.INACTIVO || pendingCount > 0
+    val showBalanceChip = metrics.userNetBalanceClp != null && currentRoute != Routes.TAB_SALDOS
+    val showUsdChip = currentRoute == Routes.TAB_REGISTRAR || topBarState.usdRate != null
+
+    if (!showHouseChip &&
+        !isDrawerRoute &&
+        !showCopyBudgetChip &&
+        !showSyncChip &&
+        !showBalanceChip &&
+        !showUsdChip
+    ) {
+        return
+    }
 
     Row(
         modifier = Modifier
@@ -283,8 +282,7 @@ private fun SmartUtilityStrip(
         verticalAlignment = Alignment.CenterVertically
     ) {
         // 0. Indicador rápido de la casa activa cuando hay 2 o más casas guardadas
-        val activeHouseName = topBarState.activeHouseholdName
-        if (topBarState.hasMultipleHouseholds && !activeHouseName.isNullOrBlank()) {
+        if (showHouseChip) {
             UtilityChip(
                 text = activeHouseName,
                 contentDescription = "Casa activa: $activeHouseName. Cambiar en Ajustes",
@@ -300,97 +298,26 @@ private fun SmartUtilityStrip(
             )
         }
 
-        // 1. Acción contextual según la pestaña activa
-        when (currentRoute) {
-            Routes.TAB_RESUMEN -> {
-                val selectedOption = metrics.availableMonths.firstOrNull {
-                    it.mesAnio == metrics.selectedResumenMonth
-                }
-                val label = selectedOption?.shortLabel
-                    ?: if (metrics.selectedResumenMonth.length == 4) {
-                        metrics.selectedResumenMonth
-                    } else {
-                        metrics.currentMonthLabel.take(3).ifBlank { metrics.selectedResumenMonth }
-                    }
-                val periodFullLabel = selectedOption?.fullLabel ?: label
-                Box {
-                    UtilityChip(
-                        text = label,
-                        contentDescription =
-                            "Período del resumen: $periodFullLabel. Tocar para cambiar",
-                        icon = Icons.Default.CalendarMonth,
-                        trailingIcon = Icons.Default.ArrowDropDown,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        enabled = metrics.availableMonths.isNotEmpty(),
-                        onClick = { showMonthMenu = true }
-                    )
-                    DropdownMenu(
-                        expanded = showMonthMenu,
-                        onDismissRequest = { showMonthMenu = false }
-                    ) {
-                        metrics.availableMonths.asReversed().forEach { option ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = option.fullLabel,
-                                        fontWeight = if (option.mesAnio ==
-                                            metrics.selectedResumenMonth
-                                        ) {
-                                            FontWeight.Bold
-                                        } else {
-                                            FontWeight.Normal
-                                        }
-                                    )
-                                },
-                                onClick = {
-                                    showMonthMenu = false
-                                    onSelectResumenMonth(option.mesAnio)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-            Routes.TAB_REGISTRAR -> {
-                UtilityChip(
-                    text = "Ver registros",
-                    contentDescription = "Ver todos los registros en Datos",
-                    icon = Icons.Default.CheckCircle,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    outlined = true,
-                    onClick = { onNavigateToRoute(Routes.TAB_DATOS) }
-                )
-            }
-
-            Routes.TAB_PRESUPUESTO -> {
-                if (metrics.canCopyPreviousBudget) {
-                    UtilityChip(
-                        text = "Copiar mes ant.",
-                        contentDescription = "Copiar presupuesto del mes anterior",
-                        icon = Icons.Default.ContentCopy,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        onClick = onCopyPreviousBudget
-                    )
-                }
-            }
-
-            Routes.TAB_SALDOS -> Unit
-
-            else -> {
-                UtilityChip(
-                    text = "Resumen",
-                    contentDescription = "Volver al resumen familiar",
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    outlined = true,
-                    onClick = { onNavigateToRoute(Routes.TAB_RESUMEN) }
-                )
-            }
+        // 1. Acción contextual mínima (sin duplicar controles ya presentes en la pantalla)
+        if (isDrawerRoute) {
+            UtilityChip(
+                text = "Resumen",
+                contentDescription = "Volver al resumen familiar",
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                outlined = true,
+                onClick = { onNavigateToRoute(Routes.TAB_RESUMEN) }
+            )
+        } else if (showCopyBudgetChip) {
+            UtilityChip(
+                text = "Copiar mes ant.",
+                contentDescription = "Copiar presupuesto del mes anterior",
+                icon = CuadraCasaIcons.ContentCopy,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                onClick = onCopyPreviousBudget
+            )
         }
 
         // 2. Estado de sincronización con Google Sheets (solo cuando requiere atención o está activo)
@@ -398,7 +325,7 @@ private fun SmartUtilityStrip(
             syncStatus == SyncStatus.SINCRONIZANDO -> ChipSpec(
                 label = "Sincronizando…",
                 a11yDescription = "Sincronizando movimientos con Google Sheets",
-                icon = Icons.Default.Sync,
+                icon = Icons.Default.Refresh,
                 bg = MaterialTheme.colorScheme.secondaryContainer,
                 fg = MaterialTheme.colorScheme.onSecondaryContainer,
                 enabled = false,
@@ -418,7 +345,7 @@ private fun SmartUtilityStrip(
             syncStatus == SyncStatus.ERROR_REINTENTAR_MANUAL -> ChipSpec(
                 label = "Error sync",
                 a11yDescription = "Error de sincronización. Tocar para reintentar",
-                icon = Icons.Default.SyncProblem,
+                icon = CuadraCasaIcons.SyncProblem,
                 bg = MaterialTheme.colorScheme.errorContainer,
                 fg = MaterialTheme.colorScheme.onErrorContainer,
                 enabled = true,
@@ -432,7 +359,7 @@ private fun SmartUtilityStrip(
                 } else {
                     "$pendingCount movimientos pendientes por sincronizar. Tocar para sincronizar"
                 },
-                icon = Icons.Default.CloudUpload,
+                icon = CuadraCasaIcons.CloudUpload,
                 bg = MaterialTheme.colorScheme.tertiaryContainer,
                 fg = MaterialTheme.colorScheme.onTertiaryContainer,
                 enabled = true,
@@ -453,8 +380,9 @@ private fun SmartUtilityStrip(
             )
         }
 
-        // 3. KPI financiero persistente: saldo neto personal (tono sobrio con valor semántico)
-        metrics.userNetBalanceClp?.let { balance ->
+        // 3. KPI financiero global: saldo neto personal (oculto en la propia pestaña Saldos)
+        if (showBalanceChip) {
+            val balance = metrics.userNetBalanceClp
             val formatted = when {
                 balance > 0L -> "+${ValidationUtils.formatClp(balance)}"
                 balance < 0L -> ValidationUtils.formatClp(balance)
@@ -482,29 +410,31 @@ private fun SmartUtilityStrip(
         }
 
         // 4. Dólar del día (MindicadorClient)
-        val usdLabel = when {
-            topBarState.isRefreshingUsd -> "USD …"
+        if (showUsdChip) {
+            val usdLabel = when {
+                topBarState.isRefreshingUsd -> "USD …"
 
-            topBarState.usdRate != null -> "USD ${ValidationUtils.formatClp(
-                topBarState.usdRate.roundToLong()
-            )}"
+                topBarState.usdRate != null -> "USD ${ValidationUtils.formatClp(
+                    topBarState.usdRate.roundToLong()
+                )}"
 
-            else -> "USD --"
+                else -> "USD --"
+            }
+            UtilityChip(
+                text = usdLabel,
+                contentDescription = if (topBarState.isRefreshingUsd) {
+                    "Actualizando valor del dólar"
+                } else {
+                    "Dólar observado: $usdLabel. Tocar para actualizar"
+                },
+                icon = CuadraCasaIcons.CurrencyExchange,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                outlined = true,
+                enabled = !topBarState.isRefreshingUsd,
+                onClick = onRefreshUsdRate
+            )
         }
-        UtilityChip(
-            text = usdLabel,
-            contentDescription = if (topBarState.isRefreshingUsd) {
-                "Actualizando valor del dólar"
-            } else {
-                "Dólar observado: $usdLabel. Tocar para actualizar"
-            },
-            icon = Icons.Default.CurrencyExchange,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            outlined = true,
-            enabled = !topBarState.isRefreshingUsd,
-            onClick = onRefreshUsdRate
-        )
     }
 }
 
@@ -541,9 +471,7 @@ private fun UtilityChip(
         label = {
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFeatureSettings = "tnum"
-                ),
+                style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
@@ -614,8 +542,6 @@ private fun MainTopBarSectionDarkPreview() {
 private fun MainTopBarSectionPreviewContent() {
     MainTopBarSection(
         currentRoute = Routes.TAB_RESUMEN,
-        userName = "Daniel Olc",
-        userEmail = "daniel@hogar.cl",
         spreadsheetId = "sheet123",
         syncStatus = SyncStatus.INACTIVO,
         pendingCount = 2,
@@ -639,7 +565,6 @@ private fun MainTopBarSectionPreviewContent() {
         onOpenSpreadsheet = {},
         onShareSpreadsheet = {},
         onRefreshUsdRate = {},
-        onSelectResumenMonth = {},
         onCopyPreviousBudget = {},
         onNavigateToRoute = {}
     )

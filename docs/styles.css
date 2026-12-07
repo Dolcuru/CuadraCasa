@@ -1,16 +1,35 @@
 :root {
-  --bg: #faf9f6;
+  color-scheme: light dark;
+  --bg: #f6f7f6;
   --surface: #ffffff;
-  --surface-tint: #f0fdfa;
-  --border: #e2e8f0;
-  --border-teal: #99f6e4;
-  --text: #0f172a;
-  --muted: #475569;
+  --surface-tint: #f0f5f4;
+  --border: #dce3e1;
+  --border-teal: #b2dfdb;
+  --text: #0e1716;
+  --muted: #4a5a58;
   --primary: #0f766e;
-  --primary-dark: #115e59;
+  --primary-dark: #0a5852;
+  --code-bg: #ebf0ee;
   --amber-bg: #fef3c7;
-  --amber-text: #92400e;
+  --amber-text: #78350f;
   --radius: 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1413;
+    --surface: #161d1b;
+    --surface-tint: #162624;
+    --border: #263230;
+    --border-teal: #1e4e4a;
+    --text: #e1e7e5;
+    --muted: #9fafad;
+    --primary: #4db6ac;
+    --primary-dark: #80cbc4;
+    --code-bg: #1e2826;
+    --amber-bg: #3d2b0d;
+    --amber-text: #fcd34d;
+  }
 }
 
 * {
@@ -19,11 +38,29 @@
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
   background: var(--bg);
   color: var(--text);
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 12px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--primary);
+  color: #ffffff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 16px;
 }
 
 a {
@@ -34,6 +71,12 @@ a {
 
 a:hover {
   color: var(--primary-dark);
+}
+
+a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+  border-radius: 6px;
 }
 
 .wrap {
@@ -48,15 +91,16 @@ header {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  padding-bottom: 20px;
+  padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
   margin-bottom: 32px;
 }
 
 .brand {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 12px;
+  min-height: 44px;
   text-decoration: none;
   color: var(--text);
 }
@@ -65,8 +109,7 @@ header {
   width: 44px;
   height: 44px;
   border-radius: 10px;
-  image-rendering: pixelated;
-  border: 1px solid var(--border);
+  display: block;
 }
 
 .brand-name {
@@ -77,12 +120,16 @@ header {
 
 nav {
   display: flex;
-  gap: 18px;
+  gap: 12px;
   flex-wrap: wrap;
   font-size: 0.95rem;
 }
 
 nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 6px;
   text-decoration: none;
   color: var(--muted);
   font-weight: 500;
@@ -91,6 +138,10 @@ nav a {
 nav a:hover,
 nav a[aria-current="page"] {
   color: var(--primary);
+}
+
+nav a[aria-current="page"] {
+  font-weight: 600;
 }
 
 .badge {
@@ -148,6 +199,16 @@ p {
   border-color: var(--border-teal);
 }
 
+.card-title {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.card p:last-child,
+.card ul:last-child {
+  margin-bottom: 0;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -186,16 +247,17 @@ li {
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.88em;
-  background: #f1f5f9;
+  background: var(--code-bg);
   padding: 2px 5px;
   border-radius: 4px;
 }
 
 footer {
   margin-top: 48px;
-  padding-top: 20px;
+  padding-top: 16px;
   border-top: 1px solid var(--border);
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
@@ -204,6 +266,6 @@ footer {
 }
 
 footer nav {
-  gap: 14px;
+  gap: 10px;
   font-size: 0.88rem;
 }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Card
@@ -33,8 +32,10 @@ import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
+import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
 import cl.cuadracasa.app.ui.theme.semanticColors
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -79,9 +80,9 @@ fun MovimientoCard(
     val hasActions = onDuplicateClick != null || onEditClick != null || onDeleteClick != null
     val itemLabel = movimiento.descripcion.ifBlank { movimiento.categoria }
     val dateAndCurrency = if (movimiento.moneda == Moneda.USD) {
-        "${movimiento.fecha} · US\$${"%.2f".format(
-            movimiento.montoOriginal
-        )} (TC ${"%.2f".format(movimiento.tipoCambio)})"
+        val usdText = String.format(Locale.US, "%.2f", movimiento.montoOriginal)
+        val tcText = String.format(Locale.US, "%.2f", movimiento.tipoCambio)
+        "${movimiento.fecha} · US\$$usdText (TC $tcText)"
     } else {
         movimiento.fecha
     }
@@ -115,9 +116,7 @@ fun MovimientoCard(
                 )
                 Text(
                     text = amountText,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = amountColor
                 )
@@ -148,9 +147,7 @@ fun MovimientoCard(
                     ) {
                         Text(
                             text = dateAndCurrency,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.align(Alignment.CenterVertically)
                         )
@@ -190,7 +187,7 @@ fun MovimientoCard(
                         if (onDuplicateClick != null) {
                             IconButton(onClick = onDuplicateClick, enabled = actionsEnabled) {
                                 Icon(
-                                    imageVector = Icons.Default.ContentCopy,
+                                    imageVector = CuadraCasaIcons.ContentCopy,
                                     contentDescription = "Duplicar $itemLabel",
                                     modifier = Modifier.size(20.dp)
                                 )

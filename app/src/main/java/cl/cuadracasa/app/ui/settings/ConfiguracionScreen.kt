@@ -1,8 +1,6 @@
 package cl.cuadracasa.app.ui.settings
 
 import android.os.Build
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -10,7 +8,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,28 +15,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AddLink
-import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,7 +38,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -80,10 +63,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -101,6 +81,7 @@ import cl.cuadracasa.app.domain.model.SupportedBank
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.SignOutConfirmDialog
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -409,9 +390,8 @@ fun ConfiguracionScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                     ) {
@@ -433,9 +413,9 @@ fun ConfiguracionScreen(
                             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                                 ThemeMode.entries.forEachIndexed { index, mode ->
                                     val icon = when (mode) {
-                                        ThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
-                                        ThemeMode.LIGHT -> Icons.Default.LightMode
-                                        ThemeMode.DARK -> Icons.Default.DarkMode
+                                        ThemeMode.SYSTEM -> CuadraCasaIcons.BrightnessAuto
+                                        ThemeMode.LIGHT -> CuadraCasaIcons.LightMode
+                                        ThemeMode.DARK -> CuadraCasaIcons.DarkMode
                                     }
                                     SegmentedButton(
                                         selected = uiState.themeMode == mode,
@@ -509,9 +489,8 @@ fun ConfiguracionScreen(
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                             ),
                             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                         ) {
@@ -575,7 +554,7 @@ fun ConfiguracionScreen(
                                         .heightIn(min = 48.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.NotificationsActive,
+                                        imageVector = Icons.Default.Notifications,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -645,7 +624,7 @@ fun ConfiguracionScreen(
                     }
                 }
 
-                // Sección 2: Integrantes del hogar
+                // Sección 2: Integrantes del hogar (agrupados en una sola superficie tonal)
                 item {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -656,9 +635,7 @@ fun ConfiguracionScreen(
                         Text(
                             text = "${uiState.integrantes.size} de " +
                                 "${Constants.MAX_HOUSEHOLD_MEMBERS} integrantes activos",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -688,21 +665,39 @@ fun ConfiguracionScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                } else {
-                    itemsIndexed(
-                        items = uiState.integrantes,
-                        key = { index, member -> "${index}_${member.email.lowercase()}" }
-                    ) { _, member ->
-                        val isCurrentUser =
-                            member.email.equals(uiState.currentUserEmail, ignoreCase = true)
-                        MemberCard(
-                            member = member,
-                            isCurrentUser = isCurrentUser,
-                            canDelete = uiState.canRemoveMembers,
-                            enabled = !uiState.isSaving,
-                            onEditClick = { editingMember = member },
-                            onDeleteClick = { deletingMember = member }
-                        )
+                } else if (uiState.integrantes.isNotEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium,
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            ),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                uiState.integrantes.forEachIndexed { index, member ->
+                                    if (index > 0) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 14.dp),
+                                            color = MaterialTheme.colorScheme.outlineVariant
+                                        )
+                                    }
+                                    val isCurrentUser = member.email.equals(
+                                        uiState.currentUserEmail,
+                                        ignoreCase = true
+                                    )
+                                    MemberRow(
+                                        member = member,
+                                        isCurrentUser = isCurrentUser,
+                                        canDelete = uiState.canRemoveMembers,
+                                        enabled = !uiState.isSaving,
+                                        onEditClick = { editingMember = member },
+                                        onDeleteClick = { deletingMember = member }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -728,7 +723,7 @@ fun ConfiguracionScreen(
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Default.PersonAdd,
+                                imageVector = CuadraCasaIcons.PersonAdd,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -751,9 +746,8 @@ fun ConfiguracionScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                     ) {
@@ -790,7 +784,7 @@ fun ConfiguracionScreen(
                                             .heightIn(min = 48.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                            imageVector = CuadraCasaIcons.OpenInNew,
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -819,7 +813,7 @@ fun ConfiguracionScreen(
                                             .heightIn(min = 48.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.ContentCopy,
+                                            imageVector = CuadraCasaIcons.ContentCopy,
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -844,7 +838,7 @@ fun ConfiguracionScreen(
                                     .heightIn(min = 48.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -895,7 +889,7 @@ fun ConfiguracionScreen(
                                     .heightIn(min = 48.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.DeleteForever,
+                                    imageVector = CuadraCasaIcons.DeleteForever,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -913,7 +907,7 @@ fun ConfiguracionScreen(
 }
 
 @Composable
-private fun MemberCard(
+private fun MemberRow(
     member: Integrante,
     isCurrentUser: Boolean,
     canDelete: Boolean,
@@ -921,511 +915,45 @@ private fun MemberCard(
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = if (isCurrentUser) "${member.displayName} (Tú)" else member.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = member.email,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = onEditClick, enabled = enabled) {
-                Icon(
-                    imageVector = Icons.Default.Edit,
-                    contentDescription = "Editar ${member.displayName}"
-                )
-            }
-            if (canDelete) {
-                IconButton(onClick = onDeleteClick, enabled = enabled) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Eliminar ${member.displayName}",
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun MemberEditorDialog(
-    title: String,
-    initialName: String,
-    initialEmail: String,
-    existingEmails: List<String>,
-    isEditing: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: (nombre: String, email: String) -> Unit
-) {
-    var nameText by remember(initialName) { mutableStateOf(initialName) }
-    var emailText by remember(initialEmail) { mutableStateOf(initialEmail) }
-
-    val trimmedEmail = emailText.trim()
-    val emailValid = ValidationUtils.isValidEmail(trimmedEmail)
-    val isDuplicate = existingEmails.any { it.equals(trimmedEmail, ignoreCase = true) }
-    val showEmailError = trimmedEmail.isNotEmpty() && (!emailValid || isDuplicate)
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = nameText,
-                    onValueChange = { nameText = it },
-                    label = { Text("Nombre") },
-                    placeholder = { Text("Ej: Camila") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = emailText,
-                    onValueChange = { emailText = it },
-                    label = { Text("Correo electrónico") },
-                    placeholder = { Text("ejemplo@correo.cl") },
-                    singleLine = true,
-                    isError = showEmailError,
-                    supportingText = when {
-                        trimmedEmail.isNotEmpty() && !emailValid -> {
-                            { Text("Formato de correo inválido") }
-                        }
-
-                        isDuplicate -> {
-                            { Text("Ese correo ya pertenece a otro integrante") }
-                        }
-
-                        isEditing && !trimmedEmail.equals(initialEmail, ignoreCase = true) -> {
-                            {
-                                Text(
-                                    "Los movimientos ya registrados conservarán el correo anterior."
-                                )
-                            }
-                        }
-
-                        else -> null
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = emailValid && !isDuplicate,
-                onClick = { onConfirm(nameText.trim(), trimmedEmail) }
-            ) {
-                Text("Guardar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
-            }
-        }
-    )
-}
-
-@Composable
-private fun HouseholdSourcesCard(
-    households: List<HogarOrigen>,
-    activeSpreadsheetId: String,
-    pendingCount: Int,
-    isBusy: Boolean,
-    onSelectHousehold: (HogarOrigen) -> Unit,
-    onRenameHousehold: (HogarOrigen) -> Unit,
-    onRemoveHousehold: (HogarOrigen) -> Unit,
-    onLinkHouseholdClick: () -> Unit,
-    onCreateHouseholdClick: () -> Unit
-) {
-    val canSwitch = !isBusy && pendingCount == 0
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = "Casas y origen de datos",
+                text = if (isCurrentUser) "${member.displayName} (Tú)" else member.displayName,
                 style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() }
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "Cambia entre planillas de Google Sheets para llevar los gastos de cada " +
-                    "casa por separado.",
+                text = member.email,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-
-            if (pendingCount > 0) {
-                val pendingText = if (pendingCount == 1) {
-                    "1 movimiento pendiente"
-                } else {
-                    "$pendingCount movimientos pendientes"
-                }
-                Text(
-                    text = "Tienes $pendingText. Sincroniza antes " +
-                        "de cambiar o agregar otra casa.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
+        }
+        IconButton(onClick = onEditClick, enabled = enabled) {
+            Icon(
+                imageVector = Icons.Default.Edit,
+                contentDescription = "Editar ${member.displayName}"
+            )
+        }
+        if (canDelete) {
+            IconButton(onClick = onDeleteClick, enabled = enabled) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "Eliminar ${member.displayName}",
+                    tint = MaterialTheme.colorScheme.error
                 )
-            }
-
-            if (isBusy) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics {
-                            contentDescription = "Cambiando de casa"
-                        }
-                )
-            }
-
-            households.forEachIndexed { index, house ->
-                val isActive = house.spreadsheetId == activeSpreadsheetId
-                if (index > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable(
-                            enabled = !isActive && canSwitch,
-                            onClickLabel = "Cambiar a ${house.nombre}",
-                            onClick = { onSelectHousehold(house) }
-                        )
-                        .semantics {
-                            stateDescription = if (isActive) "Casa activa" else "Inactiva"
-                        }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isActive) {
-                            Icons.Default.CheckCircle
-                        } else {
-                            Icons.Default.RadioButtonUnchecked
-                        },
-                        contentDescription = null,
-                        tint = if (isActive) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = house.nombre,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (isActive) {
-                                    FontWeight.SemiBold
-                                } else {
-                                    FontWeight.Normal
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (isActive) {
-                                Text(
-                                    text = "Activa",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                        Text(
-                            text = "Planilla ${HogarOrigen.shortSpreadsheetId(
-                                house.spreadsheetId
-                            )}",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    IconButton(
-                        onClick = { onRenameHousehold(house) },
-                        enabled = !isBusy
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Renombrar ${house.nombre}"
-                        )
-                    }
-                    if (!isActive) {
-                        IconButton(
-                            onClick = { onRemoveHousehold(house) },
-                            enabled = !isBusy
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Quitar ${house.nombre} de la lista",
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onLinkHouseholdClick,
-                    enabled = canSwitch,
-                    shape = MaterialTheme.shapes.medium,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AddLink,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                        text = "Vincular",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                OutlinedButton(
-                    onClick = onCreateHouseholdClick,
-                    enabled = canSwitch,
-                    shape = MaterialTheme.shapes.medium,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                        text = "Nueva casa",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
         }
     }
-}
-
-@Composable
-private fun LinkHouseholdDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (nombre: String, url: String) -> Unit
-) {
-    var nameText by remember { mutableStateOf("") }
-    var urlText by remember { mutableStateOf("") }
-    val trimmedName = nameText.trim()
-    val extractedId = ValidationUtils.extractSpreadsheetId(urlText)
-    val showUrlError = urlText.isNotBlank() && extractedId == null
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Vincular otra planilla") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = nameText,
-                    onValueChange = { nameText = it },
-                    label = { Text("Nombre de la casa") },
-                    placeholder = { Text("Ej: Casa playa") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = urlText,
-                    onValueChange = { urlText = it },
-                    label = { Text("Enlace de Google Sheets") },
-                    placeholder = { Text("https://docs.google.com/spreadsheets/d/...") },
-                    minLines = 2,
-                    maxLines = 3,
-                    isError = showUrlError,
-                    supportingText = when {
-                        showUrlError -> {
-                            { Text("No se detectó un ID válido de Google Sheets.") }
-                        }
-
-                        extractedId != null -> {
-                            { Text("Planilla ${HogarOrigen.shortSpreadsheetId(extractedId)}") }
-                        }
-
-                        else -> null
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = trimmedName.isNotEmpty() && extractedId != null,
-                onClick = { onConfirm(trimmedName, urlText.trim()) }
-            ) {
-                Text("Vincular y usar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
-            }
-        }
-    )
-}
-
-@Composable
-private fun CreateHouseholdDialog(onDismiss: () -> Unit, onConfirm: (nombre: String) -> Unit) {
-    var nameText by remember { mutableStateOf("") }
-    val trimmedName = nameText.trim()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Crear nueva casa") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Se creará una nueva planilla de Google Sheets en tu Drive y " +
-                        "pasarás a trabajar en ella.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = nameText,
-                    onValueChange = { nameText = it },
-                    label = { Text("Nombre de la casa") },
-                    placeholder = { Text("Ej: Depto Santiago") },
-                    singleLine = true,
-                    supportingText = if (trimmedName.isNotEmpty()) {
-                        {
-                            Text(
-                                "Archivo en Drive: \"${HogarOrigen.buildSpreadsheetTitle(
-                                    trimmedName
-                                )}\""
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = trimmedName.isNotEmpty(),
-                onClick = { onConfirm(trimmedName) }
-            ) {
-                Text("Crear y activar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
-            }
-        }
-    )
-}
-
-@Composable
-private fun RenameHouseholdDialog(
-    initialName: String,
-    onDismiss: () -> Unit,
-    onConfirm: (newName: String) -> Unit
-) {
-    var nameText by remember(initialName) { mutableStateOf(initialName) }
-    val trimmedName = nameText.trim()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Renombrar casa") },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(
-                    value = nameText,
-                    onValueChange = { nameText = it },
-                    label = { Text("Nombre") },
-                    placeholder = { Text("Ej: Casa principal") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = trimmedName.isNotEmpty(),
-                onClick = { onConfirm(trimmedName) }
-            ) {
-                Text("Guardar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
-            }
-        }
-    )
 }

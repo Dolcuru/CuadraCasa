@@ -1,8 +1,8 @@
 package cl.cuadracasa.app.ui.balances
 
 import android.content.Intent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -29,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -76,6 +77,7 @@ private sealed interface SettlementConfirmation {
 fun SaldosMovimientosScreen(
     onShowSnackbar: (String) -> Unit,
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
+    onNavigateToRegistrar: () -> Unit = {},
     viewModel: SaldosMovimientosViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -139,7 +141,7 @@ fun SaldosMovimientosScreen(
                                 pendingConfirm = null
                             }
                         ) {
-                            Text("Confirmar")
+                            Text("Registrar pago")
                         }
                     },
                     dismissButton = {
@@ -169,18 +171,14 @@ fun SaldosMovimientosScreen(
                                 text = "Se registrarán $transferCountText " +
                                     "por un total de " +
                                     "${ValidationUtils.formatClp(totalClp)}:",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontFeatureSettings = "tnum"
-                                )
+                                style = MaterialTheme.typography.bodyMedium
                             )
                             confirm.transferencias.forEach { t ->
                                 Text(
                                     text = "• ${uiState.displayNameFor(t.deudor)} → " +
                                         "${uiState.displayNameFor(t.acreedor)}: " +
                                         ValidationUtils.formatClp(t.montoClp),
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontFeatureSettings = "tnum"
-                                    )
+                                    style = MaterialTheme.typography.bodyMedium
                                 )
                             }
                         }
@@ -205,12 +203,33 @@ fun SaldosMovimientosScreen(
         }
     }
 
+    val isInitialLoading = uiState.isLoading &&
+        uiState.movimientos.isEmpty() &&
+        uiState.liquidacion.saldos.isEmpty()
+
     PullToRefreshBox(
-        isRefreshing = uiState.isLoading,
+        isRefreshing = uiState.isLoading && !isInitialLoading,
         onRefresh = { viewModel.refresh(onRequireReauth) },
         modifier = Modifier.fillMaxSize()
     ) {
-        if (isExpanded) {
+        if (isInitialLoading) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator()
+                    Text(
+                        text = "Cargando saldos y movimientos…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else if (isExpanded) {
             AdaptiveContentContainer(maxWidth = 1200.dp) {
                 Row(
                     modifier = Modifier
@@ -245,7 +264,8 @@ fun SaldosMovimientosScreen(
                         movementsSectionItems(
                             uiState = uiState,
                             showLeadingDivider = false,
-                            onFilterSelected = viewModel::onFilterSelected
+                            onFilterSelected = viewModel::onFilterSelected,
+                            onNavigateToRegistrar = onNavigateToRegistrar
                         )
                         item { Spacer(modifier = Modifier.height(16.dp)) }
                     }
@@ -273,7 +293,8 @@ fun SaldosMovimientosScreen(
                     movementsSectionItems(
                         uiState = uiState,
                         showLeadingDivider = true,
-                        onFilterSelected = viewModel::onFilterSelected
+                        onFilterSelected = viewModel::onFilterSelected,
+                        onNavigateToRegistrar = onNavigateToRegistrar
                     )
                     item { Spacer(modifier = Modifier.height(16.dp)) }
                 }
@@ -399,9 +420,7 @@ private fun LazyListScope.settlementSectionItems(
                                 }
                                 Text(
                                     text = ValidationUtils.formatClp(t.montoClp),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFeatureSettings = "tnum"
-                                    )
+                                    style = MaterialTheme.typography.titleMedium
                                 )
                             }
                             FilledTonalButton(
@@ -435,9 +454,7 @@ private fun LazyListScope.settlementSectionItems(
                         ) {
                             Text(
                                 text = "Saldar todas ($actionableCount)",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFeatureSettings = "tnum"
-                                )
+                                style = MaterialTheme.typography.labelLarge
                             )
                         }
                     }
@@ -446,7 +463,7 @@ private fun LazyListScope.settlementSectionItems(
         }
     }
 
-    // Sección 2: Saldos por integrante
+    // Sección 2: Saldos por integrante agrupados en una sola superficie tonal
     if (uiState.liquidacion.saldos.isNotEmpty()) {
         item {
             Text(
@@ -455,74 +472,75 @@ private fun LazyListScope.settlementSectionItems(
                 modifier = Modifier.semantics { heading() }
             )
         }
-        itemsIndexed(
-            items = uiState.liquidacion.saldos,
-            key = { index, saldo -> "${index}_${saldo.integrante.lowercase()}" }
-        ) { _, saldo ->
+        item {
             val semanticColors = MaterialTheme.semanticColors
-            val saldoColor = when {
-                saldo.saldoNetoClp > 1L -> semanticColors.positive
-                saldo.saldoNetoClp < -1L -> semanticColors.negative
-                else -> MaterialTheme.colorScheme.onSurface
-            }
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics(mergeDescendants = true) {},
+                modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = uiState.displayNameFor(saldo.integrante),
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = ValidationUtils.formatClp(saldo.saldoNetoClp),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = saldoColor
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Pagado: ${ValidationUtils.formatClp(saldo.pagadoClp)}",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "Corresponde: ${ValidationUtils.formatClp(
-                                saldo.correspondeClp
-                            )}",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.weight(1f)
-                        )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    uiState.liquidacion.saldos.forEachIndexed { index, saldo ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                        }
+                        val saldoColor = when {
+                            saldo.saldoNetoClp > 1L -> semanticColors.positive
+                            saldo.saldoNetoClp < -1L -> semanticColors.negative
+                            else -> MaterialTheme.colorScheme.onSurface
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics(mergeDescendants = true) {}
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = uiState.displayNameFor(saldo.integrante),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = ValidationUtils.formatClp(saldo.saldoNetoClp),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = saldoColor
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Pagado: ${ValidationUtils.formatClp(saldo.pagadoClp)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "Corresponde: ${ValidationUtils.formatClp(
+                                        saldo.correspondeClp
+                                    )}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -534,7 +552,8 @@ private fun LazyListScope.settlementSectionItems(
 private fun LazyListScope.movementsSectionItems(
     uiState: SaldosMovimientosUiState,
     showLeadingDivider: Boolean,
-    onFilterSelected: (MovimientoFilter) -> Unit
+    onFilterSelected: (MovimientoFilter) -> Unit,
+    onNavigateToRegistrar: () -> Unit
 ) {
     item {
         if (showLeadingDivider) {
@@ -542,9 +561,7 @@ private fun LazyListScope.movementsSectionItems(
         }
         Text(
             text = "Movimientos recientes (${uiState.filteredMovimientos.size})",
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontFeatureSettings = "tnum"
-            ),
+            style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.semantics { heading() }
         )
         Spacer(modifier = Modifier.height(8.dp))
@@ -565,6 +582,7 @@ private fun LazyListScope.movementsSectionItems(
     val displayedMovimientos = uiState.filteredMovimientos
     if (displayedMovimientos.isEmpty() && !uiState.isLoading) {
         item {
+            val isFiltered = uiState.selectedFilter != MovimientoFilter.TODOS
             val emptyText = when (uiState.selectedFilter) {
                 MovimientoFilter.TODOS -> "Aún no hay movimientos sincronizados en la planilla."
 
@@ -579,17 +597,41 @@ private fun LazyListScope.movementsSectionItems(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
-                Text(
-                    text = emptyText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp)
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = emptyText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    if (isFiltered) {
+                        FilledTonalButton(
+                            onClick = { onFilterSelected(MovimientoFilter.TODOS) },
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Ver todos")
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = onNavigateToRegistrar,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Registrar movimiento")
+                        }
+                    }
+                }
             }
         }
     } else {

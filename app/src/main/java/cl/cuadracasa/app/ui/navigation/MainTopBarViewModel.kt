@@ -140,9 +140,7 @@ class MainTopBarViewModel @Inject constructor(
             val userSaldo = liquidacion.saldos.firstOrNull {
                 it.integrante.equals(userEmail, ignoreCase = true)
             }
-            if (userSaldo != null) {
-                topBarStateRepository.updateUserBalance(userSaldo.saldoNetoClp)
-            }
+            topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
         }
     }
 

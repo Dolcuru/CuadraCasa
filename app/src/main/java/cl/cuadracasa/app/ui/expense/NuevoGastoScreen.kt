@@ -1,12 +1,10 @@
 package cl.cuadracasa.app.ui.expense
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,21 +14,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -43,14 +32,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -68,9 +56,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -83,9 +70,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
-import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
 import cl.cuadracasa.app.domain.logic.AmountExpressionEvaluator
-import cl.cuadracasa.app.domain.model.GastoPlantilla
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.TipoMovimiento
@@ -95,9 +80,10 @@ import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.ManualEmailDialog
 import cl.cuadracasa.app.ui.settings.MemberEditorDialog
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.semanticColors
 import java.time.LocalDate
-import kotlin.math.roundToLong
+import java.util.Locale
 
 private val NuevoGastoTipoOptions = listOf(
     TipoMovimiento.GASTO to "Gasto",
@@ -338,7 +324,7 @@ fun NuevoGastoScreen(
                             },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Default.ContentPaste,
+                                    imageVector = CuadraCasaIcons.ContentPaste,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -351,7 +337,7 @@ fun NuevoGastoScreen(
                                 uiState.montoOriginalParsed > 0.0,
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Default.BookmarkAdd,
+                                    imageVector = CuadraCasaIcons.BookmarkAdd,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -369,57 +355,61 @@ fun NuevoGastoScreen(
                     }
                 }
 
-                // Fecha
-                OutlinedButton(
-                    onClick = { showDatePicker = true },
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CalendarMonth,
-                        contentDescription = null,
-                        modifier = Modifier.padding(end = 8.dp)
-                    )
-                    Text(
-                        text = "Fecha: ${uiState.fechaIso}",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFeatureSettings = "tnum"
-                        )
-                    )
-                }
-
-                // Pagado por / Aportado por / Remitente (chips de integrantes)
+                // Encabezado compacto: Pagado por + selector de Fecha en la misma fila
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = when {
-                            isTransferencia -> "Remitente (quien paga)"
-                            isIngreso -> "Aportado por"
-                            else -> "Pagado por"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics { heading() }
-                    )
-                    if (uiState.isLoadingMembers) {
-                        CircularProgressIndicator(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .semantics {
-                                    contentDescription = "Cargando integrantes del hogar"
-                                },
-                            strokeWidth = 2.dp
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = when {
+                                isTransferencia -> "Remitente"
+                                isIngreso -> "Aportado por"
+                                else -> "Pagado por"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() }
                         )
-                    } else if (uiState.membersError != null || uiState.integrantes.isEmpty()) {
-                        TextButton(onClick = { viewModel.loadMembers(onRequireReauth) }) {
-                            Text("Reintentar")
+                        if (uiState.isLoadingMembers) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .semantics {
+                                        contentDescription = "Cargando integrantes del hogar"
+                                    },
+                                strokeWidth = 2.dp
+                            )
+                        } else if (uiState.membersError != null || uiState.integrantes.isEmpty()) {
+                            TextButton(onClick = { viewModel.loadMembers(onRequireReauth) }) {
+                                Text("Reintentar")
+                            }
                         }
+                    }
+
+                    FilledTonalButton(
+                        onClick = { showDatePicker = true },
+                        shape = MaterialTheme.shapes.medium,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DateRange,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .size(18.dp)
+                        )
+                        Text(
+                            text = uiState.fechaIso,
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
 
@@ -461,7 +451,7 @@ fun NuevoGastoScreen(
                                     )
                                 } else {
                                     Icon(
-                                        imageVector = Icons.Default.PersonAdd,
+                                        imageVector = CuadraCasaIcons.PersonAdd,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -616,26 +606,7 @@ fun NuevoGastoScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Moneda (CLP / USD)
-                Text(
-                    text = "Moneda",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.semantics { heading() }
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Moneda.entries.forEach { moneda ->
-                        FilterChip(
-                            selected = uiState.moneda == moneda,
-                            onClick = { viewModel.onMonedaSelected(moneda) },
-                            label = { Text(moneda.code) }
-                        )
-                    }
-                }
-
-                // Monto original (único, o uno por receptor si se transfieren a 2+ personas)
+                // Monto + Moneda emparejados en la misma sección
                 val amountVisualTransformation = if (uiState.moneda == Moneda.CLP) {
                     ClpAmountVisualTransformation
                 } else {
@@ -647,105 +618,111 @@ fun NuevoGastoScreen(
                     KeyboardType.Decimal
                 }
                 if (uiState.isMultiRecipientTransfer) {
-                    Card(
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Text(
+                            text = "Moneda",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { heading() }
+                        )
+                        CurrencyToggleRow(
+                            selected = uiState.moneda,
+                            onSelected = viewModel::onMonedaSelected
+                        )
+                    }
+                    MultiRecipientTransferCard(
+                        moneda = uiState.moneda,
+                        recipients = uiState.selectedTransferRecipients,
+                        amountsByEmail = uiState.transferRecipientAmounts,
+                        visualTransformation = amountVisualTransformation,
+                        keyboardType = amountKeyboardType,
+                        onAmountChanged = viewModel::onTransferRecipientAmountChanged
+                    )
+                } else {
+                    val hasInlineSum = uiState.moneda == Moneda.CLP &&
+                        AmountExpressionEvaluator.hasAddition(uiState.montoInput)
+                    val stackCurrencyChips = LocalDensity.current.fontScale >= 1.35f
+                    val amountField: @Composable (Modifier) -> Unit = { mod ->
+                        OutlinedTextField(
+                            value = uiState.montoInput,
+                            onValueChange = viewModel::onAmountChanged,
+                            label = { Text("Monto (${uiState.moneda.code})") },
+                            visualTransformation = amountVisualTransformation,
+                            trailingIcon = if (uiState.moneda == Moneda.CLP) {
+                                {
+                                    IconButton(
+                                        onClick = viewModel::appendPlusToAmount,
+                                        enabled = uiState.montoInput.isNotEmpty() &&
+                                            !uiState.montoInput.endsWith("+")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = "Sumar otro monto"
+                                        )
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            supportingText = if (hasInlineSum) {
+                                {
+                                    Text(
+                                        text = "Suma: ${ValidationUtils.formatClp(
+                                            uiState.montoClpPreview
+                                        )}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = amountKeyboardType,
+                                imeAction = if (uiState.moneda == Moneda.USD) {
+                                    ImeAction.Next
+                                } else {
+                                    ImeAction.Done
+                                }
+                            ),
+                            singleLine = true,
+                            modifier = mod
+                        )
+                    }
+                    if (stackCurrencyChips) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "Monto por receptor (${uiState.moneda.code})",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface
+                            amountField(Modifier.fillMaxWidth())
+                            CurrencyToggleRow(
+                                selected = uiState.moneda,
+                                onSelected = viewModel::onMonedaSelected
                             )
-                            uiState.selectedTransferRecipients.forEachIndexed { index, recipient ->
-                                val isLast = index == uiState.selectedTransferRecipients.lastIndex
-                                OutlinedTextField(
-                                    value = uiState.transferRecipientAmounts[recipient.email]
-                                        .orEmpty(),
-                                    onValueChange = {
-                                        viewModel.onTransferRecipientAmountChanged(
-                                            recipient.email,
-                                            it
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            "Para ${recipient.displayName} (${uiState.moneda.code})"
-                                        )
-                                    },
-                                    visualTransformation = amountVisualTransformation,
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = amountKeyboardType,
-                                        imeAction = if (isLast && uiState.moneda == Moneda.CLP) {
-                                            ImeAction.Done
-                                        } else {
-                                            ImeAction.Next
-                                        }
-                                    ),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            amountField(Modifier.weight(1f))
+                            Column(
+                                modifier = Modifier.padding(top = 8.dp),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                CurrencyToggleRow(
+                                    selected = uiState.moneda,
+                                    onSelected = viewModel::onMonedaSelected
                                 )
                             }
                         }
                     }
-                } else {
-                    val hasInlineSum = uiState.moneda == Moneda.CLP &&
-                        AmountExpressionEvaluator.hasAddition(uiState.montoInput)
-                    OutlinedTextField(
-                        value = uiState.montoInput,
-                        onValueChange = viewModel::onAmountChanged,
-                        label = { Text("Monto (${uiState.moneda.code})") },
-                        visualTransformation = amountVisualTransformation,
-                        trailingIcon = if (uiState.moneda == Moneda.CLP) {
-                            {
-                                IconButton(
-                                    onClick = viewModel::appendPlusToAmount,
-                                    enabled = uiState.montoInput.isNotEmpty() &&
-                                        !uiState.montoInput.endsWith("+")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Add,
-                                        contentDescription = "Sumar otro monto"
-                                    )
-                                }
-                            }
-                        } else {
-                            null
-                        },
-                        supportingText = if (hasInlineSum) {
-                            {
-                                Text(
-                                    text = "Suma: ${ValidationUtils.formatClp(
-                                        uiState.montoClpPreview
-                                    )}",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = amountKeyboardType,
-                            imeAction = if (uiState.moneda == Moneda.USD) {
-                                ImeAction.Next
-                            } else {
-                                ImeAction.Done
-                            }
-                        ),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
 
                 // Tipo de cambio (solo visible si USD)
@@ -802,9 +779,8 @@ fun NuevoGastoScreen(
                         Card(
                             shape = MaterialTheme.shapes.medium,
                             colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                             ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -812,7 +788,11 @@ fun NuevoGastoScreen(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                val formattedSum = "%.2f".format(uiState.porcentajeSum)
+                                val formattedSum = String.format(
+                                    Locale.US,
+                                    "%.2f",
+                                    uiState.porcentajeSum
+                                )
                                 Text(
                                     text = if (uiState.hasNegativePorcentaje) {
                                         "Los porcentajes no pueden ser negativos " +
@@ -820,9 +800,7 @@ fun NuevoGastoScreen(
                                     } else {
                                         "Porcentaje por integrante (suma actual: $formattedSum%)"
                                     },
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontFeatureSettings = "tnum"
-                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
                                     color = if (uiState.isPorcentajeSumValid) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
@@ -855,7 +833,7 @@ fun NuevoGastoScreen(
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
-            // Barra inferior fija: Total en CLP + botón principal Guardar
+            // Barra inferior fija: Total + botón principal Guardar
             val semanticColors = MaterialTheme.semanticColors
             val usePositiveTotal = isIngreso && uiState.montoClpPreview > 0L
             val totalTextColor = if (usePositiveTotal) {
@@ -863,11 +841,16 @@ fun NuevoGastoScreen(
             } else {
                 MaterialTheme.colorScheme.onSurface
             }
+            val totalCaption = if (uiState.moneda == Moneda.USD) {
+                "Equivalente en CLP"
+            } else {
+                "Total"
+            }
             val ctaLabel = when {
                 isTransferencia && uiState.selectedTransferRecipients.size >= 2 ->
-                    "Guardar (${uiState.selectedTransferRecipients.size})"
+                    "Guardar transferencias (${uiState.selectedTransferRecipients.size})"
 
-                isTransferencia -> "Guardar"
+                isTransferencia -> "Guardar transferencia"
 
                 isIngreso -> "Guardar ingreso"
 
@@ -890,7 +873,7 @@ fun NuevoGastoScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Total en CLP",
+                                text = totalCaption,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -900,9 +883,7 @@ fun NuevoGastoScreen(
                                 } else {
                                     ValidationUtils.formatClp(uiState.montoClpPreview)
                                 },
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
+                                style = MaterialTheme.typography.headlineSmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = totalTextColor
@@ -940,182 +921,14 @@ fun NuevoGastoScreen(
 }
 
 @Composable
-private fun ExpenseTemplatesRow(
-    templates: List<GastoPlantilla>,
-    onApply: (GastoPlantilla) -> Unit,
-    onDelete: (String) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = "Gastos frecuentes",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(items = templates, key = { it.id }) { plantilla ->
-                val amountLabel = if (Moneda.fromCode(plantilla.moneda) == Moneda.USD) {
-                    "US$${"%.2f".format(plantilla.montoOriginal)}"
-                } else {
-                    ValidationUtils.formatClp(plantilla.montoOriginal.roundToLong())
-                }
-                InputChip(
-                    selected = false,
-                    onClick = { onApply(plantilla) },
-                    label = {
-                        Text(
-                            text = "${plantilla.descripcion} · $amountLabel",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    trailingIcon = {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .clickable(
-                                    role = Role.Button,
-                                    onClickLabel = "Eliminar plantilla ${plantilla.descripcion}",
-                                    onClick = { onDelete(plantilla.id) }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Eliminar plantilla ${plantilla.descripcion}",
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BankSuggestionBanner(
-    suggestion: BankSuggestionEntity,
-    position: Int,
-    total: Int,
-    isApplied: Boolean,
-    onNext: () -> Unit,
-    onApply: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val formattedAmount = if (Moneda.fromCode(suggestion.moneda) == Moneda.USD) {
-        "US$${"%.2f".format(suggestion.montoOriginal)}"
-    } else {
-        ValidationUtils.formatClp(suggestion.montoOriginal.roundToLong())
-    }
-
-    Card(
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.NotificationsActive,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "Compra detectada · ${suggestion.bankName}",
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (total > 1) {
-                    Text(
-                        text = "$position/$total",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFeatureSettings = "tnum"
-                        )
-                    )
-                    IconButton(onClick = onNext) {
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = "Ver siguiente compra detectada"
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = suggestion.descripcion,
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (isApplied) {
-                            "${suggestion.fechaIso} · Cargado en el formulario"
-                        } else {
-                            suggestion.fechaIso
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                    )
-                }
-                Text(
-                    text = formattedAmount,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = onApply,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                ) {
-                    Text("Rellenar")
-                }
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("Descartar")
-                }
-            }
+private fun CurrencyToggleRow(selected: Moneda, onSelected: (Moneda) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Moneda.entries.forEach { moneda ->
+            FilterChip(
+                selected = selected == moneda,
+                onClick = { onSelected(moneda) },
+                label = { Text(moneda.code) }
+            )
         }
     }
 }

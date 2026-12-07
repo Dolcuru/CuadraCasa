@@ -1,0 +1,303 @@
+package cl.cuadracasa.app.ui.expense
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
+import cl.cuadracasa.app.domain.model.GastoPlantilla
+import cl.cuadracasa.app.domain.model.Integrante
+import cl.cuadracasa.app.domain.model.Moneda
+import java.util.Locale
+import kotlin.math.roundToLong
+
+@Composable
+internal fun ExpenseTemplatesRow(
+    templates: List<GastoPlantilla>,
+    onApply: (GastoPlantilla) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    var pendingDeleteTemplate by remember { mutableStateOf<GastoPlantilla?>(null) }
+
+    pendingDeleteTemplate?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteTemplate = null },
+            title = { Text("Eliminar gasto frecuente") },
+            text = {
+                Text(
+                    "¿Quieres quitar \"${target.descripcion}\" de tus gastos frecuentes?"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDelete(target.id)
+                        pendingDeleteTemplate = null
+                    }
+                ) {
+                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteTemplate = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "Gastos frecuentes",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(items = templates, key = { it.id }) { plantilla ->
+                val amountLabel = if (Moneda.fromCode(plantilla.moneda) == Moneda.USD) {
+                    "US$${String.format(Locale.US, "%.2f", plantilla.montoOriginal)}"
+                } else {
+                    ValidationUtils.formatClp(plantilla.montoOriginal.roundToLong())
+                }
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = "${plantilla.descripcion} · $amountLabel",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "Usar plantilla ${plantilla.descripcion}",
+                                    onClick = { onApply(plantilla) }
+                                )
+                                .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
+                        )
+                        IconButton(
+                            onClick = { pendingDeleteTemplate = plantilla },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Eliminar plantilla ${plantilla.descripcion}",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MultiRecipientTransferCard(
+    moneda: Moneda,
+    recipients: List<Integrante>,
+    amountsByEmail: Map<String, String>,
+    visualTransformation: VisualTransformation,
+    keyboardType: KeyboardType,
+    onAmountChanged: (email: String, value: String) -> Unit
+) {
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Monto por receptor (${moneda.code})",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            recipients.forEachIndexed { index, recipient ->
+                val isLast = index == recipients.lastIndex
+                OutlinedTextField(
+                    value = amountsByEmail[recipient.email].orEmpty(),
+                    onValueChange = { onAmountChanged(recipient.email, it) },
+                    label = { Text("Para ${recipient.displayName} (${moneda.code})") },
+                    visualTransformation = visualTransformation,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = keyboardType,
+                        imeAction = if (isLast && moneda == Moneda.CLP) {
+                            ImeAction.Done
+                        } else {
+                            ImeAction.Next
+                        }
+                    ),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BankSuggestionBanner(
+    suggestion: BankSuggestionEntity,
+    position: Int,
+    total: Int,
+    isApplied: Boolean,
+    onNext: () -> Unit,
+    onApply: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val formattedAmount = if (Moneda.fromCode(suggestion.moneda) == Moneda.USD) {
+        "US$${String.format(Locale.US, "%.2f", suggestion.montoOriginal)}"
+    } else {
+        ValidationUtils.formatClp(suggestion.montoOriginal.roundToLong())
+    }
+
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Notifications,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Compra detectada · ${suggestion.bankName}",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (total > 1) {
+                    Text(
+                        text = "$position/$total",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    IconButton(onClick = onNext) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Ver siguiente compra detectada"
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = suggestion.descripcion,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (isApplied) {
+                            "${suggestion.fechaIso} · Cargado en el formulario"
+                        } else {
+                            suggestion.fechaIso
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                    )
+                }
+                Text(
+                    text = formattedAmount,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onApply,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text("Rellenar")
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Descartar")
+                }
+            }
+        }
+    }
+}

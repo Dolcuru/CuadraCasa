@@ -10,6 +10,7 @@ import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.domain.model.TipoMovimiento
+import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -57,8 +58,7 @@ class CategoriasViewModel @Inject constructor(
     private val _snackbarMessages = MutableSharedFlow<String>()
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
-    private var lastLoadedAtMillis: Long = 0L
-    private var lastConfigVersion: Long = -1L
+    private val refreshGate = RefreshGate()
 
     init {
         viewModelScope.launch {
@@ -66,7 +66,7 @@ class CategoriasViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {
-                    lastLoadedAtMillis = 0L
+                    refreshGate.invalidate()
                     _uiState.update { state ->
                         state.copy(
                             gastos = Constants.DEFAULT_CATEGORIES,
@@ -83,12 +83,7 @@ class CategoriasViewModel @Inject constructor(
     }
 
     fun loadCategories(onRequireReauth: (onAuthorized: () -> Unit) -> Unit, force: Boolean = true) {
-        val now = System.currentTimeMillis()
-        if (!force &&
-            lastLoadedAtMillis > 0L &&
-            lastConfigVersion == householdConfigRepository.configVersion &&
-            now - lastLoadedAtMillis < Constants.TAB_AUTO_REFRESH_TTL_MS
-        ) {
+        if (!force && refreshGate.isFresh(householdConfigRepository.configVersion)) {
             return
         }
         viewModelScope.launchWithReauthRetry(
@@ -105,8 +100,7 @@ class CategoriasViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 val config = householdConfigRepository.getCategories(spreadsheetId)
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
+                refreshGate.markLoaded(householdConfigRepository.configVersion)
                 _uiState.update {
                     it.copy(
                         gastos = config.gastos,
@@ -170,8 +164,7 @@ class CategoriasViewModel @Inject constructor(
                     name = clean,
                     isIngreso = isIngreso
                 )
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
+                refreshGate.markLoaded(householdConfigRepository.configVersion)
                 _uiState.update {
                     it.copy(
                         gastos = result.config.gastos,
@@ -315,8 +308,7 @@ class CategoriasViewModel @Inject constructor(
                     transform = transform
                 )
                 val warning = onAfterSave(spreadsheetId)
-                lastLoadedAtMillis = System.currentTimeMillis()
-                lastConfigVersion = householdConfigRepository.configVersion
+                refreshGate.markLoaded(householdConfigRepository.configVersion)
                 _uiState.update {
                     it.copy(
                         gastos = reloaded.gastos,

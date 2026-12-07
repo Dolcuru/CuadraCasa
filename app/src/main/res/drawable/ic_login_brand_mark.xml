@@ -1,0 +1,32 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+
+    <!-- Contenedor suave redondeado -->
+    <path
+        android:fillColor="#FF0F766E"
+        android:pathData="M24,4h48c11.05,0 20,8.95 20,20v48c0,11.05 -8.95,20 -20,20H24C12.95,92 4,83.05 4,72V24C4,12.95 12.95,4 24,4z" />
+
+    <!-- Techo geométrico limpio -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48,20L20,44h7.5v26c0,2.21 1.79,4 4,4h33c2.21,0 4,-1.79 4,-4V44H76L48,20z" />
+
+    <!-- Interior de la casa (contraste teal) -->
+    <path
+        android:fillColor="#FF0F766E"
+        android:pathData="M34,46h28v22H34z" />
+
+    <!-- Barras de balance equilibrado (identidad financiera) -->
+    <path
+        android:fillColor="#FF5EEAD4"
+        android:pathData="M38,56h5v10h-5z" />
+    <path
+        android:fillColor="#FFCCFBF1"
+        android:pathData="M45.5,49h5v17h-5z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M53,53h5v13h-5z" />
+</vector>

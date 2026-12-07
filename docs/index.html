@@ -3,17 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
   <meta name="google-site-verification" content="_TLBb-u-nuWjgINjDlkqkWLk5vK85LEmOJnr0bxedgQ" />
   <title>CuadraCasa — Finanzas del hogar en Google Sheets</title>
-  <meta name="description" content="CuadraCasa es una aplicación Android en prueba abierta para registrar gastos, ingresos, presupuestos y liquidación de saldos del hogar sincronizados con tu propia hoja de Google Sheets.">
-  <link rel="icon" type="image/png" href="logo.png">
+  <meta name="description" content="CuadraCasa es una aplicación Android en prueba abierta para registrar gastos, ingresos, presupuestos, importar cartolas PDF/CSV y liquidar saldos de uno o más hogares sincronizados con Google Sheets.">
+  <link rel="icon" type="image/svg+xml" href="logo.svg">
+  <link rel="alternate icon" type="image/png" href="logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
   <div class="wrap">
     <header>
       <a class="brand" href="index.html">
-        <img src="logo.png" alt="Logotipo de CuadraCasa">
+        <img src="logo.svg" alt="Emblema de CuadraCasa" width="44" height="44">
         <span class="brand-name">CuadraCasa</span>
       </a>
       <nav aria-label="Navegación principal">
@@ -23,7 +29,7 @@
       </nav>
     </header>
 
-    <main>
+    <main id="contenido">
       <span class="badge">Prueba abierta (Open Beta)</span>
       <h1>Gastos, presupuesto y saldos del hogar sincronizados con tu Google Sheets</h1>
       <p class="lead">
@@ -31,8 +37,8 @@
       </p>
 
       <div class="card card-tint">
-        <strong>Estado actual: Prueba abierta.</strong>
-        <p style="margin-top: 6px; margin-bottom: 0;">
+        <strong class="card-title">Estado actual: Prueba abierta.</strong>
+        <p>
           La aplicación se encuentra actualmente en fase de prueba abierta. Algunas funciones pueden cambiar o recibir mejoras frecuentes en base a los comentarios de quienes la prueban.
         </p>
       </div>
@@ -41,19 +47,27 @@
       <div class="grid">
         <div class="feature">
           <h3>Registro de movimientos</h3>
-          <p>Registra gastos, ingresos y transferencias entre integrantes en CLP o USD, incluso sin conexión, con sincronización automática.</p>
+          <p>Registra gastos, ingresos y transferencias entre integrantes en CLP o USD, incluso sin conexión, con sincronización automática y plantillas frecuentes.</p>
         </div>
         <div class="feature">
           <h3>Liquidación del hogar</h3>
-          <p>Calcula automáticamente cuánto pagó cada persona, cuánto le corresponde y qué transferencias saldan los saldos.</p>
+          <p>Calcula automáticamente cuánto pagó cada persona, cuánto le corresponde y qué transferencias saldan las diferencias.</p>
         </div>
         <div class="feature">
           <h3>Presupuesto y resumen</h3>
           <p>Define presupuestos mensuales por categoría y revisa tu balance, evolución de 12 meses y aportes por integrante.</p>
         </div>
         <div class="feature">
+          <h3>Múltiples hogares</h3>
+          <p>Administra más de una casa o proyecto compartido con hasta 11 integrantes por planilla, cambiando de hogar con un toque.</p>
+        </div>
+        <div class="feature">
+          <h3>Importar cartolas PDF y CSV</h3>
+          <p>Extrae movimientos de tus cartolas bancarias directamente en tu dispositivo, revísalos y elige cuáles subir a tu planilla.</p>
+        </div>
+        <div class="feature">
           <h3>Tus datos en tu Drive</h3>
-          <p>Sin servidores intermedios: toda la información se guarda directamente en tu propia hoja de Google Sheets compartida con tu hogar.</p>
+          <p>Sin servidores intermedios: toda la información se guarda directamente en tus propias hojas de Google Sheets compartidas con tu hogar.</p>
         </div>
       </div>
 
@@ -62,9 +76,9 @@
         <p>CuadraCasa solicita acceso mediante Google OAuth únicamente para:</p>
         <ul>
           <li>Identificar tu nombre y correo electrónico al registrar movimientos y calcular los saldos del hogar.</li>
-          <li>Crear y actualizar exclusivamente la hoja de cálculo de CuadraCasa en tu Google Drive (permiso <code>drive.file</code> y Google Sheets).</li>
+          <li>Crear, vincular y actualizar exclusivamente las hojas de cálculo de CuadraCasa en tu Google Drive (permiso <code>drive.file</code> y Google Sheets).</li>
         </ul>
-        <p style="margin-bottom: 0;">
+        <p>
           La aplicación nunca lee otros archivos de tu Google Drive ni envía tus datos financieros a servidores de terceros. Puedes consultar todos los detalles en nuestra <a href="privacidad.html">Política de Privacidad</a>.
         </p>
       </div>

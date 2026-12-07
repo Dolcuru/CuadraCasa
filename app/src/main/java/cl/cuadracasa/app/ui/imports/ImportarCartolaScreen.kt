@@ -21,16 +21,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -55,7 +52,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +68,7 @@ import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.semanticColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -144,10 +141,9 @@ fun ImportarCartolaScreen(
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                     ) {
@@ -197,7 +193,7 @@ fun ImportarCartolaScreen(
                                         .heightIn(min = 48.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.UploadFile,
+                                        imageVector = CuadraCasaIcons.UploadFile,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -218,7 +214,7 @@ fun ImportarCartolaScreen(
                                         modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.DeleteOutline,
+                                            imageVector = Icons.Default.Delete,
                                             contentDescription = "Limpiar lista",
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -296,9 +292,8 @@ fun ImportarCartolaScreen(
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                             ),
                             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                         ) {
@@ -323,9 +318,7 @@ fun ImportarCartolaScreen(
                                     }
                                     Text(
                                         text = "$filesText · $movementsText",
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontFeatureSettings = "tnum"
-                                        ),
+                                        style = MaterialTheme.typography.titleSmall,
                                         modifier = Modifier.weight(1f)
                                     )
                                     if (uiState.skippedLines.isNotEmpty()) {
@@ -361,9 +354,7 @@ fun ImportarCartolaScreen(
                                             text = ValidationUtils.formatClp(
                                                 uiState.selectedExpenseTotalClp
                                             ),
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontFeatureSettings = "tnum"
-                                            ),
+                                            style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.semanticColors.negative
                                         )
@@ -378,9 +369,7 @@ fun ImportarCartolaScreen(
                                             text = ValidationUtils.formatClp(
                                                 uiState.selectedIncomeTotalClp
                                             ),
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontFeatureSettings = "tnum"
-                                            ),
+                                            style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.semanticColors.positive
                                         )
@@ -518,7 +507,7 @@ fun ImportarCartolaScreen(
                                 .heightIn(min = 52.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.CloudUpload,
+                                imageVector = CuadraCasaIcons.CloudUpload,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -557,42 +546,68 @@ private fun ImportMovementRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .toggleable(
-                value = item.selected,
-                enabled = canInteract,
-                role = Role.Checkbox,
-                onValueChange = { onToggle() }
-            )
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Checkbox(
             checked = item.selected,
-            onCheckedChange = null,
+            onCheckedChange = { onToggle() },
             enabled = canInteract,
-            modifier = Modifier.clearAndSetSemantics {}
+            modifier = Modifier.semantics {
+                contentDescription = if (item.selected) {
+                    "Quitar ${item.descripcion} de la importación"
+                } else {
+                    "Incluir ${item.descripcion} en la importación"
+                }
+            }
         )
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = item.descripcion,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${item.fechaIso} · ${item.sourceLabel}",
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontFeatureSettings = "tnum"
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(
+                        enabled = canInteract,
+                        onClickLabel = "Alternar selección"
+                    ) { onToggle() }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = item.descripcion,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${item.fechaIso} · ${item.sourceLabel}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "$prefix${ValidationUtils.formatClp(item.montoClp)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (item.alreadyInSheet) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        amountColor
+                    }
+                )
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -601,7 +616,7 @@ private fun ImportMovementRow(
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
-                        .heightIn(min = 36.dp)
+                        .heightIn(min = 48.dp)
                         .clip(MaterialTheme.shapes.small)
                         .clickable(
                             enabled = canInteract,
@@ -615,13 +630,13 @@ private fun ImportMovementRow(
                         }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = item.categoria,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (canInteract) {
@@ -629,7 +644,7 @@ private fun ImportMovementRow(
                                 imageVector = Icons.Default.ArrowDropDown,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -643,18 +658,6 @@ private fun ImportMovementRow(
                 }
             }
         }
-        Text(
-            text = "$prefix${ValidationUtils.formatClp(item.montoClp)}",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontFeatureSettings = "tnum"
-            ),
-            fontWeight = FontWeight.SemiBold,
-            color = if (item.alreadyInSheet) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                amountColor
-            }
-        )
     }
 }
 
