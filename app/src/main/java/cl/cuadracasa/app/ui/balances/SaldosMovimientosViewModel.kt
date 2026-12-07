@@ -12,6 +12,7 @@ import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.SyncScheduler
+import cl.cuadracasa.app.domain.logic.LiquidacionCalculator
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
 import cl.cuadracasa.app.domain.model.LiquidacionData
 import cl.cuadracasa.app.domain.model.ModoReparto
@@ -54,10 +55,13 @@ internal fun settlementKey(deudor: String, acreedor: String, montoClp: Long): St
 data class SaldosMovimientosUiState(
     val isLoading: Boolean = false,
     val isSettling: Boolean = false,
+    val isApplyingEqualSplitFallback: Boolean = false,
     val liquidacion: LiquidacionData = LiquidacionData(emptyList(), emptyList()),
     val movimientos: List<Movimiento> = emptyList(),
     val selectedFilter: MovimientoFilter = MovimientoFilter.TODOS,
     val memberNamesByEmail: Map<String, String> = emptyMap(),
+    val activeMembersCount: Int = 0,
+    val missingEqualSplitCount: Int = 0,
     val pendingSettlementKeys: Set<String> = emptySet(),
     val errorMessage: String? = null
 ) {
@@ -148,6 +152,8 @@ class SaldosMovimientosViewModel @Inject constructor(
                             liquidacion = LiquidacionData(emptyList(), emptyList()),
                             movimientos = emptyList(),
                             memberNamesByEmail = emptyMap(),
+                            activeMembersCount = 0,
+                            missingEqualSplitCount = 0,
                             errorMessage = null
                         )
                     }
@@ -254,7 +260,7 @@ class SaldosMovimientosViewModel @Inject constructor(
                 preferencesRepository.getSpreadsheetId() ?: return@launchWithReauthRetry
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
-                val (liquidacion, movimientos, integrantes) = coroutineScope {
+                val (sheetLiquidacion, movimientos, integrantes) = coroutineScope {
                     val liqDeferred = async { sheetsRepository.getLiquidacion(spreadsheetId) }
                     val movsDeferred = async {
                         sheetsRepository.getMovimientos(spreadsheetId).sortedByDescending {
@@ -270,6 +276,32 @@ class SaldosMovimientosViewModel @Inject constructor(
                 }
                 val resolvedIntegrantes = integrantes?.takeIf { it.isNotEmpty() }
                     ?: preferencesRepository.getCachedMembers()
+                val activeMembersCount = resolvedIntegrantes.count { it.email.isNotBlank() }
+                val missingEqualSplit = LiquidacionCalculator.findMissingEqualSplitMovimientos(
+                    movimientos
+                )
+                val liquidacion = if (resolvedIntegrantes.isNotEmpty() &&
+                    movimientos.isNotEmpty()
+                ) {
+                    LiquidacionCalculator.calcular(
+                        integrantes = resolvedIntegrantes,
+                        movimientos = movimientos,
+                        applyEqualSplitFallback = false
+                    )
+                } else {
+                    sheetLiquidacion
+                }
+                if (resolvedIntegrantes.isNotEmpty() &&
+                    movimientos.isNotEmpty() &&
+                    liquidacion != sheetLiquidacion
+                ) {
+                    runCatchingNonFatal {
+                        sheetsRepository.overwriteLiquidacion(
+                            spreadsheetId,
+                            LiquidacionCalculator.buildSheetRowsA2ToD30(liquidacion)
+                        )
+                    }
+                }
                 val namesMap = resolvedIntegrantes.associate {
                     it.email.trim().lowercase() to it.displayName
                 }
@@ -292,6 +324,8 @@ class SaldosMovimientosViewModel @Inject constructor(
                         liquidacion = liquidacion,
                         movimientos = movimientos,
                         memberNamesByEmail = namesMap.ifEmpty { state.memberNamesByEmail },
+                        activeMembersCount = activeMembersCount,
+                        missingEqualSplitCount = missingEqualSplit.size,
                         errorMessage = null
                     )
                 }
@@ -307,6 +341,134 @@ class SaldosMovimientosViewModel @Inject constructor(
                             e.message ?: "No se pudieron leer los datos de Google Sheets."
                     )
                 }
+            }
+        }
+    }
+
+    fun applyEqualSplitFallback(onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+        if (_uiState.value.isApplyingEqualSplitFallback) return
+        viewModelScope.launchWithReauthRetry(
+            onRequireReauth = onRequireReauth,
+            onBeforeRetryOrExpire = {
+                _uiState.update { it.copy(isApplyingEqualSplitFallback = false) }
+            },
+            onAuthExpired = {
+                _uiState.update {
+                    it.copy(
+                        isApplyingEqualSplitFallback = false,
+                        errorMessage = "Sesión expirada. Reautoriza para actualizar los gastos."
+                    )
+                }
+            }
+        ) {
+            val spreadsheetId =
+                preferencesRepository.getSpreadsheetId() ?: return@launchWithReauthRetry
+            _uiState.update { it.copy(isApplyingEqualSplitFallback = true, errorMessage = null) }
+            try {
+                val (movimientos, integrantes) = coroutineScope {
+                    val movsDeferred = async {
+                        sheetsRepository.getMovimientos(spreadsheetId).sortedByDescending {
+                            it.fecha
+                        }
+                    }
+                    val configDeferred = async {
+                        runCatchingNonFatal {
+                            householdConfigRepository.getConfiguracion(spreadsheetId)
+                        }
+                    }
+                    movsDeferred.await() to configDeferred.await()
+                }
+                val resolvedIntegrantes = integrantes?.takeIf { it.isNotEmpty() }
+                    ?: preferencesRepository.getCachedMembers()
+                val activeMembers = resolvedIntegrantes.filter { it.email.isNotBlank() }
+                val missing = LiquidacionCalculator.findMissingEqualSplitMovimientos(movimientos)
+                    .filter { it.idUuid.isNotBlank() }
+                if (missing.isEmpty() || activeMembers.isEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            isApplyingEqualSplitFallback = false,
+                            activeMembersCount = activeMembers.size,
+                            missingEqualSplitCount = 0
+                        )
+                    }
+                    return@launchWithReauthRetry
+                }
+
+                val equalDetalleJson = RepartoCalculator.toJson(
+                    RepartoCalculator.calcularDetalleReparto(
+                        modo = ModoReparto.IGUALES,
+                        integrantes = activeMembers,
+                        pagadoPorEmail = activeMembers.first().email
+                    )
+                )
+                val updatesByUuid = missing.associate { it.idUuid to equalDetalleJson }
+                val updatedCount = sheetsRepository.updateDetalleRepartoByUuids(
+                    spreadsheetId = spreadsheetId,
+                    detalleJsonByUuid = updatesByUuid
+                )
+
+                val updatedMovimientos = movimientos.map { mov ->
+                    val newDetalle = updatesByUuid[mov.idUuid]
+                    if (newDetalle != null) mov.copy(detalleRepartoJson = newDetalle) else mov
+                }
+                val liquidacion = LiquidacionCalculator.calcular(
+                    integrantes = resolvedIntegrantes,
+                    movimientos = updatedMovimientos,
+                    applyEqualSplitFallback = false
+                )
+                runCatchingNonFatal {
+                    sheetsRepository.overwriteLiquidacion(
+                        spreadsheetId,
+                        LiquidacionCalculator.buildSheetRowsA2ToD30(liquidacion)
+                    )
+                }
+
+                val currentUserEmail = preferencesRepository.getUserEmail()?.trim().orEmpty()
+                if (currentUserEmail.isNotBlank()) {
+                    val userSaldo = liquidacion.saldos.firstOrNull {
+                        it.integrante.equals(currentUserEmail, ignoreCase = true)
+                    }
+                    topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
+                }
+
+                refreshGate.markLoaded(
+                    configVersion = householdConfigRepository.configVersion,
+                    dataVersion = sheetsRepository.dataVersion
+                )
+
+                val namesMap = resolvedIntegrantes.associate {
+                    it.email.trim().lowercase() to it.displayName
+                }
+                val remainingMissing = LiquidacionCalculator
+                    .findMissingEqualSplitMovimientos(updatedMovimientos)
+                    .size
+                _uiState.update { state ->
+                    state.copy(
+                        isApplyingEqualSplitFallback = false,
+                        liquidacion = liquidacion,
+                        movimientos = updatedMovimientos,
+                        memberNamesByEmail = namesMap.ifEmpty { state.memberNamesByEmail },
+                        activeMembersCount = activeMembers.size,
+                        missingEqualSplitCount = remainingMissing,
+                        errorMessage = null
+                    )
+                }
+
+                val message = if (updatedCount == 1) {
+                    "Se repartió 1 gasto en partes iguales y se actualizaron los saldos."
+                } else {
+                    "Se repartieron $updatedCount gastos en partes iguales y se actualizaron los saldos."
+                }
+                _snackbarMessages.emit(message)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: UnauthorizedException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isApplyingEqualSplitFallback = false) }
+                _snackbarMessages.emit(
+                    "No se pudieron actualizar los gastos: ${e.message ?: "error desconocido"}"
+                )
             }
         }
     }

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -85,6 +86,7 @@ fun SaldosMovimientosScreen(
     val windowSizeClass = LocalWindowSizeClass.current
     val isExpanded = windowSizeClass.widthSizeClass == WindowWidthSizeClass.Expanded
     var pendingConfirm by remember { mutableStateOf<SettlementConfirmation?>(null) }
+    var showEqualSplitConfirm by remember { mutableStateOf(false) }
 
     val shareSettlement: () -> Unit = {
         val monthLabel = ResumenCalculator.formatMonthLabel(DateTimeUtils.currentMonthSantiago())
@@ -203,6 +205,45 @@ fun SaldosMovimientosScreen(
         }
     }
 
+    if (showEqualSplitConfirm && uiState.missingEqualSplitCount > 0) {
+        val countLabel = if (uiState.missingEqualSplitCount == 1) {
+            "1 gasto antiguo"
+        } else {
+            "${uiState.missingEqualSplitCount} gastos antiguos"
+        }
+        val membersLabel = if (uiState.activeMembersCount == 1) {
+            "1 integrante"
+        } else {
+            "${uiState.activeMembersCount} integrantes actuales"
+        }
+        AlertDialog(
+            onDismissRequest = { showEqualSplitConfirm = false },
+            title = { Text("¿Repartir en partes iguales?") },
+            text = {
+                Text(
+                    text = "Se completará el detalle de reparto en partes iguales entre los " +
+                        "$membersLabel para $countLabel que no tenían detalle guardado, se " +
+                        "guardará en tu planilla de Google Sheets y se recalcularán los saldos."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showEqualSplitConfirm = false
+                        viewModel.applyEqualSplitFallback(onRequireReauth)
+                    }
+                ) {
+                    Text("Repartir y guardar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEqualSplitConfirm = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
     val isInitialLoading = uiState.isLoading &&
         uiState.movimientos.isEmpty() &&
         uiState.liquidacion.saldos.isEmpty()
@@ -252,7 +293,8 @@ fun SaldosMovimientosScreen(
                                 pendingConfirm = SettlementConfirmation.All(
                                     uiState.actionableTransfers
                                 )
-                            }
+                            },
+                            onRequestEqualSplitConfirm = { showEqualSplitConfirm = true }
                         )
                         item { Spacer(modifier = Modifier.height(16.dp)) }
                     }
@@ -288,7 +330,8 @@ fun SaldosMovimientosScreen(
                             pendingConfirm = SettlementConfirmation.All(
                                 uiState.actionableTransfers
                             )
-                        }
+                        },
+                        onRequestEqualSplitConfirm = { showEqualSplitConfirm = true }
                     )
                     movementsSectionItems(
                         uiState = uiState,
@@ -307,7 +350,8 @@ private fun LazyListScope.settlementSectionItems(
     uiState: SaldosMovimientosUiState,
     onShareSettlement: () -> Unit,
     onSettleSingle: (TransferenciaSugerida) -> Unit,
-    onSettleAll: () -> Unit
+    onSettleAll: () -> Unit,
+    onRequestEqualSplitConfirm: () -> Unit
 ) {
     item {
         Row(
@@ -456,6 +500,71 @@ private fun LazyListScope.settlementSectionItems(
                                 text = "Saldar todas ($actionableCount)",
                                 style = MaterialTheme.typography.labelLarge
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (uiState.missingEqualSplitCount > 0) {
+        item {
+            val titleText = if (uiState.missingEqualSplitCount == 1) {
+                "1 gasto en partes iguales sin detalle"
+            } else {
+                "${uiState.missingEqualSplitCount} gastos en partes iguales sin detalle"
+            }
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.semanticColors.warningContainer,
+                    contentColor = MaterialTheme.semanticColors.onWarningContainer
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = titleText,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                    Text(
+                        text = "Estos gastos antiguos no tienen detalle de reparto y no están " +
+                            "incluidos en los saldos hasta que confirmes repartirlos.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    FilledTonalButton(
+                        onClick = onRequestEqualSplitConfirm,
+                        enabled = !uiState.isApplyingEqualSplitFallback,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.semanticColors.warning
+                        ),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        if (uiState.isApplyingEqualSplitFallback) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text("Repartiendo…")
+                        } else {
+                            Text("Repartir en partes iguales")
                         }
                     }
                 }

@@ -3,6 +3,7 @@ package cl.cuadracasa.app.domain.logic
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.LiquidacionData
+import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.SaldoIntegrante
 import cl.cuadracasa.app.domain.model.TipoMovimiento
@@ -14,12 +15,33 @@ import kotlin.math.roundToLong
 object LiquidacionCalculator {
 
     /**
+     * Devuelve los gastos en partes iguales (o 100% común) cuyo Detalle_Reparto está vacío
+     * o inválido y requieren confirmación del usuario antes de repartirse.
+     */
+    fun findMissingEqualSplitMovimientos(movimientos: List<Movimiento>): List<Movimiento> =
+        movimientos.filter { mov ->
+            mov.tipoMovimiento == TipoMovimiento.GASTO &&
+                (
+                    mov.modoReparto == ModoReparto.IGUALES ||
+                        mov.modoReparto == ModoReparto.CIEN_COMUN
+                    ) &&
+                RepartoCalculator.fromJson(mov.detalleRepartoJson).isEmpty()
+        }
+
+    /**
      * Calcula Pagado_CLP, Corresponde_CLP, Saldo_Neto_CLP y Transferencias_Sugeridas
      * para los integrantes activos de Configuracion!A2:C12 a partir de los movimientos.
+     *
+     * Reglas de fallback cuando Detalle_Reparto viene vacío o inválido:
+     * - Gasto Individual (PERSONAL): asigna automáticamente 100% al pagador (saldo neto 0).
+     * - Gasto en partes iguales (IGUALES / CIEN_COMUN): solo reparte si
+     *   [applyEqualSplitFallback] es true (previa confirmación del usuario); si es false,
+     *   omite el movimiento de Pagado y Corresponde para evitar saldos fantasma.
      */
     fun calcular(
         integrantes: List<Integrante>,
         movimientos: List<Movimiento>,
+        applyEqualSplitFallback: Boolean = false,
         onWarning: (String) -> Unit = {}
     ): LiquidacionData {
         val activeMembers = integrantes
@@ -46,12 +68,39 @@ object LiquidacionCalculator {
 
         for (mov in movimientosLiquidables) {
             val payerKey = emailKeyToCanonical[mov.pagadoPor.trim().lowercase()]
+            val parsedDetalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
+            val effectiveDetalle = when {
+                parsedDetalle.isNotEmpty() -> parsedDetalle
+
+                mov.tipoMovimiento == TipoMovimiento.GASTO &&
+                    mov.modoReparto == ModoReparto.PERSONAL -> {
+                    if (payerKey != null) mapOf(payerKey to 100.0) else continue
+                }
+
+                mov.tipoMovimiento == TipoMovimiento.GASTO &&
+                    (
+                        mov.modoReparto == ModoReparto.IGUALES ||
+                            mov.modoReparto == ModoReparto.CIEN_COMUN
+                        ) -> {
+                    if (applyEqualSplitFallback && activeMembers.isNotEmpty()) {
+                        RepartoCalculator.calcularDetalleReparto(
+                            modo = mov.modoReparto,
+                            integrantes = activeMembers,
+                            pagadoPorEmail = payerKey ?: mov.pagadoPor
+                        )
+                    } else {
+                        continue
+                    }
+                }
+
+                else -> continue
+            }
+
             if (payerKey != null) {
                 pagadoMap[payerKey] = (pagadoMap[payerKey] ?: 0.0) + mov.montoClp.toDouble()
             }
 
-            val detalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
-            for ((emailRaw, pct) in detalle) {
+            for ((emailRaw, pct) in effectiveDetalle) {
                 val canonical = emailKeyToCanonical[emailRaw.trim().lowercase()] ?: continue
                 val share = mov.montoClp.toDouble() * (pct / 100.0)
                 correspondeMap[canonical] = (correspondeMap[canonical] ?: 0.0) + share

@@ -342,4 +342,89 @@ class LiquidacionCalculatorTest {
         assertTrue(result.transferencias.isEmpty())
         assertTrue(result.saldos.all { kotlin.math.abs(it.saldoNetoClp) <= 2L })
     }
+
+    @Test
+    fun `gasto Individual sin Detalle_Reparto asigna 100 por ciento al pagador con saldo cero`() {
+        val miembros = listOf(
+            Integrante("nico@x.cl", "Nicolás"),
+            Integrante("dani@x.cl", "Daniela")
+        )
+        val movimientos = listOf(
+            Movimiento(
+                idUuid = "ind-1",
+                fecha = "2026-11-30",
+                mesAnio = "2026-11",
+                pagadoPor = "nico@x.cl",
+                categoria = "Supermercado",
+                descripcion = "Compra importada sin JSON",
+                moneda = Moneda.CLP,
+                montoOriginal = 50_000.0,
+                tipoCambio = 1.0,
+                montoClp = 50_000L,
+                modoReparto = ModoReparto.PERSONAL,
+                detalleRepartoJson = "",
+                registradoPor = "nico@x.cl",
+                tipoMovimiento = TipoMovimiento.GASTO
+            )
+        )
+
+        val result = LiquidacionCalculator.calcular(miembros, movimientos)
+        assertEquals(50_000L, result.saldos[0].pagadoClp)
+        assertEquals(50_000L, result.saldos[0].correspondeClp)
+        assertEquals(0L, result.saldos[0].saldoNetoClp)
+        assertEquals(0L, result.saldos[1].saldoNetoClp)
+        assertTrue(result.transferencias.isEmpty())
+        assertTrue(LiquidacionCalculator.findMissingEqualSplitMovimientos(movimientos).isEmpty())
+    }
+
+    @Test
+    fun `gasto en partes iguales sin detalle requiere confirmacion sin saldo fantasma`() {
+        val miembros = listOf(
+            Integrante("nico@x.cl", "Nicolás"),
+            Integrante("dani@x.cl", "Daniela")
+        )
+        val movimientos = listOf(
+            Movimiento(
+                idUuid = "eq-1",
+                fecha = "2026-11-30",
+                mesAnio = "2026-11",
+                pagadoPor = "nico@x.cl",
+                categoria = "Cuentas y Servicios",
+                descripcion = "Luz sin detalle",
+                moneda = Moneda.CLP,
+                montoOriginal = 40_000.0,
+                tipoCambio = 1.0,
+                montoClp = 40_000L,
+                modoReparto = ModoReparto.IGUALES,
+                detalleRepartoJson = "",
+                registradoPor = "nico@x.cl",
+                tipoMovimiento = TipoMovimiento.GASTO
+            )
+        )
+
+        // Sin confirmación: se detecta como pendiente y no genera saldo fantasma
+        assertEquals(1, LiquidacionCalculator.findMissingEqualSplitMovimientos(movimientos).size)
+        val beforeConfirm = LiquidacionCalculator.calcular(
+            integrantes = miembros,
+            movimientos = movimientos,
+            applyEqualSplitFallback = false
+        )
+        assertEquals(0L, beforeConfirm.saldos[0].pagadoClp)
+        assertEquals(0L, beforeConfirm.saldos[0].correspondeClp)
+        assertEquals(0L, beforeConfirm.saldos[0].saldoNetoClp)
+        assertTrue(beforeConfirm.transferencias.isEmpty())
+
+        // Con confirmación: se reparte 50/50 entre los integrantes actuales
+        val afterConfirm = LiquidacionCalculator.calcular(
+            integrantes = miembros,
+            movimientos = movimientos,
+            applyEqualSplitFallback = true
+        )
+        assertEquals(40_000L, afterConfirm.saldos[0].pagadoClp)
+        assertEquals(20_000L, afterConfirm.saldos[0].correspondeClp)
+        assertEquals(20_000L, afterConfirm.saldos[0].saldoNetoClp)
+        assertEquals(-20_000L, afterConfirm.saldos[1].saldoNetoClp)
+        assertEquals(1, afterConfirm.transferencias.size)
+        assertEquals(20_000L, afterConfirm.transferencias[0].montoClp)
+    }
 }

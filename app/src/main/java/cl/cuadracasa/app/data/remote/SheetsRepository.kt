@@ -652,6 +652,47 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
         bumpDataVersion()
     }
 
+    /**
+     * Completa en lote la columna L (Detalle_Reparto) de Movimientos para los UUID indicados.
+     */
+    suspend fun updateDetalleRepartoByUuids(
+        spreadsheetId: String,
+        detalleJsonByUuid: Map<String, String>
+    ): Int {
+        if (detalleJsonByUuid.isEmpty()) return 0
+        val normalizedTargets = detalleJsonByUuid.entries.associate { (uuid, json) ->
+            uuid.trim().lowercase() to json
+        }
+        val sheets = apiExecutor.sheets()
+        val updatedCount = apiExecutor.executeApi {
+            val response = sheets.spreadsheets().values()
+                .get(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!A2:A")
+                .execute()
+            val rows = response.getValues().orEmpty()
+            val updates = mutableListOf<ValueRange>()
+            rows.forEachIndexed { index, row ->
+                val uuid = row.getOrNull(0)?.toString()?.trim()?.lowercase().orEmpty()
+                val json = normalizedTargets[uuid] ?: return@forEachIndexed
+                val rowNumber = index + 2
+                updates.add(
+                    ValueRange()
+                        .setRange("${Constants.SHEET_MOVIMIENTOS}!L$rowNumber")
+                        .setValues(listOf(listOf(json)))
+                )
+            }
+            if (updates.isEmpty()) return@executeApi 0
+            updates.chunked(500).forEach { chunk ->
+                val request = BatchUpdateValuesRequest()
+                    .setValueInputOption("RAW")
+                    .setData(chunk)
+                sheets.spreadsheets().values().batchUpdate(spreadsheetId, request).execute()
+            }
+            updates.size
+        }
+        if (updatedCount > 0) bumpDataVersion()
+        return updatedCount
+    }
+
     private fun findMovimientoRowNumber(
         sheets: Sheets,
         spreadsheetId: String,
