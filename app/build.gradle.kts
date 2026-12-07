@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -8,22 +6,35 @@ plugins {
     alias(libs.plugins.hilt.android)
 }
 
-val localProps = Properties().apply {
+// Lectura directa línea por línea para tolerar rutas Windows con "\" sin escape en local.properties
+val localSigningProps: Map<String, String> = buildMap {
     val file = rootProject.file("local.properties")
     if (file.exists()) {
-        file.inputStream().use { load(it) }
+        file.readLines(Charsets.UTF_8).forEach { rawLine ->
+            val trimmed = rawLine.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("!")) return@forEach
+            val idx = trimmed.indexOf('=')
+            if (idx > 0) {
+                val key = trimmed.substring(0, idx).trim()
+                val value = trimmed.substring(idx + 1).trim()
+                put(key, value)
+            }
+        }
     }
 }
 
-val releaseStoreFilePath = localProps.getProperty("RELEASE_STORE_FILE")?.trim().orEmpty()
-val releaseStorePassword = localProps.getProperty("RELEASE_STORE_PASSWORD")?.trim().orEmpty()
-val releaseKeyAlias = localProps.getProperty("RELEASE_KEY_ALIAS")?.trim().orEmpty()
-val releaseKeyPassword = localProps.getProperty("RELEASE_KEY_PASSWORD")?.trim().orEmpty()
+val releaseStoreFilePath = localSigningProps["RELEASE_STORE_FILE"]
+    ?.replace("\\\\", "\\")
+    ?.replace("\\:", ":")
+    .orEmpty()
+val releaseStorePassword = localSigningProps["RELEASE_STORE_PASSWORD"].orEmpty()
+val releaseKeyAlias = localSigningProps["RELEASE_KEY_ALIAS"].orEmpty()
+val releaseKeyPassword = localSigningProps["RELEASE_KEY_PASSWORD"].orEmpty()
 val hasReleaseSigning = releaseStoreFilePath.isNotEmpty() &&
     releaseStorePassword.isNotEmpty() &&
     releaseKeyAlias.isNotEmpty() &&
     releaseKeyPassword.isNotEmpty() &&
-    file(releaseStoreFilePath).exists()
+    file(releaseStoreFilePath).isFile
 
 android {
     namespace = "cl.cuadracasa.app"
