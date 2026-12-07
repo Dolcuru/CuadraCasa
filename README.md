@@ -42,6 +42,29 @@ Al crear una planilla desde la app se generan exactamente 4 hojas:
 
 La deduplicación de movimientos en `SyncMovimientosWorker` se realiza leyendo `Movimientos!A2:N5000` al inicio del Worker, filtrando los `ID_UUID` ya existentes y luego ejecutando `values.append`. Este patrón (*leer y luego escribir*) **no es atómico entre dos dispositivos** que sincronicen exactamente al mismo tiempo el mismo UUID; dado que cada dispositivo genera un `UUID.randomUUID()` único por movimiento registrado localmente, es una limitación conocida y aceptable para el caso de uso del hogar.
 
+## Funcionalidad en Pausa: Detección Automática de Compras Bancarias
+
+El código base de detección automática de compras a partir de notificaciones bancarias permanece **dormido (inactivo)** en el repositorio a la espera de resolver la apelación / revisión de permisos sensibles en Google Play (y para evitar advertencias de Google Play Protect al distribuir APKs fuera de la tienda).
+
+- **Qué hace:** escucha notificaciones de apps bancarias y de pagos en Chile, extrae comercio, monto y moneda de forma 100% local en el dispositivo y crea sugerencias para prellenar un movimiento en **Registrar**.
+- **Por qué está inactivo hoy:**
+  - El `<service>` con `android.permission.BIND_NOTIFICATION_LISTENER_SERVICE` está comentado en `app/src/main/AndroidManifest.xml`, por lo que la app **no declara ni solicita** el permiso.
+  - En `ConfiguracionScreen.kt`, la tarjeta de acceso a notificaciones se oculta automáticamente mientras `BankNotificationAccessHelper.isListenerServiceRegistered(context)` devuelva `false`.
+  - En builds release con R8 (`isMinifyEnabled = true`), el servicio no referenciado queda excluido del binario final.
+- **Archivos incluidos (dormidos):**
+  - `app/src/main/java/cl/cuadracasa/app/data/notifications/BankNotificationListenerService.kt` — `NotificationListenerService` que filtra y procesa notificaciones bancarias entrantes.
+  - `app/src/main/java/cl/cuadracasa/app/data/notifications/BankNotificationAccessHelper.kt` — verifica si el servicio está registrado/habilitado y abre el ajuste de acceso a notificaciones del sistema.
+  - `app/src/main/java/cl/cuadracasa/app/domain/logic/BankNotificationParser.kt` — parser puro de texto para extraer comercio, monto y moneda (CLP/USD).
+  - `app/src/test/java/cl/cuadracasa/app/BankNotificationParserTest.kt` — tests unitarios del parser (activos en `:app:testDebugUnitTest`).
+- **Cómo reactivarlo en el futuro:**
+  1. Descomentar el bloque `<service android:name=".data.notifications.BankNotificationListenerService" ...>` en `app/src/main/AndroidManifest.xml`.
+  2. La tarjeta de configuración volverá a mostrarse automáticamente en **Ajustes**.
+  3. Antes de publicar en Google Play, declarar el uso de `NotificationListenerService` en Play Console y documentarlo explícitamente en `docs/privacidad.html`.
+
+## Guía de Diseño
+
+Los principios visuales, tokens de color, tipografía, superficies, microcopy y pisos mínimos de accesibilidad están documentados en [`DESIGN.md`](DESIGN.md).
+
 ## Compilación y Verificación Local
 
 ```bash
