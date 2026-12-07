@@ -38,10 +38,16 @@ import kotlinx.coroutines.launch
 
 private data class ResumenRemoteState(
     val sheetMovimientos: List<Movimiento> = emptyList(),
-    val presupuestoMesActual: List<PresupuestoItem> = emptyList(),
+    val presupuestoByMonth: Map<String, List<PresupuestoItem>> = emptyMap(),
     val integrantes: List<Integrante> = emptyList(),
     val isLoading: Boolean = false,
     val errorMessage: String? = null
+)
+
+private data class ResumenPeriodSelection(
+    val selectedYear: Int? = null,
+    val selectedMonth: String = DateTimeUtils.currentMonthSantiago(),
+    val wholeYear: Boolean = false
 )
 
 data class ResumenUiState(
@@ -67,51 +73,57 @@ class ResumenViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val remoteState = MutableStateFlow(ResumenRemoteState())
-    private val selectedMonth = MutableStateFlow(DateTimeUtils.currentMonthSantiago())
+    private val periodSelection = MutableStateFlow(ResumenPeriodSelection())
 
     private var lastLoadedAtMillis: Long = 0L
     private var lastConfigVersion: Long = -1L
     private var lastDataVersion: Long = -1L
-    private var userPickedMonth: Boolean = false
+    private var userPickedPeriod: Boolean = false
 
-    private val resumenBaseFlow = combine(
+    val uiState: StateFlow<ResumenUiState> = combine(
         remoteState,
-        pendingMovimientoDao.observePending()
-    ) { remote, pendingEntities ->
+        pendingMovimientoDao.observePending(),
+        periodSelection
+    ) { remote, pendingEntities, selection ->
         val pendingMovimientos = pendingEntities.map { it.toDomain() }
         val mergedMovimientos = ResumenCalculator.mergeMovimientos(
             sheetMovimientos = remote.sheetMovimientos,
             pendingMovimientos = pendingMovimientos
         )
+
+        val effectiveYear = selection.selectedYear
+        val effectiveWholeYear = effectiveYear != null && selection.wholeYear
+        val monthForBudget = if (effectiveWholeYear) "" else selection.selectedMonth
+        val budgetForMonth = remote.presupuestoByMonth[monthForBudget].orEmpty()
+
         val resumenData = ResumenCalculator.calcular(
             movimientos = mergedMovimientos,
-            presupuestoMesActual = remote.presupuestoMesActual,
-            integrantes = remote.integrantes
+            presupuestoMesActual = budgetForMonth,
+            integrantes = remote.integrantes,
+            selectedYear = effectiveYear,
+            selectedMonth = if (effectiveWholeYear) null else selection.selectedMonth,
+            wholeYear = effectiveWholeYear
         )
-        Triple(remote.isLoading, remote.errorMessage, resumenData)
-    }
 
-    val uiState: StateFlow<ResumenUiState> = combine(
-        resumenBaseFlow,
-        selectedMonth
-    ) { (isLoading, errorMessage, resumenData), currentSelectedMonth ->
-        val effectiveSelectedMonth = if (resumenData.historial12Meses.any {
-                it.mesAnio == currentSelectedMonth
-            }
-        ) {
-            currentSelectedMonth
+        val selectedDetail = if (resumenData.isWholeYear) {
+            ResumenMensual(
+                mesAnio = resumenData.currentMonth,
+                shortLabel = resumenData.selectedYear?.toString().orEmpty(),
+                fullLabel = resumenData.currentMonthLabel,
+                ingresosClp = resumenData.ingresosMesClp,
+                gastosClp = resumenData.gastosMesClp
+            )
         } else {
-            resumenData.currentMonth
+            resumenData.historial12Meses
+                .firstOrNull { it.mesAnio == resumenData.currentMonth }
+                ?: resumenData.historial12Meses.lastOrNull()
         }
-        val selectedDetail = resumenData.historial12Meses
-            .firstOrNull { it.mesAnio == effectiveSelectedMonth }
-            ?: resumenData.historial12Meses.lastOrNull()
 
         ResumenUiState(
-            isLoading = isLoading,
-            errorMessage = errorMessage,
+            isLoading = remote.isLoading,
+            errorMessage = remote.errorMessage,
             data = resumenData,
-            selectedMonth = effectiveSelectedMonth,
+            selectedMonth = resumenData.currentMonth,
             selectedMonthDetail = selectedDetail
         )
     }.onEach { state ->
@@ -139,9 +151,15 @@ class ResumenViewModel @Inject constructor(
                 .map { it.selectedResumenMonth }
                 .distinctUntilChanged()
                 .collect { month ->
-                    if (selectedMonth.value != month) {
-                        userPickedMonth = true
-                        selectedMonth.value = month
+                    val current = periodSelection.value
+                    if (month.length == 7 &&
+                        (current.wholeYear || current.selectedMonth != month)
+                    ) {
+                        userPickedPeriod = true
+                        periodSelection.value = current.copy(
+                            selectedMonth = month,
+                            wholeYear = false
+                        )
                     }
                 }
         }
@@ -150,9 +168,54 @@ class ResumenViewModel @Inject constructor(
         }
     }
 
+    fun onSelectLast12Months() {
+        userPickedPeriod = true
+        val currentMonth = DateTimeUtils.currentMonthSantiago()
+        val movs = remoteState.value.sheetMovimientos
+        val base = ResumenCalculator.calcular(
+            movimientos = movs,
+            presupuestoMesActual = emptyList(),
+            integrantes = emptyList()
+        )
+        val targetMonth = if (base.ingresosMesClp > 0L || base.gastosMesClp > 0L) {
+            currentMonth
+        } else {
+            ResumenCalculator.mostRecentActiveMonth(
+                movimientos = movs,
+                windowMonths = base.historial12Meses.map { it.mesAnio }
+            ) ?: currentMonth
+        }
+        periodSelection.value = ResumenPeriodSelection(
+            selectedYear = null,
+            selectedMonth = targetMonth,
+            wholeYear = false
+        )
+        topBarStateRepository.selectResumenMonth(targetMonth)
+    }
+
+    fun onSelectYear(year: Int) {
+        userPickedPeriod = true
+        periodSelection.value = ResumenPeriodSelection(
+            selectedYear = year,
+            selectedMonth = "$year-12",
+            wholeYear = true
+        )
+        topBarStateRepository.selectResumenMonth(year.toString())
+    }
+
+    fun onSelectWholeYear() {
+        val current = periodSelection.value
+        val year = current.selectedYear ?: return
+        userPickedPeriod = true
+        periodSelection.value = current.copy(wholeYear = true)
+        topBarStateRepository.selectResumenMonth(year.toString())
+    }
+
     fun onMonthSelected(mesAnio: String) {
-        userPickedMonth = true
-        selectedMonth.value = mesAnio
+        userPickedPeriod = true
+        periodSelection.update {
+            it.copy(selectedMonth = mesAnio, wholeYear = false)
+        }
         topBarStateRepository.selectResumenMonth(mesAnio)
     }
 
@@ -164,10 +227,12 @@ class ResumenViewModel @Inject constructor(
         onRequireReauth: ((onAuthorized: () -> Unit) -> Unit)?,
         force: Boolean
     ) {
-        if (!userPickedMonth) {
+        if (!userPickedPeriod) {
             val currentMonth = DateTimeUtils.currentMonthSantiago()
-            if (selectedMonth.value != currentMonth) {
-                selectedMonth.value = currentMonth
+            if (periodSelection.value.selectedMonth != currentMonth &&
+                periodSelection.value.selectedYear == null
+            ) {
+                periodSelection.update { it.copy(selectedMonth = currentMonth) }
             }
         }
         val now = System.currentTimeMillis()
@@ -194,10 +259,10 @@ class ResumenViewModel @Inject constructor(
                 preferencesRepository.getSpreadsheetId() ?: return@launchWithReauthRetry
             remoteState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
-                val (movimientos, presupuestoItems, integrantes) = coroutineScope {
+                val (movimientos, presupuestoResult, integrantes) = coroutineScope {
                     val movsDeferred = async { sheetsRepository.getMovimientos(spreadsheetId) }
                     val presupuestoDeferred = async {
-                        sheetsRepository.loadPresupuesto(spreadsheetId).currentMonthItems
+                        sheetsRepository.loadPresupuesto(spreadsheetId)
                     }
                     val configDeferred = async {
                         householdConfigRepository.getConfiguracion(spreadsheetId)
@@ -213,10 +278,32 @@ class ResumenViewModel @Inject constructor(
                 lastConfigVersion = householdConfigRepository.configVersion
                 lastDataVersion = sheetsRepository.dataVersion
 
+                // Si el usuario aún no eligió período y el mes calendario actual está en $0,
+                // enfocar automáticamente el mes más reciente con actividad en los últimos 12 meses
+                if (!userPickedPeriod && periodSelection.value.selectedYear == null) {
+                    val currentMonth = DateTimeUtils.currentMonthSantiago()
+                    val preview = ResumenCalculator.calcular(
+                        movimientos = movimientos,
+                        presupuestoMesActual = emptyList(),
+                        integrantes = emptyList()
+                    )
+                    if (preview.ingresosMesClp == 0L && preview.gastosMesClp == 0L) {
+                        val latestActive = ResumenCalculator.mostRecentActiveMonth(
+                            movimientos = movimientos,
+                            windowMonths = preview.historial12Meses.map { it.mesAnio }
+                        )
+                        if (latestActive != null && latestActive != currentMonth) {
+                            periodSelection.update {
+                                it.copy(selectedMonth = latestActive, wholeYear = false)
+                            }
+                        }
+                    }
+                }
+
                 remoteState.update {
                     it.copy(
                         sheetMovimientos = movimientos,
-                        presupuestoMesActual = presupuestoItems,
+                        presupuestoByMonth = presupuestoResult.itemsByMonth,
                         integrantes = integrantes,
                         isLoading = false,
                         errorMessage = null

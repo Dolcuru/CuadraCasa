@@ -258,6 +258,30 @@ fun DatosScreen(
                     }
                 }
 
+                if (uiState.availableYears.size > 1) {
+                    item {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            item(key = "year_all") {
+                                FilterChip(
+                                    selected = uiState.selectedYear == null,
+                                    onClick = { viewModel.onYearSelected(null) },
+                                    label = { Text("Todos los años") }
+                                )
+                            }
+                            items(uiState.availableYears, key = { "year_$it" }) { year ->
+                                FilterChip(
+                                    selected = uiState.selectedYear == year,
+                                    onClick = { viewModel.onYearSelected(year) },
+                                    label = { Text(year.toString()) }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (uiState.availableMonths.isNotEmpty()) {
                     item {
                         LazyRow(
@@ -527,7 +551,9 @@ private fun exportFilteredCsv(context: Context, uiState: DatosUiState, onError: 
         exportsDir.listFiles()?.forEach { oldFile ->
             if (oldFile.name.endsWith(".csv")) oldFile.delete()
         }
-        val fileName = MovimientosCsvExporter.buildFileName(uiState.selectedMonth)
+        val fileName = MovimientosCsvExporter.buildFileName(
+            uiState.selectedMonth ?: uiState.selectedYear?.toString()
+        )
         val csvFile = File(exportsDir, fileName)
         csvFile.writeText(csvContent, Charsets.UTF_8)
 

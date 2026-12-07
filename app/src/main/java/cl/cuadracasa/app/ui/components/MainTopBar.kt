@@ -104,9 +104,13 @@ fun MainTopBarSection(
     }
     val metrics = topBarState.metrics
     val monthTag = metrics.currentMonthLabel.ifBlank { "Mes actual" }
+    val isWholeYearSelected = metrics.selectedResumenMonth.length == 4 &&
+        metrics.selectedResumenMonth.all { it.isDigit() }
     val subtitleText = when {
-        metrics.monthlyExpenseClp != null ->
-            "Gasto del mes: ${ValidationUtils.formatClp(metrics.monthlyExpenseClp)}"
+        metrics.monthlyExpenseClp != null -> {
+            val label = if (isWholeYearSelected) "Gasto del año" else "Gasto del mes"
+            "$label: ${ValidationUtils.formatClp(metrics.monthlyExpenseClp)}"
+        }
 
         else -> monthTag
     }
@@ -292,7 +296,11 @@ private fun SmartUtilityStrip(
                     it.mesAnio == metrics.selectedResumenMonth
                 }
                 val label = selectedOption?.shortLabel
-                    ?: metrics.currentMonthLabel.take(3).ifBlank { metrics.selectedResumenMonth }
+                    ?: if (metrics.selectedResumenMonth.length == 4) {
+                        metrics.selectedResumenMonth
+                    } else {
+                        metrics.currentMonthLabel.take(3).ifBlank { metrics.selectedResumenMonth }
+                    }
                 Box {
                     UtilityChip(
                         text = label,

@@ -14,8 +14,10 @@ import cl.cuadracasa.app.domain.model.TransferenciaSugerida
 import com.google.api.services.sheets.v4.Sheets
 import com.google.api.services.sheets.v4.model.BatchUpdateValuesRequest
 import com.google.api.services.sheets.v4.model.ValueRange
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.floor
 import kotlin.math.roundToLong
 
 data class PresupuestoLoadResult(
@@ -46,6 +48,12 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
 
     companion object {
         private val FORMULA_PREFIXES = charArrayOf('=', '+', '-', '@')
+        private val SHEETS_SERIAL_EPOCH: LocalDate = LocalDate.of(1899, 12, 30)
+        private val ISO_DATE_PREFIX_REGEX = Regex("^(\\d{4})[-/](\\d{2})[-/](\\d{2}).*$")
+        private val DMY_DATE_REGEX = Regex("^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})$")
+        private val ISO_MONTH_REGEX = Regex("^(\\d{4})[-/](\\d{2})$")
+        private const val MIN_PLAUSIBLE_SERIAL_DATE = 20_000L // ~1954
+        private const val MAX_PLAUSIBLE_SERIAL_DATE = 90_000L // ~2146
 
         /**
          * Escapa textos de usuario antes de escribirlos en rangos con valueInputOption =
@@ -132,7 +140,7 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
         internal fun parsePresupuestoRow(rowNumber: Int, row: List<Any>): PresupuestoItem? {
             val categoria = row.getOrNull(0)?.toString()?.trim().orEmpty()
             if (categoria.isBlank()) return null
-            val mesRef = row.getOrNull(2)?.toString()?.trim()?.removePrefix("'").orEmpty()
+            val mesRef = parseSheetMesAnio(row.getOrNull(2))
             return PresupuestoItem(
                 rowNumber = rowNumber,
                 categoria = categoria,
@@ -159,10 +167,12 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
 
                 else -> ModoReparto.fromSheetValue(rawModoReparto)
             }
+            val fechaIso = parseSheetDateToIso(row.getOrNull(1))
+            val mesAnio = parseSheetMesAnio(row.getOrNull(2), fallbackFechaIso = fechaIso)
             return Movimiento(
                 idUuid = uuid,
-                fecha = row.getOrNull(1)?.toString()?.trim().orEmpty(),
-                mesAnio = row.getOrNull(2)?.toString()?.trim()?.removePrefix("'").orEmpty(),
+                fecha = fechaIso,
+                mesAnio = mesAnio,
                 pagadoPor = row.getOrNull(3)?.toString()?.trim().orEmpty(),
                 categoria = row.getOrNull(4)?.toString()?.trim().orEmpty(),
                 descripcion = row.getOrNull(5)?.toString()?.trim().orEmpty(),
@@ -175,6 +185,64 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
                 registradoPor = row.getOrNull(12)?.toString()?.trim().orEmpty(),
                 tipoMovimiento = tipoMovimiento
             )
+        }
+
+        /**
+         * Normaliza fechas leídas con UNFORMATTED_VALUE desde Google Sheets.
+         * Convierte seriales numéricos de Sheets/Excel (p. ej. 46356 -> "2026-11-30"),
+         * además de formatos DD/MM/YYYY y YYYY/MM/DD.
+         */
+        internal fun parseSheetDateToIso(cell: Any?): String {
+            parseSerialDate(cell)?.let { return it.toString() }
+            val raw = cell?.toString()?.trim()?.removePrefix("'").orEmpty()
+            if (raw.isBlank()) return ""
+            ISO_DATE_PREFIX_REGEX.matchEntire(raw)?.let { m ->
+                return "${m.groupValues[1]}-${m.groupValues[2]}-${m.groupValues[3]}"
+            }
+            DMY_DATE_REGEX.matchEntire(raw)?.let { m ->
+                val day = m.groupValues[1].toIntOrNull() ?: return raw
+                val month = m.groupValues[2].toIntOrNull() ?: return raw
+                val year = m.groupValues[3].toIntOrNull() ?: return raw
+                return runCatching { LocalDate.of(year, month, day).toString() }.getOrDefault(raw)
+            }
+            return raw
+        }
+
+        /**
+         * Normaliza Mes_Anio / Mes_Referencia a "YYYY-MM", tolerando seriales numéricos
+         * de Google Sheets (cuando se importa un CSV con conversión automática de fechas).
+         */
+        internal fun parseSheetMesAnio(cell: Any?, fallbackFechaIso: String = ""): String {
+            parseSerialDate(cell)?.let { d ->
+                return "%04d-%02d".format(d.year, d.monthValue)
+            }
+            val raw = cell?.toString()?.trim()?.removePrefix("'").orEmpty()
+            ISO_MONTH_REGEX.matchEntire(raw)?.let { m ->
+                return "${m.groupValues[1]}-${m.groupValues[2]}"
+            }
+            ISO_DATE_PREFIX_REGEX.matchEntire(raw)?.let { m ->
+                return "${m.groupValues[1]}-${m.groupValues[2]}"
+            }
+            if (fallbackFechaIso.length >= 7 &&
+                ISO_DATE_PREFIX_REGEX.matches(fallbackFechaIso)
+            ) {
+                return fallbackFechaIso.substring(0, 7)
+            }
+            return raw
+        }
+
+        private fun parseSerialDate(cell: Any?): LocalDate? {
+            val numeric = when (cell) {
+                is Number -> cell.toDouble().takeIf { it.isFinite() }
+
+                is String -> cell.trim().removePrefix("'").toDoubleOrNull()
+                    ?.takeIf { it.isFinite() }
+
+                else -> null
+            } ?: return null
+            val days = floor(numeric).toLong()
+            if (days !in MIN_PLAUSIBLE_SERIAL_DATE..MAX_PLAUSIBLE_SERIAL_DATE) return null
+            return runCatching { SHEETS_SERIAL_EPOCH.plusDays(days) }.getOrNull()
         }
 
         internal fun parseCellToDouble(cell: Any?): Double = when (cell) {

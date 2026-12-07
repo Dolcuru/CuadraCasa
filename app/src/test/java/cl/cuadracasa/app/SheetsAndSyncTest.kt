@@ -103,6 +103,35 @@ class SheetsAndSyncTest {
         assertEquals(ModoReparto.IGUALES, parsedUsd.modoReparto)
         assertEquals(TipoMovimiento.GASTO, parsedUsd.tipoMovimiento)
 
+        // Fechas seriales de Google Sheets (cuando se importa un CSV en la web con conversión
+        // automática): 46356 = 2026-11-30, 46327 = 2026-11-01
+        val serialDateRow = listOf<Any>(
+            "uuid-serial",
+            46356,
+            46327,
+            "ana@hogar.cl",
+            "Hogar/Mantención",
+            "Giro en cajero",
+            "CLP",
+            200_000,
+            1,
+            200_000,
+            "Individual",
+            "{}",
+            "ana@hogar.cl",
+            "GASTO"
+        )
+        val parsedSerial = requireNotNull(SheetsRepository.parseMovimientoRow(serialDateRow))
+        assertEquals("2026-11-30", parsedSerial.fecha)
+        assertEquals("2026-11", parsedSerial.mesAnio)
+
+        // También si Mes_Anio quedó con formato textual distinto, cae al mes de Fecha ISO
+        assertEquals(
+            "2026-11",
+            SheetsRepository.parseSheetMesAnio("nov-26", fallbackFechaIso = "2026-11-30")
+        )
+        assertEquals("2026-11-30", SheetsRepository.parseSheetDateToIso("30/11/2026"))
+
         // Fila legada de 13 columnas (sin columna N) y tipoCambio 0 -> debe caer a GASTO y tipoCambio 1.0
         val legacyRow = listOf<Any>(
             "uuid-legacy",

@@ -109,17 +109,59 @@ fun ResumenScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "Resumen familiar",
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        Text(
-                            text = data.currentMonthLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "Resumen familiar",
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Text(
+                                text = data.currentMonthLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (data.availableYears.isNotEmpty()) {
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                item(key = "period_last_12m") {
+                                    FilterChip(
+                                        selected = data.selectedYear == null,
+                                        onClick = viewModel::onSelectLast12Months,
+                                        label = {
+                                            Text(
+                                                text = "Últimos 12 meses",
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    )
+                                }
+                                items(
+                                    items = data.availableYears,
+                                    key = { "period_year_$it" }
+                                ) { year ->
+                                    FilterChip(
+                                        selected = data.selectedYear == year,
+                                        onClick = { viewModel.onSelectYear(year) },
+                                        label = {
+                                            Text(
+                                                text = year.toString(),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -134,7 +176,7 @@ fun ResumenScreen(
                         EmptyResumenCard(onNavigateToRegistrar = onNavigateToRegistrar)
                     }
                 } else {
-                    // 1. Tarjetas KPI del mes actual
+                    // 1. Tarjetas KPI del período seleccionado
                     item {
                         CurrentMonthKpiSection(data = data, isExpanded = isExpanded)
                     }
@@ -153,8 +195,11 @@ fun ResumenScreen(
                                 ) {
                                     TwelveMonthHistoryCard(
                                         historial = data.historial12Meses,
+                                        selectedYear = data.selectedYear,
+                                        isWholeYear = data.isWholeYear,
                                         selectedMonth = uiState.selectedMonth,
                                         selectedMonthDetail = uiState.selectedMonthDetail,
+                                        onSelectWholeYear = viewModel::onSelectWholeYear,
                                         onMonthSelected = viewModel::onMonthSelected
                                     )
                                     MemberIncomesCard(
@@ -174,17 +219,20 @@ fun ResumenScreen(
                             }
                         }
                     } else {
-                        // 2. Historia de los últimos 12 meses
+                        // 2. Historia mensual (últimos 12 meses o año seleccionado)
                         item {
                             TwelveMonthHistoryCard(
                                 historial = data.historial12Meses,
+                                selectedYear = data.selectedYear,
+                                isWholeYear = data.isWholeYear,
                                 selectedMonth = uiState.selectedMonth,
                                 selectedMonthDetail = uiState.selectedMonthDetail,
+                                onSelectWholeYear = viewModel::onSelectWholeYear,
                                 onMonthSelected = viewModel::onMonthSelected
                             )
                         }
 
-                        // 3. Indicadores del Presupuesto Familiar (mes actual)
+                        // 3. Indicadores del Presupuesto Familiar y categorías
                         item {
                             BudgetIndicatorsCard(
                                 data = data,
@@ -192,7 +240,7 @@ fun ResumenScreen(
                             )
                         }
 
-                        // 4. Aportes / Ingresos por integrante (mes actual)
+                        // 4. Aportes / Ingresos por integrante
                         item {
                             MemberIncomesCard(
                                 currentMonthLabel = data.currentMonthLabel,
@@ -372,7 +420,11 @@ private fun CurrentMonthKpiSection(data: ResumenFamiliarData, isExpanded: Boolea
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Balance neto del mes",
+                        text = if (data.isWholeYear) {
+                            "Balance neto del año"
+                        } else {
+                            "Balance neto del mes"
+                        },
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.weight(1f)
                     )
@@ -434,8 +486,11 @@ private fun CurrentMonthKpiSection(data: ResumenFamiliarData, isExpanded: Boolea
 @Composable
 private fun TwelveMonthHistoryCard(
     historial: List<ResumenMensual>,
+    selectedYear: Int?,
+    isWholeYear: Boolean,
     selectedMonth: String,
     selectedMonthDetail: ResumenMensual?,
+    onSelectWholeYear: () -> Unit,
     onMonthSelected: (String) -> Unit
 ) {
     val semanticColors = MaterialTheme.semanticColors
@@ -443,10 +498,15 @@ private fun TwelveMonthHistoryCard(
     val highlightColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val monthRowState = rememberLazyListState()
 
-    LaunchedEffect(selectedMonth, historial) {
-        val selectedIndex = historial.indexOfFirst { it.mesAnio == selectedMonth }
-        if (selectedIndex >= 0) {
-            monthRowState.animateScrollToItem(selectedIndex)
+    LaunchedEffect(selectedMonth, isWholeYear, historial) {
+        if (isWholeYear) {
+            monthRowState.animateScrollToItem(0)
+        } else {
+            val selectedIndex = historial.indexOfFirst { it.mesAnio == selectedMonth }
+            if (selectedIndex >= 0) {
+                val targetIdx = if (selectedYear != null) selectedIndex + 1 else selectedIndex
+                monthRowState.animateScrollToItem(targetIdx)
+            }
         }
     }
 
@@ -467,7 +527,7 @@ private fun TwelveMonthHistoryCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "Últimos 12 meses",
+                    text = if (selectedYear != null) "Año $selectedYear" else "Últimos 12 meses",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier
                         .align(Alignment.CenterVertically)
@@ -584,14 +644,29 @@ private fun TwelveMonthHistoryCard(
                     }
                 }
 
-                // Selector accesible y desplazable de los 12 meses (>= 48dp touch target, >= 8dp gap)
+                // Selector accesible y desplazable de los 12 meses (y Todo <Año> si hay año activo)
                 LazyRow(
                     state = monthRowState,
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (selectedYear != null) {
+                        item(key = "whole_year_$selectedYear") {
+                            FilterChip(
+                                selected = isWholeYear,
+                                onClick = onSelectWholeYear,
+                                label = {
+                                    Text(
+                                        text = "Todo $selectedYear",
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            )
+                        }
+                    }
                     items(items = historial, key = { it.mesAnio }) { month ->
-                        val isSelected = month.mesAnio == selectedMonth
+                        val isSelected = !isWholeYear && month.mesAnio == selectedMonth
                         val chipDescription =
                             "${month.fullLabel}: ingresos " +
                                 "${ValidationUtils.formatClp(month.ingresosClp)}, gastos " +
@@ -745,151 +820,159 @@ private fun BudgetIndicatorsCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Indicadores del presupuesto",
+                text = if (data.isWholeYear) {
+                    "Gastos por categoría y comparativa"
+                } else {
+                    "Indicadores del presupuesto"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() }
             )
 
-            // Ejecución del presupuesto vs avance de días del mes
-            val execPct = data.porcentajeEjecutadoPresupuesto
-            val timeProgressFraction = (data.monthTimeProgressPct / 100.0).toFloat().coerceIn(
-                0f,
-                1f
-            )
-            val execProgressFraction = ((execPct ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
             val semanticColors = MaterialTheme.semanticColors
-            val barColor = when {
-                execPct == null -> MaterialTheme.colorScheme.primary
-                execPct > 100.0 -> semanticColors.negative
-                execPct >= 80.0 -> semanticColors.warning
-                else -> semanticColors.positive
-            }
-            val trackColor = MaterialTheme.colorScheme.surfaceVariant
-            val markerColor = MaterialTheme.colorScheme.onSurface
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = if (execPct != null) {
-                            "Ejecutado ${ValidationUtils.formatPercent(execPct)}%"
-                        } else {
-                            "Sin presupuesto definido este mes"
-                        },
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    val dayText = if (execPct != null) {
-                        "Día ${data.dayOfMonth}/${data.daysInMonth} " +
-                            "(${ValidationUtils.formatPercent(data.monthTimeProgressPct)}%)"
-                    } else {
-                        "Día ${data.dayOfMonth} de ${data.daysInMonth}"
-                    }
-                    Text(
-                        text = dayText,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            if (!data.isWholeYear) {
+                // Ejecución del presupuesto vs avance de días del mes
+                val execPct = data.porcentajeEjecutadoPresupuesto
+                val timeProgressFraction = (data.monthTimeProgressPct / 100.0).toFloat().coerceIn(
+                    0f,
+                    1f
+                )
+                val execProgressFraction = ((execPct ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
+                val barColor = when {
+                    execPct == null -> MaterialTheme.colorScheme.primary
+                    execPct > 100.0 -> semanticColors.negative
+                    execPct >= 80.0 -> semanticColors.warning
+                    else -> semanticColors.positive
                 }
+                val trackColor = MaterialTheme.colorScheme.surfaceVariant
+                val markerColor = MaterialTheme.colorScheme.onSurface
 
-                if (execPct != null) {
-                    val progressDescription =
-                        "Ejecución del presupuesto: ${ValidationUtils.formatPercent(execPct)}%. " +
-                            "Avance del mes: ${ValidationUtils.formatPercent(
-                                data.monthTimeProgressPct
-                            )}%."
-                    // Barra de progreso con marcador visual del avance de días del mes
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(16.dp)
-                            .semantics {
-                                contentDescription = progressDescription
-                                progressBarRangeInfo = ProgressBarRangeInfo(
-                                    current = execProgressFraction,
-                                    range = 0f..1f
-                                )
-                            }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        val barTop = 3.dp.toPx()
-                        val barHeight = size.height - 6.dp.toPx()
-                        val radius = CornerRadius(barHeight / 2f, barHeight / 2f)
-
-                        drawRoundRect(
-                            color = trackColor,
-                            topLeft = Offset(0f, barTop),
-                            size = Size(size.width, barHeight),
-                            cornerRadius = radius
+                        Text(
+                            text = if (execPct != null) {
+                                "Ejecutado ${ValidationUtils.formatPercent(execPct)}%"
+                            } else {
+                                "Sin presupuesto definido este mes"
+                            },
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = FontWeight.SemiBold
                         )
-                        if (execProgressFraction > 0f) {
+                        val dayText = if (execPct != null) {
+                            "Día ${data.dayOfMonth}/${data.daysInMonth} " +
+                                "(${ValidationUtils.formatPercent(data.monthTimeProgressPct)}%)"
+                        } else {
+                            "Día ${data.dayOfMonth} de ${data.daysInMonth}"
+                        }
+                        Text(
+                            text = dayText,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (execPct != null) {
+                        val progressDescription =
+                            "Ejecución del presupuesto: ${ValidationUtils.formatPercent(
+                                execPct
+                            )}%. " +
+                                "Avance del mes: ${ValidationUtils.formatPercent(
+                                    data.monthTimeProgressPct
+                                )}%."
+                        // Barra de progreso con marcador visual del avance de días del mes
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(16.dp)
+                                .semantics {
+                                    contentDescription = progressDescription
+                                    progressBarRangeInfo = ProgressBarRangeInfo(
+                                        current = execProgressFraction,
+                                        range = 0f..1f
+                                    )
+                                }
+                        ) {
+                            val barTop = 3.dp.toPx()
+                            val barHeight = size.height - 6.dp.toPx()
+                            val radius = CornerRadius(barHeight / 2f, barHeight / 2f)
+
                             drawRoundRect(
-                                color = barColor,
+                                color = trackColor,
                                 topLeft = Offset(0f, barTop),
-                                size = Size(size.width * execProgressFraction, barHeight),
+                                size = Size(size.width, barHeight),
                                 cornerRadius = radius
                             )
+                            if (execProgressFraction > 0f) {
+                                drawRoundRect(
+                                    color = barColor,
+                                    topLeft = Offset(0f, barTop),
+                                    size = Size(size.width * execProgressFraction, barHeight),
+                                    cornerRadius = radius
+                                )
+                            }
+                            // Marcador vertical de avance del mes
+                            val markerX = (size.width * timeProgressFraction)
+                                .coerceIn(2.dp.toPx(), size.width - 2.dp.toPx())
+                            drawLine(
+                                color = markerColor,
+                                start = Offset(markerX, 0f),
+                                end = Offset(markerX, size.height),
+                                strokeWidth = 2.5.dp.toPx()
+                            )
                         }
-                        // Marcador vertical de avance del mes
-                        val markerX = (size.width * timeProgressFraction)
-                            .coerceIn(2.dp.toPx(), size.width - 2.dp.toPx())
-                        drawLine(
-                            color = markerColor,
-                            start = Offset(markerX, 0f),
-                            end = Offset(markerX, size.height),
-                            strokeWidth = 2.5.dp.toPx()
-                        )
-                    }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Presupuestado: ${ValidationUtils.formatClp(
-                                data.totalPresupuestadoClp
-                            )}",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = if (data.disponiblePresupuestoClp >= 0L) {
-                                "Disponible: ${ValidationUtils.formatClp(
-                                    data.disponiblePresupuestoClp
-                                )}"
-                            } else {
-                                "Excedido: ${ValidationUtils.formatClp(
-                                    abs(data.disponiblePresupuestoClp)
-                                )}"
-                            },
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.End,
-                            color = if (data.disponiblePresupuestoClp >= 0L) {
-                                semanticColors.positive
-                            } else {
-                                semanticColors.negative
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Presupuestado: ${ValidationUtils.formatClp(
+                                    data.totalPresupuestadoClp
+                                )}",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = if (data.disponiblePresupuestoClp >= 0L) {
+                                    "Disponible: ${ValidationUtils.formatClp(
+                                        data.disponiblePresupuestoClp
+                                    )}"
+                                } else {
+                                    "Excedido: ${ValidationUtils.formatClp(
+                                        abs(data.disponiblePresupuestoClp)
+                                    )}"
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.End,
+                                color = if (data.disponiblePresupuestoClp >= 0L) {
+                                    semanticColors.positive
+                                } else {
+                                    semanticColors.negative
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
+
+                HorizontalDivider()
             }
 
-            HorizontalDivider()
-
-            // Categorías con mayor gasto del mes (Top 3 expandible a todas)
+            // Categorías con mayor gasto del período (Top 3 expandible a todas)
             var showAllCategories by rememberSaveable { mutableStateOf(false) }
             val allCategories = data.todasCategoriasGasto
             val visibleCategories = if (showAllCategories) {
@@ -924,7 +1007,7 @@ private fun BudgetIndicatorsCard(
             }
             if (visibleCategories.isEmpty()) {
                 Text(
-                    text = "Sin gastos registrados en el mes actual.",
+                    text = "Sin gastos registrados en este período.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -933,6 +1016,7 @@ private fun BudgetIndicatorsCard(
                     visibleCategories.forEach { cat ->
                         TopCategoryRow(
                             item = cat,
+                            isWholeYear = data.isWholeYear,
                             onClick = { onCategoryClick(cat.categoria, data.currentMonth) }
                         )
                     }
@@ -941,7 +1025,7 @@ private fun BudgetIndicatorsCard(
 
             HorizontalDivider()
 
-            // Comparación vs mes anterior y promedio mensual 12 meses
+            // Comparación vs período anterior y promedio mensual
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -951,7 +1035,7 @@ private fun BudgetIndicatorsCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "Vs. mes anterior",
+                        text = if (data.isWholeYear) "Vs. año anterior" else "Vs. mes anterior",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -973,7 +1057,11 @@ private fun BudgetIndicatorsCard(
                             val sign = if (pct > 0.0) "+" else ""
                             "$sign${ValidationUtils.formatPercent(pct)}% " +
                                 "(ant: ${ValidationUtils.formatClp(data.gastosMesAnteriorClp)})"
-                        } ?: "Sin gastos el mes anterior",
+                        } ?: if (data.isWholeYear) {
+                            "Sin gastos el año anterior"
+                        } else {
+                            "Sin gastos el mes anterior"
+                        },
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFeatureSettings = "tnum"
                         ),
@@ -987,7 +1075,11 @@ private fun BudgetIndicatorsCard(
                     horizontalAlignment = Alignment.End
                 ) {
                     Text(
-                        text = "Promedio mensual (12m)",
+                        text = if (data.selectedYear != null) {
+                            "Promedio mensual (${data.selectedYear})"
+                        } else {
+                            "Promedio mensual (12m)"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.End
@@ -1016,7 +1108,7 @@ private fun BudgetIndicatorsCard(
 }
 
 @Composable
-private fun TopCategoryRow(item: CategoriaGastoResumen, onClick: () -> Unit) {
+private fun TopCategoryRow(item: CategoriaGastoResumen, isWholeYear: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1067,7 +1159,7 @@ private fun TopCategoryRow(item: CategoriaGastoResumen, onClick: () -> Unit) {
             }
             Text(
                 text = "${ValidationUtils.formatPercent(item.porcentajeDelGastoTotal)}% " +
-                    "del gasto del mes",
+                    if (isWholeYear) "del gasto del año" else "del gasto del mes",
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontFeatureSettings = "tnum"
                 ),

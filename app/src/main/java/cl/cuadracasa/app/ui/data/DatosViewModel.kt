@@ -48,6 +48,7 @@ data class DatosUiState(
     val expenseCategories: List<String> = Constants.DEFAULT_CATEGORIES,
     val incomeCategories: List<String> = Constants.INCOME_CATEGORIES,
     val selectedFilter: MovimientoFilter = MovimientoFilter.TODOS,
+    val selectedYear: Int? = null,
     val selectedMonth: String? = null,
     val selectedPayerEmail: String? = null,
     val sortOrder: DatosSortOrder = DatosSortOrder.RECIENTES,
@@ -70,11 +71,38 @@ data class DatosUiState(
         return emails.joinToString(", ") { displayNameFor(it) }
     }
 
-    val availableMonths: List<String> by lazy {
+    val availableYears: List<Int> by lazy {
         buildSet {
-            pendingMovimientos.forEach { if (it.mesAnio.isNotBlank()) add(it.mesAnio) }
-            syncedMovimientos.forEach { if (it.mesAnio.isNotBlank()) add(it.mesAnio) }
-            selectedMonth?.takeIf { it.isNotBlank() }?.let { add(it) }
+            pendingMovimientos.forEach {
+                it.mesAnio.take(4).toIntOrNull()?.let { y -> add(y) }
+            }
+            syncedMovimientos.forEach {
+                it.mesAnio.take(4).toIntOrNull()?.let { y -> add(y) }
+            }
+            selectedYear?.let { add(it) }
+        }.sortedDescending()
+    }
+
+    val availableMonths: List<String> by lazy {
+        val yearPrefix = selectedYear?.let { "$it-" }
+        buildSet {
+            pendingMovimientos.forEach {
+                if (it.mesAnio.isNotBlank() &&
+                    (yearPrefix == null || it.mesAnio.startsWith(yearPrefix))
+                ) {
+                    add(it.mesAnio)
+                }
+            }
+            syncedMovimientos.forEach {
+                if (it.mesAnio.isNotBlank() &&
+                    (yearPrefix == null || it.mesAnio.startsWith(yearPrefix))
+                ) {
+                    add(it.mesAnio)
+                }
+            }
+            selectedMonth?.takeIf {
+                it.isNotBlank() && (yearPrefix == null || it.startsWith(yearPrefix))
+            }?.let { add(it) }
         }.sortedDescending()
     }
 
@@ -120,17 +148,24 @@ data class DatosUiState(
     }
 
     val hasActiveFilters: Boolean
-        get() = selectedMonth != null ||
+        get() = selectedYear != null ||
+            selectedMonth != null ||
             selectedPayerEmail != null ||
             selectedFilter != MovimientoFilter.TODOS ||
             sortOrder != DatosSortOrder.RECIENTES ||
             searchQuery.isNotBlank()
 
     private fun applyFilters(source: List<Movimiento>): List<Movimiento> {
-        val byMonth = if (selectedMonth.isNullOrBlank()) {
+        val byYear = if (selectedYear == null) {
             source
         } else {
-            source.filter { it.mesAnio == selectedMonth }
+            val prefix = "$selectedYear-"
+            source.filter { it.mesAnio.startsWith(prefix) }
+        }
+        val byMonth = if (selectedMonth.isNullOrBlank()) {
+            byYear
+        } else {
+            byYear.filter { it.mesAnio == selectedMonth }
         }
         val byPayer = if (selectedPayerEmail.isNullOrBlank()) {
             byMonth
@@ -222,10 +257,14 @@ class DatosViewModel @Inject constructor(
                 if (pending != null) {
                     val request = crossTabNavigationRepository.consumeDatosFilter()
                     if (request != null) {
+                        val reqPeriod = request.month?.trim().orEmpty()
+                        val reqYear = reqPeriod.take(4).toIntOrNull()
+                        val reqMonth = reqPeriod.takeIf { it.length == 7 && it[4] == '-' }
                         _uiState.update {
                             it.copy(
                                 searchQuery = request.searchQuery,
-                                selectedMonth = request.month,
+                                selectedYear = reqYear,
+                                selectedMonth = reqMonth,
                                 selectedPayerEmail = null,
                                 selectedFilter = request.filter,
                                 sortOrder = DatosSortOrder.RECIENTES
@@ -242,6 +281,15 @@ class DatosViewModel @Inject constructor(
 
     fun onFilterSelected(filter: MovimientoFilter) {
         _uiState.update { it.copy(selectedFilter = filter) }
+    }
+
+    fun onYearSelected(year: Int?) {
+        _uiState.update { state ->
+            val keepMonth = state.selectedMonth?.takeIf {
+                year == null || it.startsWith("$year-")
+            }
+            state.copy(selectedYear = year, selectedMonth = keepMonth)
+        }
     }
 
     fun onMonthSelected(month: String?) {
@@ -263,6 +311,7 @@ class DatosViewModel @Inject constructor(
     fun clearFilters() {
         _uiState.update {
             it.copy(
+                selectedYear = null,
                 selectedMonth = null,
                 selectedPayerEmail = null,
                 selectedFilter = MovimientoFilter.TODOS,

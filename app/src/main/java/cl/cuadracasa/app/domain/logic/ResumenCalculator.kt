@@ -54,7 +54,10 @@ data class ResumenFamiliarData(
     val variacionVsMesAnteriorPct: Double?,
     val promedioMensualGastos12MesesClp: Long,
     val mesesConActividadGastos: Int,
-    val aportesPorIntegrante: List<AporteIntegranteResumen>
+    val aportesPorIntegrante: List<AporteIntegranteResumen>,
+    val isWholeYear: Boolean = false,
+    val selectedYear: Int? = null,
+    val availableYears: List<Int> = emptyList()
 )
 
 object ResumenCalculator {
@@ -93,43 +96,53 @@ object ResumenCalculator {
     }
 
     /**
-     * Calcula todos los KPIs, serie cronológica de 12 meses, indicadores de presupuesto
-     * y aportes por integrante usando la fecha actual de America/Santiago (inyectable en tests).
+     * Devuelve los años con al menos un movimiento registrado, ordenados del más reciente al
+     * más antiguo.
+     */
+    fun availableYears(movimientos: List<Movimiento>): List<Int> = movimientos
+        .mapNotNull { resolveMesAnio(it).take(4).toIntOrNull() }
+        .filter { it in 1990..2150 }
+        .distinct()
+        .sortedDescending()
+
+    /**
+     * Devuelve el mes más reciente (YYYY-MM) que tiene algún movimiento dentro de [windowMonths],
+     * o `null` si ninguno de esos meses tiene movimientos.
+     */
+    fun mostRecentActiveMonth(movimientos: List<Movimiento>, windowMonths: List<String>): String? {
+        val activeSet = movimientos.mapTo(HashSet()) { resolveMesAnio(it) }
+        return windowMonths.lastOrNull { it in activeSet }
+    }
+
+    /**
+     * Calcula todos los KPIs, serie cronológica de 12 meses (últimos 12 meses rodantes o los 12
+     * meses de [selectedYear]), indicadores de presupuesto y aportes por integrante.
+     *
+     * Cuando [selectedMonth] se indica, las tarjetas KPI, categorías, comparación y aportes se
+     * calculan sobre ese mes. Cuando [selectedYear] != null y [wholeYear] == true, se calcula el
+     * acumulado completo de ese año.
      */
     fun calcular(
         movimientos: List<Movimiento>,
         presupuestoMesActual: List<PresupuestoItem>,
         integrantes: List<Integrante>,
-        today: LocalDate = DateTimeUtils.todaySantiago()
+        today: LocalDate = DateTimeUtils.todaySantiago(),
+        selectedYear: Int? = null,
+        selectedMonth: String? = null,
+        wholeYear: Boolean = false
     ): ResumenFamiliarData {
-        val currentYm = YearMonth.from(today)
-        val currentMonth = currentYm.format(monthFormatter)
-        val previousMonth = currentYm.minusMonths(1).format(monthFormatter)
-        val dayOfMonth = today.dayOfMonth
-        val daysInMonth = currentYm.lengthOfMonth()
-        val monthTimeProgressPct = (dayOfMonth.toDouble() / daysInMonth.toDouble()) * 100.0
-
+        val todayYm = YearMonth.from(today)
         val movsByMonth = movimientos.groupBy { resolveMesAnio(it) }
-        val currentMonthMovs = movsByMonth[currentMonth].orEmpty()
+        val years = availableYears(movimientos)
 
-        val ingresosMesClp = currentMonthMovs
-            .filter { it.tipoMovimiento == TipoMovimiento.INGRESO }
-            .sumOf { it.montoClp }
-
-        val gastosMesMovs = currentMonthMovs
-            .filter { it.tipoMovimiento == TipoMovimiento.GASTO }
-        val gastosMesClp = gastosMesMovs.sumOf { it.montoClp }
-
-        val balanceNetoMesClp = ingresosMesClp - gastosMesClp
-        val tasaAhorroPct = if (ingresosMesClp > 0L) {
-            (balanceNetoMesClp.toDouble() / ingresosMesClp.toDouble()) * 100.0
+        // Serie de 12 meses: Ene..Dic del año elegido, o últimos 12 meses rodantes
+        val seriesYearMonths = if (selectedYear != null) {
+            (1..12).map { monthNum -> YearMonth.of(selectedYear, monthNum) }
         } else {
-            null
+            (11 downTo 0).map { offset -> todayYm.minusMonths(offset.toLong()) }
         }
 
-        // Serie cronológica exacta de los últimos 12 meses consecutivos hasta currentYm
-        val historial12Meses = (11 downTo 0).map { offset ->
-            val ym = currentYm.minusMonths(offset.toLong())
+        val historial12Meses = seriesYearMonths.map { ym ->
             val key = ym.format(monthFormatter)
             val monthMovs = movsByMonth[key].orEmpty()
             val ing = monthMovs
@@ -147,9 +160,90 @@ object ResumenCalculator {
             )
         }
 
-        // Presupuesto familiar (mes actual)
-        val currentBudgets = presupuestoMesActual.filter {
-            it.mesReferencia.isBlank() || it.mesReferencia == currentMonth
+        val isWholeYearView = selectedYear != null && wholeYear
+        val seriesKeys = historial12Meses.map { it.mesAnio }.toSet()
+
+        val focusYm: YearMonth = if (!isWholeYearView) {
+            val requested = selectedMonth?.trim()?.takeIf { it in seriesKeys }
+                ?.let { runCatching { YearMonth.parse(it, monthFormatter) }.getOrNull() }
+            requested ?: if (selectedYear == null) {
+                todayYm
+            } else {
+                val activeInYear = historial12Meses.lastOrNull {
+                    it.ingresosClp > 0L || it.gastosClp > 0L
+                }?.mesAnio
+                activeInYear?.let {
+                    runCatching { YearMonth.parse(it, monthFormatter) }.getOrNull()
+                }
+                    ?: YearMonth.of(selectedYear, 12)
+            }
+        } else {
+            todayYm
+        }
+
+        val currentMonth = if (isWholeYearView) {
+            selectedYear.toString()
+        } else {
+            focusYm.format(monthFormatter)
+        }
+        val currentMonthLabel = if (isWholeYearView) {
+            "Año $selectedYear"
+        } else {
+            "${fullSpanishMonth(focusYm.month)} ${focusYm.year}"
+        }
+
+        val (dayOfMonth, daysInMonth) = when {
+            isWholeYearView && selectedYear == today.year ->
+                today.dayOfYear to today.lengthOfYear()
+
+            isWholeYearView && selectedYear < today.year -> {
+                val total = LocalDate.of(selectedYear, 1, 1).lengthOfYear()
+                total to total
+            }
+
+            isWholeYearView -> 0 to LocalDate.of(selectedYear, 1, 1).lengthOfYear()
+
+            focusYm == todayYm -> today.dayOfMonth to focusYm.lengthOfMonth()
+
+            focusYm.isBefore(todayYm) -> focusYm.lengthOfMonth() to focusYm.lengthOfMonth()
+
+            else -> 0 to focusYm.lengthOfMonth()
+        }
+        val monthTimeProgressPct = if (daysInMonth > 0) {
+            (dayOfMonth.toDouble() / daysInMonth.toDouble()) * 100.0
+        } else {
+            0.0
+        }
+
+        val focusMovs = if (isWholeYearView) {
+            val prefix = "$selectedYear-"
+            movimientos.filter { resolveMesAnio(it).startsWith(prefix) }
+        } else {
+            movsByMonth[currentMonth].orEmpty()
+        }
+
+        val ingresosMesClp = focusMovs
+            .filter { it.tipoMovimiento == TipoMovimiento.INGRESO }
+            .sumOf { it.montoClp }
+
+        val gastosMesMovs = focusMovs
+            .filter { it.tipoMovimiento == TipoMovimiento.GASTO }
+        val gastosMesClp = gastosMesMovs.sumOf { it.montoClp }
+
+        val balanceNetoMesClp = ingresosMesClp - gastosMesClp
+        val tasaAhorroPct = if (ingresosMesClp > 0L) {
+            (balanceNetoMesClp.toDouble() / ingresosMesClp.toDouble()) * 100.0
+        } else {
+            null
+        }
+
+        // Presupuesto familiar (solo aplica a vista mensual; en acumulado anual no hay presupuesto anual)
+        val currentBudgets = if (isWholeYearView) {
+            emptyList()
+        } else {
+            presupuestoMesActual.filter {
+                it.mesReferencia.isBlank() || it.mesReferencia == currentMonth
+            }
         }
         val totalPresupuestadoClp = currentBudgets.sumOf { it.presupuestoMensualClp }
         val disponiblePresupuestoClp = totalPresupuestadoClp - gastosMesClp
@@ -197,11 +291,22 @@ object ResumenCalculator {
             }
         val topCategoriasGasto = todasCategoriasGasto.take(3)
 
-        // Comparación vs mes anterior y promedio mensual en los últimos 12 meses con actividad
-        val gastosMesAnteriorClp = movsByMonth[previousMonth]
-            .orEmpty()
-            .filter { it.tipoMovimiento == TipoMovimiento.GASTO }
-            .sumOf { it.montoClp }
+        // Comparación vs período anterior (mes anterior o año anterior) y promedio mensual
+        val gastosMesAnteriorClp = if (isWholeYearView) {
+            val prevYearPrefix = "${selectedYear - 1}-"
+            movimientos
+                .filter {
+                    resolveMesAnio(it).startsWith(prevYearPrefix) &&
+                        it.tipoMovimiento == TipoMovimiento.GASTO
+                }
+                .sumOf { it.montoClp }
+        } else {
+            val previousMonth = focusYm.minusMonths(1).format(monthFormatter)
+            movsByMonth[previousMonth]
+                .orEmpty()
+                .filter { it.tipoMovimiento == TipoMovimiento.GASTO }
+                .sumOf { it.montoClp }
+        }
 
         val variacionVsMesAnteriorClp = gastosMesClp - gastosMesAnteriorClp
         val variacionVsMesAnteriorPct = if (gastosMesAnteriorClp > 0L) {
@@ -221,11 +326,11 @@ object ResumenCalculator {
             0L
         }
 
-        // Aportes / Ingresos por integrante activo de Configuracion durante el mes actual
+        // Aportes / Ingresos por integrante activo de Configuracion durante el período enfocado
         val activeMembers = integrantes
             .filter { it.email.isNotBlank() }
             .distinctBy { it.email.trim().lowercase() }
-        val incomeByEmailLower = currentMonthMovs
+        val incomeByEmailLower = focusMovs
             .filter { it.tipoMovimiento == TipoMovimiento.INGRESO }
             .groupBy { it.pagadoPor.trim().lowercase() }
             .mapValues { (_, list) -> list.sumOf { it.montoClp } }
@@ -257,7 +362,7 @@ object ResumenCalculator {
 
         return ResumenFamiliarData(
             currentMonth = currentMonth,
-            currentMonthLabel = "${fullSpanishMonth(currentYm.month)} ${currentYm.year}",
+            currentMonthLabel = currentMonthLabel,
             dayOfMonth = dayOfMonth,
             daysInMonth = daysInMonth,
             monthTimeProgressPct = monthTimeProgressPct,
@@ -277,7 +382,10 @@ object ResumenCalculator {
             variacionVsMesAnteriorPct = variacionVsMesAnteriorPct,
             promedioMensualGastos12MesesClp = promedioMensualGastos12MesesClp,
             mesesConActividadGastos = activeExpenseMonths.size,
-            aportesPorIntegrante = aportesOrdenados
+            aportesPorIntegrante = aportesOrdenados,
+            isWholeYear = isWholeYearView,
+            selectedYear = selectedYear,
+            availableYears = years
         )
     }
 

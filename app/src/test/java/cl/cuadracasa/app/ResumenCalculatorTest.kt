@@ -359,4 +359,91 @@ class ResumenCalculatorTest {
         assertEquals("Enero 2026", ResumenCalculator.formatMonthLabel("2026-01"))
         assertEquals("invalido", ResumenCalculator.formatMonthLabel("invalido"))
     }
+
+    @Test
+    fun `KPIs y categorias responden al mes seleccionado y soporta filtro anual y Todo Anio`() {
+        val today = LocalDate.of(2026, 12, 6)
+        val integrantes = listOf(Integrante("ana@hogar.cl", "Ana"))
+        val movimientos = listOf(
+            mov("y25_1", "2025-03-10", "2025-03", categoria = "Salud", montoClp = 120_000L),
+            mov(
+                "y25_2",
+                "2025-03-15",
+                "2025-03",
+                categoria = "Sueldo",
+                montoClp = 800_000L,
+                tipo = TipoMovimiento.INGRESO
+            ),
+            mov("y25_3", "2025-11-05", "2025-11", categoria = "Supermercado", montoClp = 280_000L),
+            mov("y26_1", "2026-10-10", "2026-10", categoria = "Supermercado", montoClp = 300_000L),
+            mov("y26_2", "2026-11-12", "2026-11", categoria = "Arriendo", montoClp = 600_000L),
+            mov(
+                "y26_3",
+                "2026-11-20",
+                "2026-11",
+                categoria = "Sueldo",
+                montoClp = 1_500_000L,
+                tipo = TipoMovimiento.INGRESO
+            )
+        )
+
+        // 1. Últimos 12 meses enfocando Noviembre 2026 (mientras Diciembre 2026 está en $0)
+        val nov2026 = ResumenCalculator.calcular(
+            movimientos = movimientos,
+            presupuestoMesActual = emptyList(),
+            integrantes = integrantes,
+            today = today,
+            selectedYear = null,
+            selectedMonth = "2026-11",
+            wholeYear = false
+        )
+        assertEquals("2026-11", nov2026.currentMonth)
+        assertEquals("Noviembre 2026", nov2026.currentMonthLabel)
+        assertEquals(1_500_000L, nov2026.ingresosMesClp)
+        assertEquals(600_000L, nov2026.gastosMesClp)
+        assertEquals(900_000L, nov2026.balanceNetoMesClp)
+        assertEquals(300_000L, nov2026.gastosMesAnteriorClp)
+        assertEquals(listOf(2026, 2025), nov2026.availableYears)
+        assertEquals("Arriendo", nov2026.topCategoriasGasto.first().categoria)
+
+        // 2. Vista anual completa: Todo 2025
+        val todo2025 = ResumenCalculator.calcular(
+            movimientos = movimientos,
+            presupuestoMesActual = emptyList(),
+            integrantes = integrantes,
+            today = today,
+            selectedYear = 2025,
+            wholeYear = true
+        )
+        assertTrue(todo2025.isWholeYear)
+        assertEquals(2025, todo2025.selectedYear)
+        assertEquals("2025", todo2025.currentMonth)
+        assertEquals("Año 2025", todo2025.currentMonthLabel)
+        assertEquals(12, todo2025.historial12Meses.size)
+        assertEquals("2025-01", todo2025.historial12Meses.first().mesAnio)
+        assertEquals("2025-12", todo2025.historial12Meses.last().mesAnio)
+        assertEquals(800_000L, todo2025.ingresosMesClp)
+        assertEquals(400_000L, todo2025.gastosMesClp)
+        assertEquals(400_000L, todo2025.balanceNetoMesClp)
+        assertEquals(2, todo2025.mesesConActividadGastos)
+        assertEquals(200_000L, todo2025.promedioMensualGastos12MesesClp)
+        assertEquals("Supermercado", todo2025.topCategoriasGasto.first().categoria)
+
+        // 3. Mes puntual dentro del año 2025: Marzo 2025
+        val mar2025 = ResumenCalculator.calcular(
+            movimientos = movimientos,
+            presupuestoMesActual = emptyList(),
+            integrantes = integrantes,
+            today = today,
+            selectedYear = 2025,
+            selectedMonth = "2025-03",
+            wholeYear = false
+        )
+        assertFalse(mar2025.isWholeYear)
+        assertEquals("2025-03", mar2025.currentMonth)
+        assertEquals("Marzo 2025", mar2025.currentMonthLabel)
+        assertEquals(800_000L, mar2025.ingresosMesClp)
+        assertEquals(120_000L, mar2025.gastosMesClp)
+        assertEquals("Salud", mar2025.topCategoriasGasto.first().categoria)
+    }
 }
