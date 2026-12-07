@@ -47,6 +47,7 @@ data class AuthOnboardingUiState(
     val showManualEmailDialog: Boolean = false,
     val manualEmailDialogMessage: String = DEFAULT_MANUAL_EMAIL_MESSAGE,
     val missingScopes: List<String> = emptyList(),
+    val houseName: String = "",
     val additionalEmails: List<String> = emptyList(),
     val linkUrl: String = "",
     val errorMessage: String? = null
@@ -305,6 +306,10 @@ class AuthOnboardingViewModel @Inject constructor(
         }
     }
 
+    fun updateHouseName(value: String) {
+        _uiState.update { it.copy(houseName = value, errorMessage = null) }
+    }
+
     fun updateLinkUrl(value: String) {
         _uiState.update { it.copy(linkUrl = value, errorMessage = null) }
     }
@@ -316,6 +321,13 @@ class AuthOnboardingViewModel @Inject constructor(
             openManualEmailDialog(
                 "Necesitamos tu correo para crear la planilla del hogar y registrarte como integrante."
             )
+            return
+        }
+        val cleanHouseName = state.houseName.trim()
+        if (cleanHouseName.isBlank()) {
+            _uiState.update {
+                it.copy(errorMessage = "Ingresa un nombre para la casa antes de crear la planilla.")
+            }
             return
         }
 
@@ -352,7 +364,8 @@ class AuthOnboardingViewModel @Inject constructor(
                 val result = householdConfigRepository.createHouseholdSpreadsheet(
                     creatorEmail = state.userEmail,
                     creatorName = state.userName,
-                    additionalEmails = nonBlankAdditional
+                    additionalEmails = nonBlankAdditional,
+                    houseName = cleanHouseName
                 )
                 _uiState.update { it.copy(isLoading = false) }
                 if (result.unsharedEmails.isNotEmpty()) {
@@ -488,6 +501,7 @@ class AuthOnboardingViewModel @Inject constructor(
                 needsManualName = false,
                 showManualEmailDialog = false,
                 missingScopes = emptyList(),
+                houseName = "",
                 additionalEmails = emptyList(),
                 linkUrl = "",
                 errorMessage = null

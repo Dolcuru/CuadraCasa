@@ -79,6 +79,7 @@ class MultiHouseholdTest {
         assertEquals(Constants.SPREADSHEET_TITLE, HogarOrigen.buildSpreadsheetTitle(null))
         assertEquals(Constants.SPREADSHEET_TITLE, HogarOrigen.buildSpreadsheetTitle("   "))
         assertEquals("CuadraCasa - Casa Playa", HogarOrigen.buildSpreadsheetTitle(" Casa Playa "))
+        assertEquals("CuadraCasa Viña", HogarOrigen.buildSpreadsheetTitle("CuadraCasa Viña"))
 
         assertEquals("abc123", HogarOrigen.shortSpreadsheetId("abc123"))
         assertEquals(

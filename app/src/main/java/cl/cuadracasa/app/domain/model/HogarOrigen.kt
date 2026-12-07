@@ -97,10 +97,10 @@ data class HogarOrigen(val spreadsheetId: String, val nombre: String) {
          */
         fun buildSpreadsheetTitle(houseName: String?): String {
             val clean = houseName?.trim().orEmpty()
-            return if (clean.isBlank()) {
-                Constants.SPREADSHEET_TITLE
-            } else {
-                "${Constants.APP_NAME} - $clean"
+            return when {
+                clean.isBlank() -> Constants.SPREADSHEET_TITLE
+                clean.startsWith(Constants.APP_NAME, ignoreCase = true) -> clean
+                else -> "${Constants.APP_NAME} - $clean"
             }
         }
 

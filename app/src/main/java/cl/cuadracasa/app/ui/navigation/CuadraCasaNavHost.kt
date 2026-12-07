@@ -244,6 +244,7 @@ fun CuadraCasaAppRoot(
                 CreateSpreadsheetScreen(
                     uiState = uiState,
                     onBack = { navController.popBackStack() },
+                    onUpdateHouseName = onboardingViewModel::updateHouseName,
                     onAddAdditionalMember = onboardingViewModel::addAdditionalMemberField,
                     onRemoveAdditionalMember = onboardingViewModel::removeAdditionalMemberField,
                     onUpdateAdditionalEmail = onboardingViewModel::updateAdditionalEmail,

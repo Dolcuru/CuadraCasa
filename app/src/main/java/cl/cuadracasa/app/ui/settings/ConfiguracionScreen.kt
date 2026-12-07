@@ -1324,6 +1324,17 @@ private fun CreateHouseholdDialog(onDismiss: () -> Unit, onConfirm: (nombre: Str
                     label = { Text("Nombre de la casa") },
                     placeholder = { Text("Ej: Depto Santiago") },
                     singleLine = true,
+                    supportingText = if (trimmedName.isNotEmpty()) {
+                        {
+                            Text(
+                                "Archivo en Drive: \"${HogarOrigen.buildSpreadsheetTitle(
+                                    trimmedName
+                                )}\""
+                            )
+                        }
+                    } else {
+                        null
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
             }

@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.ManualEmailDialog
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
@@ -61,6 +62,7 @@ import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 fun CreateSpreadsheetScreen(
     uiState: AuthOnboardingUiState,
     onBack: () -> Unit,
+    onUpdateHouseName: (String) -> Unit,
     onAddAdditionalMember: () -> Unit,
     onRemoveAdditionalMember: (Int) -> Unit,
     onUpdateAdditionalEmail: (Int, String) -> Unit,
@@ -126,12 +128,36 @@ fun CreateSpreadsheetScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val cleanHouseName = uiState.houseName.trim()
+                val sheetTitlePreview = HogarOrigen.buildSpreadsheetTitle(cleanHouseName)
+
                 Text(
-                    text = "Se creará \"CuadraCasa_Gastos_Hogar\" en tu Google Drive con las " +
+                    text = "Se creará \"$sheetTitlePreview\" en tu Google Drive con las " +
                         "4 hojas (Movimientos, Presupuesto, Liquidación y Configuración) y se " +
                         "compartirá como Editor con los correos ingresados.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = uiState.houseName,
+                    onValueChange = onUpdateHouseName,
+                    label = { Text("Nombre de la casa") },
+                    placeholder = { Text("Ej: Casa Viña, Depto Santiago") },
+                    singleLine = true,
+                    supportingText = {
+                        Text(
+                            if (cleanHouseName.isNotEmpty()) {
+                                "Archivo en Google Drive: \"$sheetTitlePreview\""
+                            } else {
+                                "Se usará para nombrar el archivo de Google Sheets."
+                            }
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = ImeAction.Next
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 Card(
@@ -284,7 +310,9 @@ fun CreateSpreadsheetScreen(
                 } else {
                     Button(
                         onClick = onCreateClick,
-                        enabled = allEnteredValid && uiState.userEmail.isNotBlank(),
+                        enabled = allEnteredValid &&
+                            uiState.userEmail.isNotBlank() &&
+                            cleanHouseName.isNotBlank(),
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
                             .fillMaxWidth()
