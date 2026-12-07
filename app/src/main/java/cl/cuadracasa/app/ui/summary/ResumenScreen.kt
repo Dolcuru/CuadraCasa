@@ -55,6 +55,7 @@ fun ResumenScreen(
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onNavigateToRegistrar: () -> Unit,
     onCategoryClick: (category: String, month: String) -> Unit = { _, _ -> },
+    onMemberClick: (email: String) -> Unit = {},
     viewModel: ResumenViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -170,7 +171,8 @@ fun ResumenScreen(
                                     )
                                     MemberIncomesCard(
                                         currentMonthLabel = data.currentMonthLabel,
-                                        aportes = data.aportesPorIntegrante
+                                        aportes = data.aportesPorIntegrante,
+                                        onMemberClick = onMemberClick
                                     )
                                 }
                                 Column(
@@ -205,7 +207,8 @@ fun ResumenScreen(
                         item {
                             MemberIncomesCard(
                                 currentMonthLabel = data.currentMonthLabel,
-                                aportes = data.aportesPorIntegrante
+                                aportes = data.aportesPorIntegrante,
+                                onMemberClick = onMemberClick
                             )
                         }
                     }

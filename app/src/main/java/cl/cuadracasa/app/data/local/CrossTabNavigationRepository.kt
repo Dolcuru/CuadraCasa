@@ -11,7 +11,8 @@ import kotlinx.coroutines.flow.asStateFlow
 data class DatosFilterRequest(
     val searchQuery: String,
     val month: String?,
-    val filter: MovimientoFilter = MovimientoFilter.GASTOS
+    val filter: MovimientoFilter = MovimientoFilter.GASTOS,
+    val payerEmail: String? = null
 )
 
 enum class AppShortcutAction(val targetExtraValue: String) {
@@ -27,13 +28,17 @@ enum class AppShortcutAction(val targetExtraValue: String) {
 
 /**
  * Canal ligero en memoria para solicitudes entre pestañas (drill-down a Datos por categoría,
- * duplicación rápida de un movimiento hacia Registrar y atajos del ícono de la app).
+ * selección de integrante en Balance personal, duplicación rápida hacia Registrar y atajos).
  */
 @Singleton
 class CrossTabNavigationRepository @Inject constructor() {
 
     private val _datosFilterRequest = MutableStateFlow<DatosFilterRequest?>(null)
     val datosFilterRequest: StateFlow<DatosFilterRequest?> = _datosFilterRequest.asStateFlow()
+
+    private val _personalBalanceMemberRequest = MutableStateFlow<String?>(null)
+    val personalBalanceMemberRequest: StateFlow<String?> =
+        _personalBalanceMemberRequest.asStateFlow()
 
     private val _duplicateMovimientoRequest = MutableStateFlow<Movimiento?>(null)
     val duplicateMovimientoRequest: StateFlow<Movimiento?> =
@@ -48,12 +53,14 @@ class CrossTabNavigationRepository @Inject constructor() {
     fun requestDatosFilter(
         searchQuery: String,
         month: String?,
-        filter: MovimientoFilter = MovimientoFilter.GASTOS
+        filter: MovimientoFilter = MovimientoFilter.GASTOS,
+        payerEmail: String? = null
     ) {
         _datosFilterRequest.value = DatosFilterRequest(
             searchQuery = searchQuery,
             month = month,
-            filter = filter
+            filter = filter,
+            payerEmail = payerEmail
         )
     }
 
@@ -61,6 +68,21 @@ class CrossTabNavigationRepository @Inject constructor() {
         val current = _datosFilterRequest.value
         if (current != null) {
             _datosFilterRequest.value = null
+        }
+        return current
+    }
+
+    fun requestPersonalBalanceMember(memberEmail: String) {
+        val cleaned = memberEmail.trim()
+        if (cleaned.isNotBlank()) {
+            _personalBalanceMemberRequest.value = cleaned
+        }
+    }
+
+    fun consumePersonalBalanceMember(): String? {
+        val current = _personalBalanceMemberRequest.value
+        if (current != null) {
+            _personalBalanceMemberRequest.value = null
         }
         return current
     }

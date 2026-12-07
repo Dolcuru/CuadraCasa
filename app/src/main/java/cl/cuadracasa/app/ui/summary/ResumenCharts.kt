@@ -76,7 +76,9 @@ internal fun TwelveMonthHistoryCard(
     selectedMonth: String,
     selectedMonthDetail: ResumenMensual?,
     onSelectWholeYear: () -> Unit,
-    onMonthSelected: (String) -> Unit
+    onMonthSelected: (String) -> Unit,
+    incomeLabel: String = "Ingresos",
+    expenseLabel: String = "Gastos"
 ) {
     val semanticColors = MaterialTheme.semanticColors
     val gridColor = MaterialTheme.colorScheme.outlineVariant
@@ -133,8 +135,8 @@ internal fun TwelveMonthHistoryCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    LegendDot(color = semanticColors.positive, label = "Ingresos")
-                    LegendDot(color = semanticColors.negative, label = "Gastos")
+                    LegendDot(color = semanticColors.positive, label = incomeLabel)
+                    LegendDot(color = semanticColors.negative, label = expenseLabel)
                 }
             }
 
@@ -161,13 +163,18 @@ internal fun TwelveMonthHistoryCard(
                     "Mes seleccionado"
                 }
                 val chartDescription = selectedMonthDetail?.let { detail ->
-                    "Gráfico de ingresos y gastos $chartScope. " +
-                        "$selectedLabelPrefix: ${detail.fullLabel}, ingresos " +
-                        "${ValidationUtils.formatClp(detail.ingresosClp)}, gastos " +
+                    "Gráfico de ${incomeLabel.lowercase()} y ${expenseLabel.lowercase()} " +
+                        "$chartScope. $selectedLabelPrefix: ${detail.fullLabel}, " +
+                        "${incomeLabel.lowercase()} " +
+                        "${ValidationUtils.formatClp(detail.ingresosClp)}, " +
+                        "${expenseLabel.lowercase()} " +
                         "${ValidationUtils.formatClp(detail.gastosClp)}, balance " +
                         "${formatSignedClp(detail.balanceClp)}. " +
                         "Usa los botones debajo para cambiar la selección."
-                } ?: "Gráfico de ingresos y gastos $chartScope."
+                } ?: (
+                    "Gráfico de ${incomeLabel.lowercase()} y ${expenseLabel.lowercase()} " +
+                        "$chartScope."
+                    )
 
                 // Gráfico de barras pareadas en Canvas nativo
                 Canvas(
@@ -279,8 +286,9 @@ internal fun TwelveMonthHistoryCard(
                     items(items = historial, key = { it.mesAnio }) { month ->
                         val isSelected = !isWholeYear && month.mesAnio == selectedMonth
                         val chipDescription =
-                            "${month.fullLabel}: ingresos " +
-                                "${ValidationUtils.formatClp(month.ingresosClp)}, gastos " +
+                            "${month.fullLabel}: ${incomeLabel.lowercase()} " +
+                                "${ValidationUtils.formatClp(month.ingresosClp)}, " +
+                                "${expenseLabel.lowercase()} " +
                                 ValidationUtils.formatClp(month.gastosClp)
                         FilterChip(
                             selected = isSelected,
@@ -320,7 +328,7 @@ internal fun TwelveMonthHistoryCard(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Ingresos",
+                                        text = incomeLabel,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -338,7 +346,7 @@ internal fun TwelveMonthHistoryCard(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
-                                        text = "Gastos",
+                                        text = expenseLabel,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -701,7 +709,11 @@ internal fun BudgetIndicatorsCard(
 }
 
 @Composable
-private fun TopCategoryRow(item: CategoriaGastoResumen, isWholeYear: Boolean, onClick: () -> Unit) {
+internal fun TopCategoryRow(
+    item: CategoriaGastoResumen,
+    isWholeYear: Boolean,
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -777,7 +789,11 @@ private fun TopCategoryRow(item: CategoriaGastoResumen, isWholeYear: Boolean, on
 }
 
 @Composable
-internal fun MemberIncomesCard(currentMonthLabel: String, aportes: List<AporteIntegranteResumen>) {
+internal fun MemberIncomesCard(
+    currentMonthLabel: String,
+    aportes: List<AporteIntegranteResumen>,
+    onMemberClick: ((String) -> Unit)? = null
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -812,8 +828,22 @@ internal fun MemberIncomesCard(currentMonthLabel: String, aportes: List<AporteIn
                     if (index > 0) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
+                    val rowModifier = if (onMemberClick != null) {
+                        Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable(
+                                onClickLabel = "Ver balance personal de ${aporte.displayName}",
+                                onClick = { onMemberClick(aporte.email) }
+                            )
+                            .semantics(mergeDescendants = true) {}
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = rowModifier,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -846,6 +876,14 @@ internal fun MemberIncomesCard(currentMonthLabel: String, aportes: List<AporteIn
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             }
                         )
+                        if (onMemberClick != null) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }

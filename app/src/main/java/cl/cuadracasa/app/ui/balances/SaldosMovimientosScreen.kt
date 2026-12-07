@@ -1,6 +1,7 @@
 package cl.cuadracasa.app.ui.balances
 
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
@@ -79,6 +82,7 @@ fun SaldosMovimientosScreen(
     onShowSnackbar: (String) -> Unit,
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onNavigateToRegistrar: () -> Unit = {},
+    onMemberClick: (String) -> Unit = {},
     viewModel: SaldosMovimientosViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -294,7 +298,8 @@ fun SaldosMovimientosScreen(
                                     uiState.actionableTransfers
                                 )
                             },
-                            onRequestEqualSplitConfirm = { showEqualSplitConfirm = true }
+                            onRequestEqualSplitConfirm = { showEqualSplitConfirm = true },
+                            onMemberClick = onMemberClick
                         )
                         item { Spacer(modifier = Modifier.height(16.dp)) }
                     }
@@ -331,7 +336,8 @@ fun SaldosMovimientosScreen(
                                 uiState.actionableTransfers
                             )
                         },
-                        onRequestEqualSplitConfirm = { showEqualSplitConfirm = true }
+                        onRequestEqualSplitConfirm = { showEqualSplitConfirm = true },
+                        onMemberClick = onMemberClick
                     )
                     movementsSectionItems(
                         uiState = uiState,
@@ -351,7 +357,8 @@ private fun LazyListScope.settlementSectionItems(
     onShareSettlement: () -> Unit,
     onSettleSingle: (TransferenciaSugerida) -> Unit,
     onSettleAll: () -> Unit,
-    onRequestEqualSplitConfirm: () -> Unit
+    onRequestEqualSplitConfirm: () -> Unit,
+    onMemberClick: (String) -> Unit
 ) {
     item {
         Row(
@@ -604,20 +611,26 @@ private fun LazyListScope.settlementSectionItems(
                             saldo.saldoNetoClp < -1L -> semanticColors.negative
                             else -> MaterialTheme.colorScheme.onSurface
                         }
+                        val memberName = uiState.displayNameFor(saldo.integrante)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable(
+                                    onClickLabel = "Ver balance personal de $memberName",
+                                    onClick = { onMemberClick(saldo.integrante) }
+                                )
                                 .semantics(mergeDescendants = true) {}
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = uiState.displayNameFor(saldo.integrante),
+                                    text = memberName,
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -627,6 +640,12 @@ private fun LazyListScope.settlementSectionItems(
                                     text = ValidationUtils.formatClp(saldo.saldoNetoClp),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = saldoColor
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                             Row(

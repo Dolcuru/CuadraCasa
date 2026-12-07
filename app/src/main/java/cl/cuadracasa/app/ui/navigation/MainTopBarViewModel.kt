@@ -148,12 +148,17 @@ class MainTopBarViewModel @Inject constructor(
         topBarStateRepository.selectResumenMonth(mesAnio)
     }
 
-    fun requestDatosCategoryFilter(category: String, month: String?) {
+    fun requestDatosCategoryFilter(category: String, month: String?, payerEmail: String? = null) {
         crossTabNavigationRepository.requestDatosFilter(
             searchQuery = category,
             month = month,
-            filter = MovimientoFilter.GASTOS
+            filter = MovimientoFilter.GASTOS,
+            payerEmail = payerEmail
         )
+    }
+
+    fun requestPersonalBalanceMember(memberEmail: String) {
+        crossTabNavigationRepository.requestPersonalBalanceMember(memberEmail)
     }
 
     val shortcutAction: StateFlow<AppShortcutAction?> =

@@ -137,10 +137,10 @@ CuadraCasa usa **elevación tonal sin sombras** (`defaultElevation = 0.dp`) y ev
   2. **Registrar** (`AddCard`)
   3. **Presupuesto** (`PieChart`)
   4. **Saldos** (`AccountBalanceWallet`)
-- **Destinos secundarios** (en Drawer lateral / Rail): **Categorías**, **Datos**, **Importar cartola**, **Ajustes**.
+- **Destinos secundarios** (en Drawer lateral / Rail): **Balance personal**, **Categorías**, **Datos**, **Importar**, **Ajustes**.
 
 ### 6.2 Reglas de la Barra Superior (`MainTopBar`)
-- Mostrar siempre el **título real de la pantalla actual** (`Resumen`, `Registrar`, `Presupuesto`, `Saldos`, `Categorías`, `Datos`, `Importar`, `Ajustes`), nunca saludos genéricos (`"Hola, ..."`).
+- Mostrar siempre el **título real de la pantalla actual** (`Resumen`, `Registrar`, `Presupuesto`, `Saldos`, `Balance personal`, `Categorías`, `Datos`, `Importar`, `Ajustes`), nunca saludos genéricos (`"Hola, ..."`).
 - Subtítulo en una sola línea: en `Resumen` muestra `Casa activa · Mes` (o solo `Mes`); en el resto de las pantallas muestra `Casa activa` solo si hay múltiples hogares, evitando fechas desfasadas respecto al contenido.
 - **Sin duplicación de controles:** no repetir filtros propios de la pantalla dentro de la TopBar.
 - La tira de utilidades (`SmartUtilityStrip`) **solo se renderiza si hay al menos un estado accionable** (pendientes de sincronizar, error de sync, saldo personal, tipo de cambio USD o acción contextual como *Copiar mes anterior* en Presupuesto).

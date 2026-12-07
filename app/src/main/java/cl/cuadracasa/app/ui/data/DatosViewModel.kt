@@ -284,7 +284,7 @@ class DatosViewModel @Inject constructor(
                                 searchQuery = request.searchQuery,
                                 selectedYear = reqYear,
                                 selectedMonth = reqMonth,
-                                selectedPayerEmail = null,
+                                selectedPayerEmail = request.payerEmail,
                                 selectedFilter = request.filter,
                                 sortOrder = DatosSortOrder.RECIENTES
                             )

@@ -76,6 +76,7 @@ fun MainTopBarSection(
         Routes.TAB_REGISTRAR -> "Registrar"
         Routes.TAB_PRESUPUESTO -> "Presupuesto"
         Routes.TAB_SALDOS -> "Saldos"
+        Routes.TAB_BALANCE_PERSONAL -> "Balance personal"
         Routes.TAB_CATEGORIAS -> "Categorías"
         Routes.TAB_DATOS -> "Datos"
         Routes.TAB_IMPORTAR -> "Importar"

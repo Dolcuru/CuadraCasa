@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
@@ -84,6 +85,7 @@ import cl.cuadracasa.app.ui.onboarding.CreateSpreadsheetScreen
 import cl.cuadracasa.app.ui.onboarding.LinkSpreadsheetScreen
 import cl.cuadracasa.app.ui.onboarding.LoginScreen
 import cl.cuadracasa.app.ui.onboarding.OnboardingEvent
+import cl.cuadracasa.app.ui.personal.BalancePersonalScreen
 import cl.cuadracasa.app.ui.settings.ConfiguracionScreen
 import cl.cuadracasa.app.ui.summary.ResumenScreen
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
@@ -103,6 +105,7 @@ private val primaryTabs = listOf(
 )
 
 private val drawerTabs = listOf(
+    MainNavTab(Routes.TAB_BALANCE_PERSONAL, "Balance personal", Icons.Default.Person),
     MainNavTab(Routes.TAB_CATEGORIAS, "Categorías", CuadraCasaIcons.Category),
     MainNavTab(Routes.TAB_DATOS, "Datos", CuadraCasaIcons.TableRows),
     MainNavTab(Routes.TAB_IMPORTAR, "Importar", CuadraCasaIcons.UploadFile),
@@ -626,6 +629,10 @@ private fun MainTabsScaffold(
                             onCategoryClick = { category, month ->
                                 topBarViewModel.requestDatosCategoryFilter(category, month)
                                 navigateToTab(Routes.TAB_DATOS)
+                            },
+                            onMemberClick = { memberEmail ->
+                                topBarViewModel.requestPersonalBalanceMember(memberEmail)
+                                navigateToTab(Routes.TAB_BALANCE_PERSONAL)
                             }
                         )
                     }
@@ -650,7 +657,25 @@ private fun MainTabsScaffold(
                         SaldosMovimientosScreen(
                             onShowSnackbar = onShowSnackbar,
                             onRequireReauth = onRequireReauth,
-                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) }
+                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
+                            onMemberClick = { memberEmail ->
+                                topBarViewModel.requestPersonalBalanceMember(memberEmail)
+                                navigateToTab(Routes.TAB_BALANCE_PERSONAL)
+                            }
+                        )
+                    }
+                    composable(Routes.TAB_BALANCE_PERSONAL) {
+                        BalancePersonalScreen(
+                            onRequireReauth = onRequireReauth,
+                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
+                            onCategoryClick = { category, period, payerEmail ->
+                                topBarViewModel.requestDatosCategoryFilter(
+                                    category = category,
+                                    month = period,
+                                    payerEmail = payerEmail
+                                )
+                                navigateToTab(Routes.TAB_DATOS)
+                            }
                         )
                     }
                     composable(Routes.TAB_CATEGORIAS) {
