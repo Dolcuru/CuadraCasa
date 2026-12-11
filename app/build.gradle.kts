@@ -38,14 +38,14 @@ val hasReleaseSigning = releaseStoreFilePath.isNotEmpty() &&
 
 android {
     namespace = "cl.cuadracasa.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "cl.cuadracasa.app"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 9
-        versionName = "1.4.0"
+        targetSdk = 36
+        versionCode = 10
+        versionName = "1.4.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
