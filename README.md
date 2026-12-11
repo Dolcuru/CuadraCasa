@@ -82,17 +82,17 @@ Las pruebas de OAuth 2.0, Google Drive/Sheets en vivo y planillas compartidas re
    - Confirmar que las cuentas Google de prueba del hogar estén agregadas como *Test Users* en la pantalla de consentimiento OAuth.
 2. **Flujo OAuth 2.0 y perfil:**
    - Abrir la app y pulsar **Iniciar sesión con Google**.
-   - Aceptar los 5 scopes solicitados (`spreadsheets`, `drive.file`, `openid`, `userinfo.email`, `userinfo.profile`).
+   - Aceptar los 4 scopes no sensibles solicitados (`drive.file`, `openid`, `userinfo.email`, `userinfo.profile`).
    - Probar denegar un scope para confirmar que se muestra el aviso en lenguaje claro y la opción de reintentar.
    - Verificar que al cerrar y volver a abrir la app se solicita nuevamente el token (el `accessToken` solo vive en memoria).
 3. **Crear planilla del hogar:**
    - Probar sin conexión (modo avión): verificar que se muestra el Snackbar indicando que se requiere internet y no se crea ni encola trabajo.
    - Con conexión, ingresar correos de integrantes (hasta 10 adicionales) y pulsar **Crear planilla**.
    - Verificar en Google Drive la existencia de la planilla con exactamente 4 hojas (sin `Sheet1`/`Hoja 1`), fórmulas activas en `Presupuesto` y permisos de Editor compartidos.
-4. **Compartir y vincular desde un segundo dispositivo:**
+4. **Compartir y vincular desde un segundo dispositivo (Google Drive Picker):**
    - Usar el botón **Compartir** en la barra superior para enviar el enlace canónico al segundo integrante.
-   - En el segundo dispositivo, iniciar sesión con el correo invitado, pulsar **Vincular planilla existente**, pegar el enlace y verificar que se agrega a `Configuracion!A2:C12` y entra a la pantalla principal.
-   - Probar pegar un enlace sin permisos (403/404) para verificar el mensaje de bloqueo.
+   - En el segundo dispositivo, iniciar sesión con el correo invitado, pulsar **Vincular planilla existente**, elegir la planilla compartida mediante **Elegir planilla en Google Drive** (o pegar el enlace y pulsar **Autorizar y vincular enlace**) y verificar que se agrega a `Configuracion!A2:C12` y entra a la pantalla principal.
+   - Probar cancelar el selector de Drive o seleccionar una planilla sin permiso de Editor (403/404) para verificar el mensaje de bloqueo.
 5. **Nuevo Movimiento (CLP, USD y Modo Offline):**
    - Registrar un gasto en CLP (incluyendo suma inline `10000+5000`) y un gasto en USD (verificar carga de `mindicador.cl`, caché 24 h y edición manual).
    - Activar modo avión, registrar 2 movimientos, comprobar que quedan pendientes en Room y el indicador en la barra superior / **Datos**; reconectar internet y verificar que `SyncMovimientosWorker` sincroniza en lote y recalcula `Liquidacion!A2:D30`.

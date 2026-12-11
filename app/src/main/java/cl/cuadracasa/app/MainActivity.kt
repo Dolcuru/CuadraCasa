@@ -187,6 +187,88 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    val drivePickerLauncher = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.StartIntentSenderForResult()
+                    ) { activityResult ->
+                        if (activityResult.resultCode != RESULT_OK) {
+                            onboardingViewModel.clearDrivePickerCallback()
+                            snackbarFlow.tryEmit("Selección de planilla cancelada.")
+                            return@rememberLauncherForActivityResult
+                        }
+
+                        try {
+                            val authResult = googleAuthManager.getAuthorizationResultFromIntent(
+                                this@MainActivity,
+                                activityResult.data
+                            )
+                            onboardingViewModel.applyDrivePickerToken(authResult.accessToken)
+                            val pickedId = googleAuthManager.extractPickedFileId(authResult)
+                            if (pickedId != null) {
+                                onboardingViewModel.consumeDrivePickerResult(pickedId)
+                            } else {
+                                onboardingViewModel.clearDrivePickerCallback()
+                                snackbarFlow.tryEmit(
+                                    "No se seleccionó ninguna planilla de Google Sheets."
+                                )
+                            }
+                        } catch (e: Exception) {
+                            onboardingViewModel.clearDrivePickerCallback()
+                            snackbarFlow.tryEmit(
+                                "Error al recibir la planilla desde Google Drive: ${e.message}"
+                            )
+                        }
+                    }
+
+                    val requestDriveFilePicker: (
+                        preselectedFileId: String?,
+                        onPicked: (spreadsheetId: String) -> Unit
+                    ) -> Unit = picker@{ preselectedFileId, onPicked ->
+                        if (!onboardingViewModel.beginDrivePickerIfIdle(onPicked)) {
+                            return@picker
+                        }
+                        coroutineScope.launch {
+                            try {
+                                val result = googleAuthManager.requestDriveFilePicker(
+                                    context = this@MainActivity,
+                                    preselectedFileId = preselectedFileId
+                                )
+                                val pendingIntent = result.pendingIntent
+                                if (result.hasResolution() && pendingIntent != null) {
+                                    val intentSenderRequest = IntentSenderRequest.Builder(
+                                        pendingIntent.intentSender
+                                    ).build()
+                                    try {
+                                        drivePickerLauncher.launch(intentSenderRequest)
+                                    } catch (launchError: Exception) {
+                                        onboardingViewModel.clearDrivePickerCallback()
+                                        throw launchError
+                                    }
+                                } else {
+                                    onboardingViewModel.applyDrivePickerToken(
+                                        result.accessToken
+                                    )
+                                    val pickedId = googleAuthManager.extractPickedFileId(result)
+                                    if (pickedId != null) {
+                                        onboardingViewModel.consumeDrivePickerResult(pickedId)
+                                    } else {
+                                        onboardingViewModel.clearDrivePickerCallback()
+                                        snackbarFlow.tryEmit(
+                                            "No se pudo abrir el selector de Google Drive."
+                                        )
+                                    }
+                                }
+                            } catch (e: CancellationException) {
+                                onboardingViewModel.clearDrivePickerCallback()
+                                throw e
+                            } catch (e: Exception) {
+                                onboardingViewModel.clearDrivePickerCallback()
+                                snackbarFlow.tryEmit(
+                                    "Error al abrir Google Drive: ${e.message}"
+                                )
+                            }
+                        }
+                    }
+
                     CuadraCasaAppRoot(
                         syncStatus = syncStatus,
                         pendingCount = pendingCount,
@@ -194,6 +276,7 @@ class MainActivity : ComponentActivity() {
                         sharedPurchaseTextFlow = sharedPurchaseTextRepository.pendingText,
                         onboardingViewModel = onboardingViewModel,
                         onRequestGoogleAuth = requestGoogleAuth,
+                        onPickDriveSpreadsheet = requestDriveFilePicker,
                         onRetryManualSync = { syncScheduler.enqueueSync() },
                         onOpenSpreadsheet = { spreadsheetId ->
                             val canonicalUrl = ValidationUtils.canonicalSpreadsheetUrl(

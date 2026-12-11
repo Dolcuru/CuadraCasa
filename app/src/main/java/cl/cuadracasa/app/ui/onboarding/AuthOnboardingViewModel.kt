@@ -90,6 +90,8 @@ class AuthOnboardingViewModel @Inject constructor(
     val events: SharedFlow<OnboardingEvent> = _events.asSharedFlow()
 
     private val authQueue = AuthResolutionQueue()
+    private var pendingDrivePickerCallback: ((String) -> Unit)? = null
+    private var isDrivePickerResolutionInFlight = false
     private var consecutiveUserInfo403Count = 0
 
     val isAuthResolutionInFlight: Boolean
@@ -167,6 +169,31 @@ class AuthOnboardingViewModel @Inject constructor(
 
     fun clearPendingAuthCallbacks() {
         authQueue.clear()
+    }
+
+    fun applyDrivePickerToken(accessToken: String?) {
+        val clean = accessToken?.takeIf { it.isNotBlank() } ?: return
+        tokenRepository.setAccessToken(clean)
+        _uiState.update { it.copy(errorMessage = null) }
+    }
+
+    fun beginDrivePickerIfIdle(onPicked: (String) -> Unit): Boolean {
+        if (isDrivePickerResolutionInFlight) return false
+        isDrivePickerResolutionInFlight = true
+        pendingDrivePickerCallback = onPicked
+        return true
+    }
+
+    fun consumeDrivePickerResult(spreadsheetId: String) {
+        val callback = pendingDrivePickerCallback
+        isDrivePickerResolutionInFlight = false
+        pendingDrivePickerCallback = null
+        callback?.invoke(spreadsheetId)
+    }
+
+    fun clearDrivePickerCallback() {
+        isDrivePickerResolutionInFlight = false
+        pendingDrivePickerCallback = null
     }
 
     fun retryFetchUserInfo() {
@@ -392,21 +419,29 @@ class AuthOnboardingViewModel @Inject constructor(
         }
     }
 
-    fun linkSpreadsheet(onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+    fun linkSpreadsheetById(
+        spreadsheetId: String,
+        onRequireReauth: (onAuthorized: () -> Unit) -> Unit
+    ) {
         val state = _uiState.value
         if (state.isLoading) return
-        val extractedId = ValidationUtils.extractSpreadsheetId(state.linkUrl)
-        if (extractedId == null) {
+        val cleanId = spreadsheetId.trim()
+        if (cleanId.isBlank()) {
             _uiState.update {
                 it.copy(
-                    errorMessage = "El enlace no corresponde a una planilla válida de " +
-                        "Google Sheets."
+                    errorMessage = "No se pudo identificar la planilla seleccionada."
                 )
             }
             return
         }
 
-        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        _uiState.update {
+            it.copy(
+                isLoading = true,
+                linkUrl = ValidationUtils.canonicalSpreadsheetUrl(cleanId),
+                errorMessage = null
+            )
+        }
         viewModelScope.launchWithReauthRetry(
             onRequireReauth = onRequireReauth,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } },
@@ -418,12 +453,13 @@ class AuthOnboardingViewModel @Inject constructor(
                 )
             }
         ) {
+            val latestState = _uiState.value
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 householdConfigRepository.linkExistingSpreadsheet(
-                    spreadsheetId = extractedId,
-                    userEmail = state.userEmail,
-                    userName = state.userName
+                    spreadsheetId = cleanId,
+                    userEmail = latestState.userEmail,
+                    userName = latestState.userName
                 )
                 _uiState.update { it.copy(isLoading = false) }
                 _events.emit(OnboardingEvent.NavigateToMain)
@@ -435,9 +471,9 @@ class AuthOnboardingViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = "La planilla no está disponible para tu cuenta. " +
-                            "El creador debe compartirla contigo como Editor y abrirla una vez " +
-                            "con CuadraCasa antes de pegar el enlace."
+                        errorMessage = "No tienes acceso a esa planilla. Pide al creador que " +
+                            "la comparta contigo como Editor y vuelve a elegirla desde " +
+                            "Google Drive."
                     )
                 }
             } catch (_: MissingEmailException) {
@@ -490,6 +526,7 @@ class AuthOnboardingViewModel @Inject constructor(
         syncScheduler.cancelSync()
         topBarStateRepository.clear()
         authQueue.clear()
+        clearDrivePickerCallback()
         consecutiveUserInfo403Count = 0
         _uiState.update { state ->
             state.copy(

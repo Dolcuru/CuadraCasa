@@ -40,6 +40,47 @@ class GoogleAuthManager @Inject constructor(private val httpTransport: NetHttpTr
             .await()
     }
 
+    /**
+     * Construye una solicitud OAuth con Google Drive Picker bajo el alcance no sensible
+     * `drive.file`, permitiendo al usuario elegir (o confirmar por ID) una planilla compartida.
+     */
+    fun buildDrivePickerRequest(preselectedFileId: String? = null): AuthorizationRequest {
+        val builder = AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(Scope(Constants.SCOPE_DRIVE_FILE)))
+            .setOptOutIncludingGrantedScopes(true)
+            .setPrompt(AuthorizationRequest.Prompt.CONSENT)
+            .addResourceParameter(
+                AuthorizationRequest.ResourceParameter.PICKER_OAUTH_TRIGGER,
+                "true"
+            )
+            .addResourceParameter(
+                AuthorizationRequest.ResourceParameter.PICKER_MIMETYPES,
+                MIME_TYPE_GOOGLE_SHEETS
+            )
+        val cleanFileId = preselectedFileId?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanFileId != null) {
+            builder.addResourceParameter(
+                AuthorizationRequest.ResourceParameter.PICKER_FILE_IDS,
+                cleanFileId
+            )
+        }
+        return builder.build()
+    }
+
+    suspend fun requestDriveFilePicker(
+        context: Context,
+        preselectedFileId: String? = null
+    ): AuthorizationResult {
+        val request = buildDrivePickerRequest(preselectedFileId)
+        return Identity.getAuthorizationClient(context)
+            .authorize(request)
+            .await()
+    }
+
+    fun extractPickedFileId(result: AuthorizationResult): String? = parseFirstPickedFileId(
+        result.tokenResponseParams?.getString(PARAM_PICKED_FILE_IDS)
+    )
+
     fun getAuthorizationResultFromIntent(context: Context, intent: Intent?): AuthorizationResult =
         Identity.getAuthorizationClient(context)
             .getAuthorizationResultFromIntent(intent)
@@ -91,5 +132,15 @@ class GoogleAuthManager @Inject constructor(private val httpTransport: NetHttpTr
         } catch (e: Exception) {
             UserInfoResult.NetworkError(e.message ?: "Error de red al consultar perfil")
         }
+    }
+
+    companion object {
+        internal const val MIME_TYPE_GOOGLE_SHEETS =
+            "application/vnd.google-apps.spreadsheet"
+        internal const val PARAM_PICKED_FILE_IDS = "picked_file_ids"
+
+        internal fun parseFirstPickedFileId(raw: String?): String? = raw
+            ?.split(",")
+            ?.firstNotNullOfOrNull { it.trim().ifEmpty { null } }
     }
 }

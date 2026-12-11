@@ -345,12 +345,18 @@ internal fun HouseholdSourcesCard(
 @Composable
 internal fun LinkHouseholdDialog(
     onDismiss: () -> Unit,
-    onConfirm: (nombre: String, url: String) -> Unit
+    onPickDriveSpreadsheet: (
+        preselectedFileId: String?,
+        onPicked: (spreadsheetId: String) -> Unit
+    ) -> Unit,
+    onConfirm: (nombre: String, spreadsheetId: String) -> Unit
 ) {
     var nameText by remember { mutableStateOf("") }
     var urlText by remember { mutableStateOf("") }
+    var authorizedSpreadsheetId by remember { mutableStateOf<String?>(null) }
     val trimmedName = nameText.trim()
     val extractedId = ValidationUtils.extractSpreadsheetId(urlText)
+    val isAuthorizedFromPicker = extractedId != null && extractedId == authorizedSpreadsheetId
     val showUrlError = urlText.isNotBlank() && extractedId == null
 
     AlertDialog(
@@ -369,10 +375,38 @@ internal fun LinkHouseholdDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedButton(
+                    onClick = {
+                        onPickDriveSpreadsheet(null) { pickedId ->
+                            authorizedSpreadsheetId = pickedId
+                            urlText = ValidationUtils.canonicalSpreadsheetUrl(pickedId)
+                        }
+                    },
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Icon(
+                        imageVector = CuadraCasaIcons.Link,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(
+                        text = if (isAuthorizedFromPicker) {
+                            "Cambiar planilla"
+                        } else {
+                            "Elegir en Google Drive"
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 OutlinedTextField(
                     value = urlText,
                     onValueChange = { urlText = it },
-                    label = { Text("Enlace de Google Sheets") },
+                    label = { Text("Enlace de Google Sheets (opcional)") },
                     placeholder = { Text("https://docs.google.com/spreadsheets/d/...") },
                     minLines = 2,
                     maxLines = 3,
@@ -382,8 +416,24 @@ internal fun LinkHouseholdDialog(
                             { Text("No se detectó un ID válido de Google Sheets.") }
                         }
 
+                        isAuthorizedFromPicker -> {
+                            {
+                                Text(
+                                    "Planilla autorizada (${
+                                        HogarOrigen.shortSpreadsheetId(extractedId)
+                                    })"
+                                )
+                            }
+                        }
+
                         extractedId != null -> {
-                            { Text("Planilla ${HogarOrigen.shortSpreadsheetId(extractedId)}") }
+                            {
+                                Text(
+                                    "Planilla ${
+                                        HogarOrigen.shortSpreadsheetId(extractedId)
+                                    } · se autorizará en Google Drive"
+                                )
+                            }
                         }
 
                         else -> null
@@ -395,9 +445,18 @@ internal fun LinkHouseholdDialog(
         confirmButton = {
             TextButton(
                 enabled = trimmedName.isNotEmpty() && extractedId != null,
-                onClick = { onConfirm(trimmedName, urlText.trim()) }
+                onClick = {
+                    val targetId = extractedId ?: return@TextButton
+                    if (isAuthorizedFromPicker) {
+                        onConfirm(trimmedName, targetId)
+                    } else {
+                        onPickDriveSpreadsheet(targetId) { pickedId ->
+                            onConfirm(trimmedName, pickedId)
+                        }
+                    }
+                }
             ) {
-                Text("Vincular y usar")
+                Text(if (isAuthorizedFromPicker) "Vincular y usar" else "Autorizar y vincular")
             }
         },
         dismissButton = {

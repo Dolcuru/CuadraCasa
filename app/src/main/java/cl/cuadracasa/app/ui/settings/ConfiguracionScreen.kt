@@ -91,6 +91,10 @@ fun ConfiguracionScreen(
     onOpenSpreadsheet: (String) -> Unit = {},
     onShowSnackbar: (String) -> Unit,
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
+    onPickDriveSpreadsheet: (
+        preselectedFileId: String?,
+        onPicked: (spreadsheetId: String) -> Unit
+    ) -> Unit = { _, _ -> },
     onSignOut: () -> Unit,
     onResetAllDataCompleted: () -> Unit,
     viewModel: ConfiguracionViewModel = hiltViewModel()
@@ -215,11 +219,12 @@ fun ConfiguracionScreen(
     if (showLinkHouseholdDialog) {
         LinkHouseholdDialog(
             onDismiss = { showLinkHouseholdDialog = false },
-            onConfirm = { nombre, url ->
+            onPickDriveSpreadsheet = onPickDriveSpreadsheet,
+            onConfirm = { nombre, pickedSpreadsheetId ->
                 showLinkHouseholdDialog = false
                 viewModel.linkNewHousehold(
                     name = nombre,
-                    url = url,
+                    spreadsheetId = pickedSpreadsheetId,
                     onRequireReauth = onRequireReauth
                 )
             }

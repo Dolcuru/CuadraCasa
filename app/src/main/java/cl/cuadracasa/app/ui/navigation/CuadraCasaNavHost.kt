@@ -120,6 +120,10 @@ fun CuadraCasaAppRoot(
     sharedPurchaseTextFlow: StateFlow<String?>,
     onboardingViewModel: AuthOnboardingViewModel = hiltViewModel(),
     onRequestGoogleAuth: (onAuthorized: () -> Unit) -> Unit,
+    onPickDriveSpreadsheet: (
+        preselectedFileId: String?,
+        onPicked: (spreadsheetId: String) -> Unit
+    ) -> Unit,
     onRetryManualSync: () -> Unit,
     onOpenSpreadsheet: (spreadsheetId: String) -> Unit,
     onShareSpreadsheet: (spreadsheetId: String) -> Unit
@@ -263,8 +267,13 @@ fun CuadraCasaAppRoot(
                     onUpdateLinkUrl = onboardingViewModel::updateLinkUrl,
                     onDismissManualEmail = onboardingViewModel::dismissManualEmailDialog,
                     onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
-                    onLinkClick = {
-                        onboardingViewModel.linkSpreadsheet(onRequireReauth = onRequestGoogleAuth)
+                    onPickFromDrive = { preselectedFileId ->
+                        onPickDriveSpreadsheet(preselectedFileId) { pickedId ->
+                            onboardingViewModel.linkSpreadsheetById(
+                                spreadsheetId = pickedId,
+                                onRequireReauth = onRequestGoogleAuth
+                            )
+                        }
                     }
                 )
             }
@@ -279,6 +288,7 @@ fun CuadraCasaAppRoot(
                     sharedPurchaseTextFlow = sharedPurchaseTextFlow,
                     onShowSnackbar = showSnackbar,
                     onRequireReauth = onRequestGoogleAuth,
+                    onPickDriveSpreadsheet = onPickDriveSpreadsheet,
                     onRetryManualSync = onRetryManualSync,
                     onOpenSpreadsheet = onOpenSpreadsheet,
                     onShareSpreadsheet = onShareSpreadsheet,
@@ -301,6 +311,10 @@ private fun MainTabsScaffold(
     sharedPurchaseTextFlow: StateFlow<String?>,
     onShowSnackbar: (String) -> Unit,
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
+    onPickDriveSpreadsheet: (
+        preselectedFileId: String?,
+        onPicked: (spreadsheetId: String) -> Unit
+    ) -> Unit,
     onRetryManualSync: () -> Unit,
     onOpenSpreadsheet: (spreadsheetId: String) -> Unit,
     onShareSpreadsheet: (spreadsheetId: String) -> Unit,
@@ -708,6 +722,7 @@ private fun MainTabsScaffold(
                             onOpenSpreadsheet = onOpenSpreadsheet,
                             onShowSnackbar = onShowSnackbar,
                             onRequireReauth = onRequireReauth,
+                            onPickDriveSpreadsheet = onPickDriveSpreadsheet,
                             onSignOut = onSignOut,
                             onResetAllDataCompleted = onCompleteAppReset
                         )

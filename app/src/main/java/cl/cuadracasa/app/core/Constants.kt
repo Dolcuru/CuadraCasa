@@ -6,14 +6,12 @@ object Constants {
     const val APP_NAME = "CuadraCasa"
     const val SPREADSHEET_TITLE = "CuadraCasa_Gastos_Hogar"
 
-    const val SCOPE_SHEETS = "https://www.googleapis.com/auth/spreadsheets"
     const val SCOPE_DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"
     const val SCOPE_OPENID = "openid"
     const val SCOPE_USERINFO_EMAIL = "https://www.googleapis.com/auth/userinfo.email"
     const val SCOPE_USERINFO_PROFILE = "https://www.googleapis.com/auth/userinfo.profile"
 
     val REQUIRED_SCOPES = listOf(
-        SCOPE_SHEETS,
         SCOPE_DRIVE_FILE,
         SCOPE_OPENID,
         SCOPE_USERINFO_EMAIL,

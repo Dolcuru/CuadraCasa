@@ -54,10 +54,16 @@ class ValidationUtilsTest {
     }
 
     @Test
+    fun `REQUIRED_SCOPES solo incluye scopes no sensibles`() {
+        assertEquals(4, Constants.REQUIRED_SCOPES.size)
+        assertTrue(Constants.SCOPE_DRIVE_FILE in Constants.REQUIRED_SCOPES)
+        assertTrue(Constants.REQUIRED_SCOPES.none { it.contains("spreadsheets") })
+    }
+
+    @Test
     fun `findMissingScopes acepta scopes abreviados y detecta faltantes`() {
         val authManager = GoogleAuthManager(NetHttpTransport())
         val grantedAbbreviated = listOf(
-            Constants.SCOPE_SHEETS,
             Constants.SCOPE_DRIVE_FILE,
             Constants.SCOPE_OPENID,
             "email",
@@ -66,7 +72,6 @@ class ValidationUtilsTest {
         assertTrue(authManager.findMissingScopes(grantedAbbreviated).isEmpty())
 
         val missingDrive = listOf(
-            Constants.SCOPE_SHEETS,
             Constants.SCOPE_OPENID,
             Constants.SCOPE_USERINFO_EMAIL,
             Constants.SCOPE_USERINFO_PROFILE
@@ -75,5 +80,19 @@ class ValidationUtilsTest {
             listOf(Constants.SCOPE_DRIVE_FILE),
             authManager.findMissingScopes(missingDrive)
         )
+    }
+
+    @Test
+    fun `parseFirstPickedFileId extrae el primer id valido del Drive Picker`() {
+        assertEquals(
+            "1AbC_dEf-123",
+            GoogleAuthManager.parseFirstPickedFileId("1AbC_dEf-123")
+        )
+        assertEquals(
+            "1AbC_dEf-123",
+            GoogleAuthManager.parseFirstPickedFileId(" , 1AbC_dEf-123 , 2XyZ ")
+        )
+        assertNull(GoogleAuthManager.parseFirstPickedFileId(null))
+        assertNull(GoogleAuthManager.parseFirstPickedFileId("  ,  "))
     }
 }

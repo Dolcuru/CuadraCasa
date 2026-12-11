@@ -41,8 +41,7 @@
       <p>Cuando inicias sesión con Google, CuadraCasa solicita únicamente los permisos mínimos necesarios para operar:</p>
       <ul>
         <li><strong>Perfil básico de Google</strong> (<code>openid</code>, <code>userinfo.email</code>, <code>userinfo.profile</code>): tu nombre y correo electrónico para mostrar tu identidad en la app, registrar quién ingresó cada movimiento y calcular los saldos entre integrantes del hogar.</li>
-        <li><strong>Google Drive (solo archivos de la app)</strong> (<code>drive.file</code>): para crear o vincular una o más hojas de cálculo de CuadraCasa (soporte multi-hogar) en tu Drive y compartirlas con los correos de los integrantes que tú indiques. La app no puede ver ni modificar otros archivos de tu Drive.</li>
-        <li><strong>Google Sheets</strong> (<code>spreadsheets</code>): para leer y escribir gastos, ingresos, transferencias, presupuestos, categorías, integrantes y saldos dentro de las hojas de cálculo vinculadas a tus hogares.</li>
+        <li><strong>Google Drive — solo archivos de la app</strong> (<code>drive.file</code>): para crear, leer, actualizar y compartir exclusivamente las hojas de cálculo de CuadraCasa que creas desde la app o que eliges de forma explícita mediante el selector oficial de Google Drive (Google Picker). Con este permiso mínimo, la app opera sobre tus hojas de cálculo de Google Sheets sin poder ver ni modificar ningún otro archivo ni planilla de tu cuenta.</li>
         <li><strong>Token de sesión OAuth:</strong> el token de acceso se mantiene únicamente en memoria durante la sesión activa y nunca se escribe en disco ni se envía a terceros.</li>
       </ul>
 

@@ -306,11 +306,8 @@ fun LoginScreen(
 internal fun describeGoogleScope(scope: String): String {
     val clean = scope.trim().lowercase()
     return when {
-        clean.contains("spreadsheets") ->
-            "Leer y actualizar la planilla de gastos del hogar en Google Sheets"
-
         clean.contains("drive.file") ->
-            "Crear y compartir únicamente las planillas de CuadraCasa en Google Drive"
+            "Crear, leer y actualizar únicamente las planillas de CuadraCasa en tu Google Drive"
 
         clean.contains("userinfo.email") || clean == "email" ->
             "Leer tu correo electrónico para identificarte en el hogar"

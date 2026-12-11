@@ -160,10 +160,11 @@ class ConfiguracionViewModel @Inject constructor(
                 throw e
             } catch (e: UnauthorizedException) {
                 throw e
-            } catch (e: SheetAccessDeniedException) {
+            } catch (_: SheetAccessDeniedException) {
                 _uiState.update { it.copy(isSaving = false) }
                 _snackbarMessages.emit(
-                    e.message ?: "No tienes acceso a la planilla de \"${target.nombre}\"."
+                    "Sin acceso a \"${target.nombre}\". Si la creó otra persona, " +
+                        "vuelve a vincularla desde Google Drive para autorizar el archivo."
                 )
             } catch (e: HouseholdFullException) {
                 _uiState.update { it.copy(isSaving = false) }
@@ -182,18 +183,18 @@ class ConfiguracionViewModel @Inject constructor(
 
     fun linkNewHousehold(
         name: String,
-        url: String,
+        spreadsheetId: String,
         onRequireReauth: (onAuthorized: () -> Unit) -> Unit
     ) {
         if (_uiState.value.isSaving) return
         val cleanName = name.trim()
-        val extractedId = ValidationUtils.extractSpreadsheetId(url)
+        val cleanId = ValidationUtils.extractSpreadsheetId(spreadsheetId) ?: spreadsheetId.trim()
         if (cleanName.isBlank()) {
             emitSnackbar("Ingresa un nombre para identificar esta casa.")
             return
         }
-        if (extractedId == null) {
-            emitSnackbar("Ingresa un enlace válido de Google Sheets.")
+        if (cleanId.isBlank()) {
+            emitSnackbar("Selecciona una planilla válida de Google Sheets.")
             return
         }
         val email = _uiState.value.currentUserEmail.trim()
@@ -223,13 +224,13 @@ class ConfiguracionViewModel @Inject constructor(
                 }
 
                 householdConfigRepository.linkExistingSpreadsheet(
-                    spreadsheetId = extractedId,
+                    spreadsheetId = cleanId,
                     userEmail = email,
                     userName = userName,
                     houseName = cleanName
                 )
                 topBarStateRepository.clear()
-                val members = householdConfigRepository.getConfiguracion(extractedId)
+                val members = householdConfigRepository.getConfiguracion(cleanId)
                 refreshGate.markLoaded(householdConfigRepository.configVersion)
                 _uiState.update {
                     it.copy(
@@ -243,10 +244,11 @@ class ConfiguracionViewModel @Inject constructor(
                 throw e
             } catch (e: UnauthorizedException) {
                 throw e
-            } catch (e: SheetAccessDeniedException) {
+            } catch (_: SheetAccessDeniedException) {
                 _uiState.update { it.copy(isSaving = false) }
                 _snackbarMessages.emit(
-                    e.message ?: "No tienes acceso a esa planilla. Pide permiso de Editor."
+                    "No tienes acceso a esa planilla. Pide permiso de Editor y " +
+                        "selecciónala desde Google Drive."
                 )
             } catch (e: HouseholdFullException) {
                 _uiState.update { it.copy(isSaving = false) }

@@ -2,6 +2,7 @@ package cl.cuadracasa.app.ui.onboarding
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,6 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -41,6 +44,7 @@ import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.ManualEmailDialog
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,7 +54,7 @@ fun LinkSpreadsheetScreen(
     onUpdateLinkUrl: (String) -> Unit,
     onDismissManualEmail: () -> Unit,
     onSaveManualEmailAndName: (String, String) -> Unit,
-    onLinkClick: () -> Unit
+    onPickFromDrive: (preselectedFileId: String?) -> Unit
 ) {
     if (uiState.showManualEmailDialog) {
         ManualEmailDialog(
@@ -101,11 +105,64 @@ fun LinkSpreadsheetScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Pega el enlace completo de Google Sheets que compartió otro " +
-                        "integrante del hogar.",
+                    text = "Elige la planilla compartida de tu hogar desde Google Drive para " +
+                        "autorizar el acceso solo a ese archivo.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                if (uiState.isLoading) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .semantics {
+                                contentDescription = "Verificando y vinculando planilla"
+                            }
+                    )
+                } else {
+                    Button(
+                        onClick = { onPickFromDrive(null) },
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                    ) {
+                        Icon(
+                            imageVector = CuadraCasaIcons.Link,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text("Elegir planilla en Google Drive")
+                    }
+                }
+
+                uiState.errorMessage?.let { error ->
+                    ErrorBannerCard(message = error)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                    Text(
+                        text = "o pega el enlace compartido",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                }
 
                 OutlinedTextField(
                     value = uiState.linkUrl,
@@ -114,6 +171,7 @@ fun LinkSpreadsheetScreen(
                     placeholder = { Text("https://docs.google.com/spreadsheets/d/...") },
                     minLines = 2,
                     maxLines = 4,
+                    enabled = !uiState.isLoading,
                     isError = uiState.linkUrl.isNotBlank() && extractedId == null,
                     supportingText = when {
                         uiState.linkUrl.isNotBlank() && extractedId == null -> {
@@ -129,31 +187,15 @@ fun LinkSpreadsheetScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                uiState.errorMessage?.let { error ->
-                    ErrorBannerCard(message = error)
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                if (uiState.isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .semantics {
-                                contentDescription = "Verificando y vinculando planilla"
-                            }
-                    )
-                } else {
-                    Button(
-                        onClick = onLinkClick,
-                        enabled = extractedId != null,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                    ) {
-                        Text("Verificar y vincular")
-                    }
+                OutlinedButton(
+                    onClick = { onPickFromDrive(extractedId) },
+                    enabled = !uiState.isLoading && extractedId != null,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                ) {
+                    Text("Autorizar y vincular enlace")
                 }
             }
         }

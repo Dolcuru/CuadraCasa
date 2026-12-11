@@ -67,9 +67,6 @@ class ViewModelsAndUiLogicTest {
     @Test
     fun describeGoogleScope_mapsKnownScopesToPlainSpanish() {
         assertTrue(
-            describeGoogleScope(Constants.SCOPE_SHEETS).contains("Google Sheets")
-        )
-        assertTrue(
             describeGoogleScope(Constants.SCOPE_DRIVE_FILE).contains("Google Drive")
         )
         assertTrue(
