@@ -173,8 +173,8 @@ fun LoginScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Se solicitará acceso a Google Sheets y Drive solo para los " +
-                        "archivos creados por la app.",
+                    text = "Se solicitará acceso en Google Drive solo a las planillas que " +
+                        "crees o elijas con la app.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
