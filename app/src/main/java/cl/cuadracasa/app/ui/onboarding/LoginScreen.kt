@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.ui.onboarding
 
+import android.content.Intent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,13 +37,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import cl.cuadracasa.app.R
+import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.ui.components.ManualEmailDialog
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 
@@ -61,6 +65,7 @@ fun LoginScreen(
     onContinueToApp: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var manualNameInput by remember(uiState.userName) { mutableStateOf(uiState.userName) }
 
     if (uiState.showManualEmailDialog) {
@@ -179,6 +184,19 @@ fun LoginScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
+                Spacer(modifier = Modifier.height(4.dp))
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Constants.PRIVACY_POLICY_URL.toUri())
+                            )
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Política de Privacidad")
+                }
             } else {
                 // Perfil del usuario
                 Card(

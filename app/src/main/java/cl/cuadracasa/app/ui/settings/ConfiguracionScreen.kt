@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.ui.settings
 
+import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -120,7 +122,27 @@ fun ConfiguracionScreen(
     var renamingHousehold by remember { mutableStateOf<HogarOrigen?>(null) }
     var removingHousehold by remember { mutableStateOf<HogarOrigen?>(null) }
     var showSignOutDialog by remember { mutableStateOf(false) }
+    var showNotificationDisclosureDialog by remember { mutableStateOf(false) }
     var resetConfirmationStep by remember { mutableIntStateOf(0) }
+
+    val openPrivacyPolicy: () -> Unit = {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Constants.PRIVACY_POLICY_URL.toUri())
+            )
+        }.onFailure {
+            onShowSnackbar("No se pudo abrir la Política de Privacidad.")
+        }
+    }
+    val openNotificationAccessSettings: () -> Unit = {
+        runCatching {
+            context.startActivity(
+                BankNotificationAccessHelper.createNotificationAccessSettingsIntent()
+            )
+        }.onFailure {
+            onShowSnackbar("No se pudo abrir la configuración de notificaciones.")
+        }
+    }
 
     if (isBankNotificationsAvailable) {
         DisposableEffect(lifecycleOwner, context) {
@@ -293,6 +315,65 @@ fun ConfiguracionScreen(
             onConfirm = {
                 showSignOutDialog = false
                 onSignOut()
+            }
+        )
+    }
+
+    if (showNotificationDisclosureDialog) {
+        AlertDialog(
+            onDismissRequest = { showNotificationDisclosureDialog = false },
+            title = { Text("Acceso opcional a notificaciones bancarias") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "CuadraCasa lee en segundo plano únicamente las notificaciones " +
+                            "de las apps bancarias chilenas que tú selecciones (monto, " +
+                            "comercio y fecha) para sugerirte rellenar un gasto en Registrar.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "Cualquier otra notificación (mensajes, correos, claves OTP o " +
+                            "apps no seleccionadas) se descarta al instante sin leerse.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "Todo se procesa 100% de forma local en tu dispositivo, las " +
+                            "sugerencias se eliminan automáticamente a los 14 días y nada se " +
+                            "envía a tu Google Sheets ni a servidores externos sin tu " +
+                            "confirmación.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(
+                        onClick = openPrivacyPolicy,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Ver Política de Privacidad")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showNotificationDisclosureDialog = false
+                        openNotificationAccessSettings()
+                    },
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Continuar a Ajustes")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showNotificationDisclosureDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Ahora no")
+                }
             }
         )
     }
@@ -541,16 +622,10 @@ fun ConfiguracionScreen(
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                BankNotificationAccessHelper
-                                                    .createNotificationAccessSettingsIntent()
-                                            )
-                                        }.onFailure {
-                                            onShowSnackbar(
-                                                "No se pudo abrir la configuración de " +
-                                                    "notificaciones."
-                                            )
+                                        if (hasNotificationAccess) {
+                                            openNotificationAccessSettings()
+                                        } else {
+                                            showNotificationDisclosureDialog = true
                                         }
                                     },
                                     shape = MaterialTheme.shapes.medium,
@@ -570,17 +645,6 @@ fun ConfiguracionScreen(
                                         } else {
                                             "Activar acceso a notificaciones"
                                         }
-                                    )
-                                }
-                                if (!hasNotificationAccess &&
-                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                                ) {
-                                    Text(
-                                        text = "Si Android bloquea el interruptor por " +
-                                            "instalación APK: abre Info de la app → ⋮ → " +
-                                            "Permitir configuración restringida.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 HorizontalDivider()
@@ -620,6 +684,15 @@ fun ConfiguracionScreen(
                                     Text(
                                         text = "Activa el permiso arriba para empezar a " +
                                             "detectar compras.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                } else if (hasNotificationAccess &&
+                                    uiState.enabledBankIds.isEmpty()
+                                ) {
+                                    Text(
+                                        text = "Selecciona al menos un banco arriba para " +
+                                            "empezar a detectar compras.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -830,6 +903,21 @@ fun ConfiguracionScreen(
                                         )
                                     }
                                 }
+                            }
+                            OutlinedButton(
+                                onClick = openPrivacyPolicy,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = CuadraCasaIcons.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text("Política de Privacidad")
                             }
                             OutlinedButton(
                                 onClick = { showSignOutDialog = true },

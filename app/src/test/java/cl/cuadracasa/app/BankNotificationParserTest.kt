@@ -4,9 +4,11 @@ import cl.cuadracasa.app.domain.logic.BankNotificationParser
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.SupportedBank
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BankNotificationParserTest {
@@ -169,6 +171,9 @@ class BankNotificationParserTest {
 
     @Test
     fun supportedBankAllowlistRejectsNonSelectedAndNonBankPackages() {
+        assertTrue(SupportedBank.isKnownBankPackage("com.konylabs.ItauMobileBank"))
+        assertFalse(SupportedBank.isKnownBankPackage("com.whatsapp"))
+        assertFalse(SupportedBank.isKnownBankPackage("com.android.shell"))
         assertNull(
             SupportedBank.findEnabledForPackage(
                 packageName = "com.konylabs.ItauMobileBank",

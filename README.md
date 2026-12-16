@@ -13,9 +13,10 @@ Aplicación nativa para Android (Kotlin, Jetpack Compose, Material 3) para el co
 ## Stack Técnico
 
 - **Package / Application ID:** `cl.cuadracasa.app`
-- **SDK:** `minSdk = 26`, `targetSdk = 35`, `compileSdk = 35`, **JDK 17**
+- **SDK:** `minSdk = 26`, `targetSdk = 36`, `compileSdk = 36`, **JDK 17**
 - **Gradle / AGP / Kotlin / KSP:** AGP `9.5.3`, Kotlin `2.2.10` (`org.jetbrains.kotlin.plugin.compose`), KSP `2.3.6`
-- **DI y Background:** Hilt `2.56.2`, `androidx.hilt` `1.2.0` (`hilt-work`, `hilt-navigation-compose`, ambos compiladores KSP), WorkManager `2.9.0` (con `WorkManagerInitializer` desactivado en Manifest y `Configuration.Provider` en `CuadraCasaApp`)
+- **DI y Background:** Hilt `2.59.2`, `androidx.hilt` `1.2.0` (`hilt-work`, `hilt-navigation-compose`, ambos compiladores KSP), WorkManager `2.9.0` (con `WorkManagerInitializer` desactivado en Manifest y `Configuration.Provider` en `CuadraCasaApp`)
+- **Flavors de distribución (`distribution`):** `play` (Google Play Store `.aab`) y `direct` (GitHub Releases `.apk` sin `NotificationListenerService` para evitar advertencias de Play Protect). Ambos comparten `applicationId = "cl.cuadracasa.app"`.
 - **Persistencia local:** Room `2.8.5` (cola offline de movimientos pendientes y sugerencias locales), DataStore Preferences `1.1.1` (hogares guardados, `spreadsheetId` activo, perfil de usuario, plantillas, tema/Dynamic Color, caché USD 24 h y estado de sincronización `SyncStatus`)
 - **UI y Tipografía:** Compose BOM `2024.11.00`, Material 3 `1.3.1` + `material3-window-size-class`, Navigation Compose `2.8.4`, fuente **Plus Jakarta Sans** con cifras tabulares (`tnum`) centralizadas, `material-icons-core` + vectores propios en `CuadraCasaIcons`
 - **Documentos y APIs:** `pdfbox-android:2.0.27.0`, `play-services-auth:21.2.0` (`Identity.getAuthorizationClient`), `google-api-services-sheets:v4-rev20220927-2.0.0`, `google-api-services-drive:v3-rev20220815-2.0.0`, `google-http-client-gson:1.45.0` sobre `NetHttpTransport` y `GsonFactory` (sin Retrofit ni OkHttp)
@@ -48,18 +49,18 @@ El código base de detección automática de compras a partir de notificaciones 
 
 - **Qué hace:** escucha notificaciones de apps bancarias y de pagos en Chile, extrae comercio, monto y moneda de forma 100% local en el dispositivo y crea sugerencias para prellenar un movimiento en **Registrar**.
 - **Por qué está inactivo hoy:**
-  - El `<service>` con `android.permission.BIND_NOTIFICATION_LISTENER_SERVICE` está comentado en `app/src/main/AndroidManifest.xml`, por lo que la app **no declara ni solicita** el permiso.
-  - En `ConfiguracionScreen.kt`, la tarjeta de acceso a notificaciones se oculta automáticamente mientras `BankNotificationAccessHelper.isListenerServiceRegistered(context)` devuelva `false`.
+  - El `<service>` con `android.permission.BIND_NOTIFICATION_LISTENER_SERVICE` está comentado en `app/src/play/AndroidManifest.xml` (y ausente en `main` y `direct`), por lo que ni `play` ni `direct` declaran ni solicitan el permiso en `1.4.2`.
+  - En `ConfiguracionScreen.kt`, la tarjeta de acceso a notificaciones (con diálogo de Divulgación Destacada y consentimiento explícito ya implementado) se oculta automáticamente mientras `BankNotificationAccessHelper.isListenerServiceRegistered(context)` devuelva `false`.
   - En builds release con R8 (`isMinifyEnabled = true`), el servicio no referenciado queda excluido del binario final.
 - **Archivos incluidos (dormidos):**
   - `app/src/main/java/cl/cuadracasa/app/data/notifications/BankNotificationListenerService.kt` — `NotificationListenerService` que filtra y procesa notificaciones bancarias entrantes.
   - `app/src/main/java/cl/cuadracasa/app/data/notifications/BankNotificationAccessHelper.kt` — verifica si el servicio está registrado/habilitado y abre el ajuste de acceso a notificaciones del sistema.
   - `app/src/main/java/cl/cuadracasa/app/domain/logic/BankNotificationParser.kt` — parser puro de texto para extraer comercio, monto y moneda (CLP/USD).
-  - `app/src/test/java/cl/cuadracasa/app/BankNotificationParserTest.kt` — tests unitarios del parser (activos en `:app:testDebugUnitTest`).
-- **Cómo reactivarlo en el futuro:**
-  1. Descomentar el bloque `<service android:name=".data.notifications.BankNotificationListenerService" ...>` en `app/src/main/AndroidManifest.xml`.
-  2. La tarjeta de configuración volverá a mostrarse automáticamente en **Ajustes**.
-  3. Antes de publicar en Google Play, declarar el uso de `NotificationListenerService` en Play Console y documentarlo explícitamente en `docs/privacidad.html`.
+  - `app/src/test/java/cl/cuadracasa/app/BankNotificationParserTest.kt` — tests unitarios del parser y catálogo de bancos.
+- **Cómo reactivarlo en el flavor `play` (`1.5.0`):**
+  1. Descomentar el bloque `<service android:name=".data.notifications.BankNotificationListenerService" ...>` en `app/src/play/AndroidManifest.xml` (el flavor `direct` seguirá limpio para APKs de GitHub).
+  2. La tarjeta de configuración con Divulgación Destacada volverá a mostrarse automáticamente en **Ajustes** solo en `play`.
+  3. Antes de subir el `.aab` de `play` a Google Play, publicar la actualización de `docs/privacidad.html`, actualizar la ficha de Play Store y activar *Publicación administrada*.
 
 ## Guía de Diseño
 
@@ -69,8 +70,10 @@ Los principios visuales, tokens de color, tipografía, superficies, microcopy y 
 
 ```bash
 ./gradlew :app:ktlintCheck
-./gradlew :app:testDebugUnitTest
-./gradlew :app:assembleDebug
+./gradlew :app:testPlayDebugUnitTest :app:testDirectDebugUnitTest
+./gradlew :app:assemblePlayDebug
+./gradlew :app:bundlePlayRelease
+./gradlew :app:assembleDirectRelease
 ```
 
 ## Pruebas Manuales Requeridas en Dispositivo

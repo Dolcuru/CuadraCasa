@@ -20,6 +20,7 @@ object Constants {
 
     const val USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
     const val MINDICADOR_DOLAR_URL = "https://mindicador.cl/api/dolar"
+    const val PRIVACY_POLICY_URL = "https://cuadracasa.cl/privacidad.html"
 
     const val HTTP_CONNECT_TIMEOUT_MS = 10_000
     const val HTTP_READ_TIMEOUT_MS = 10_000
