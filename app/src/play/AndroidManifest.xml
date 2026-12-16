@@ -2,11 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
-        <!--
-            Activar en la versión 1.5.0 tras publicar 1.4.2, actualizar docs/privacidad.html
-            y activar Publicación administrada en Google Play Console.
         <service
-            android:name=".data.notifications.BankNotificationListenerService"
+            android:name="cl.cuadracasa.app.data.notifications.BankNotificationListenerService"
             android:exported="true"
             android:label="@string/bank_notification_listener_label"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
@@ -14,7 +11,6 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
-        -->
     </application>
 
 </manifest>

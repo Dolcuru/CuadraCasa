@@ -45,17 +45,19 @@
         <li><strong>Token de sesión OAuth:</strong> el token de acceso se mantiene únicamente en memoria durante la sesión activa y nunca se escribe en disco ni se envía a terceros.</li>
       </ul>
 
-      <h2>2. Procesamiento local de cartolas y portapapeles</h2>
+      <h2>2. Procesamiento local de cartolas, portapapeles y notificaciones bancarias</h2>
       <ul>
         <li><strong>Importación de cartolas (PDF/CSV):</strong> cuando eliges un archivo PDF o CSV desde tu dispositivo en la sección <em>Importar</em>, el archivo se lee y analiza 100% de forma local en tu teléfono. CuadraCasa nunca sube el archivo original a servidores externos; únicamente se escriben en tu propia hoja de Google Sheets los movimientos que tú revisas y confirmas expresamente.</li>
         <li><strong>Lectura bajo demanda del portapapeles:</strong> si presionas el botón <em>Pegar compra</em> al registrar un gasto, la app lee el texto copiado en ese momento para prellenar descripción y monto de forma local. No monitorea el portapapeles en segundo plano.</li>
+        <li><strong>Detección opcional de notificaciones bancarias (solo versión Google Play):</strong> de forma totalmente opcional y desactivada por defecto, puedes activar el acceso a notificaciones de Android (<code>BIND_NOTIFICATION_LISTENER_SERVICE</code>) desde <em>Ajustes → Detección de compras bancarias</em> tras aceptar la divulgación destacada dentro de la app y elegir específicamente qué bancos chilenos deseas escuchar (Itaú, BCI, Banco de Chile, Santander, BancoEstado, Falabella, Scotiabank, MACH y Tenpo).
+          CuadraCasa filtra por identificador de aplicación en el primer paso y descarta al instante —sin leer ni almacenar— cualquier notificación de mensajería, correo, claves OTP o aplicaciones no seleccionadas. De las notificaciones de compras de tus bancos seleccionados extrae únicamente comercio, monto, moneda y fecha de forma 100% local en tu dispositivo para mostrarte una sugerencia en <em>Registrar</em>. Ningún texto de notificación se envía a servidores externos ni se escribe en tu Google Sheets sin tu confirmación manual. Las sugerencias locales se eliminan automáticamente a los 14 días, al aplicarlas/descartarlas, al cerrar sesión o al borrar datos.</li>
       </ul>
 
       <h2>3. Dónde se almacenan tus datos</h2>
       <ul>
         <li><strong>En tu Google Drive:</strong> cada hoja de cálculo pertenece exclusivamente a tu cuenta de Google (o a la del integrante que la compartió contigo).</li>
-        <li><strong>Localmente en tu dispositivo:</strong> CuadraCasa guarda en almacenamiento local (Room y DataStore) tu configuración de sesión, las referencias de tus hogares vinculados, tus gastos frecuentes (plantillas), preferencias de apariencia (tema y colores dinámicos), caché temporal de integrantes/tipo de cambio y los movimientos pendientes de sincronizar cuando no tienes conexión.</li>
-        <li><strong>Sin servidores externos:</strong> el desarrollador de CuadraCasa no opera bases de datos externas ni tiene acceso a tus planillas, cartolas, gastos, ingresos ni saldos.</li>
+        <li><strong>Localmente en tu dispositivo:</strong> CuadraCasa guarda en almacenamiento local (Room y DataStore) tu configuración de sesión, las referencias de tus hogares vinculados, tus gastos frecuentes (plantillas), preferencias de apariencia (tema y colores dinámicos), los bancos que hayas habilitado para sugerencias, sugerencias temporales de compras bancarias (con retención máxima de 14 días), caché temporal de integrantes/tipo de cambio y los movimientos pendientes de sincronizar cuando no tienes conexión.</li>
+        <li><strong>Sin servidores externos:</strong> el desarrollador de CuadraCasa no opera bases de datos externas ni tiene acceso a tus planillas, cartolas, notificaciones, gastos, ingresos ni saldos.</li>
       </ul>
 
       <h2>4. Servicios externos consultados</h2>
@@ -87,10 +89,10 @@
 
       <h2>7. Retención, eliminación de datos y revocación de permisos</h2>
       <ul>
-        <li><strong>Política de retención:</strong> CuadraCasa no retiene ningún dato de usuario de Google en servidores externos. Las hojas de cálculo se conservan únicamente en tu propia cuenta de Google Drive bajo tu control exclusivo hasta que decidas eliminarlas. La caché y configuración local en el dispositivo se conservan solo mientras mantengas tu sesión activa, y el token OAuth se descarta automáticamente al cerrar sesión o cerrar la app.</li>
-        <li><strong>Eliminación de datos locales:</strong> puedes cerrar sesión o restablecer todos los datos locales en cualquier momento desde la sección <strong>Ajustes</strong> dentro de la aplicación, o desinstalando la app (lo cual elimina de inmediato el almacenamiento local).</li>
+        <li><strong>Política de retención:</strong> CuadraCasa no retiene ningún dato de usuario de Google en servidores externos. Las hojas de cálculo se conservan únicamente en tu propia cuenta de Google Drive bajo tu control exclusivo hasta que decidas eliminarlas. Las sugerencias locales de compras bancarias se eliminan automáticamente a los 14 días (o antes si las aplicas o descartas). La caché y configuración local en el dispositivo se conservan solo mientras mantengas tu sesión activa, y el token OAuth se descarta automáticamente al cerrar sesión o cerrar la app.</li>
+        <li><strong>Eliminación de datos locales:</strong> puedes cerrar sesión o restablecer todos los datos locales (incluidas las sugerencias bancarias) en cualquier momento desde la sección <strong>Ajustes</strong> dentro de la aplicación, o desinstalando la app (lo cual elimina de inmediato el almacenamiento local).</li>
         <li><strong>Eliminación en Google Drive:</strong> puedes eliminar tus hojas de cálculo directamente desde tu Google Drive en cualquier momento.</li>
-        <li><strong>Revocación de permisos:</strong> puedes revocar el acceso de CuadraCasa a tu cuenta de Google en cualquier momento desde <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">myaccount.google.com/permissions</a>.</li>
+        <li><strong>Revocación de permisos:</strong> puedes revocar el acceso de CuadraCasa a tu cuenta de Google en cualquier momento desde <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">myaccount.google.com/permissions</a>, y desactivar el acceso a notificaciones bancarias en cualquier momento desde <strong>Ajustes → Detección de compras bancarias</strong> o en los ajustes de <em>Acceso a notificaciones</em> de Android.</li>
       </ul>
 
       <h2>8. Cambios durante la prueba abierta</h2>

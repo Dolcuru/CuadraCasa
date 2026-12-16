@@ -43,24 +43,21 @@ Al crear una planilla desde la app se generan exactamente 4 hojas:
 
 La deduplicación de movimientos en `SyncMovimientosWorker` se realiza leyendo `Movimientos!A2:N5000` al inicio del Worker, filtrando los `ID_UUID` ya existentes y luego ejecutando `values.append`. Este patrón (*leer y luego escribir*) **no es atómico entre dos dispositivos** que sincronicen exactamente al mismo tiempo el mismo UUID; dado que cada dispositivo genera un `UUID.randomUUID()` único por movimiento registrado localmente, es una limitación conocida y aceptable para el caso de uso del hogar.
 
-## Funcionalidad en Pausa: Detección Automática de Compras Bancarias
+## Detección Automática de Compras Bancarias (solo flavor `play`)
 
-El código base de detección automática de compras a partir de notificaciones bancarias permanece **dormido (inactivo)** en el repositorio a la espera de resolver la apelación / revisión de permisos sensibles en Google Play (y para evitar advertencias de Google Play Protect al distribuir APKs fuera de la tienda).
+A partir de `1.5.0`, la detección automática de compras bancarias está **activa exclusivamente en el flavor `play`** (Google Play Store) y permanece **excluida del flavor `direct`** (APK de GitHub Releases) para evitar advertencias de Google Play Protect fuera de la tienda.
 
-- **Qué hace:** escucha notificaciones de apps bancarias y de pagos en Chile, extrae comercio, monto y moneda de forma 100% local en el dispositivo y crea sugerencias para prellenar un movimiento en **Registrar**.
-- **Por qué está inactivo hoy:**
-  - El `<service>` con `android.permission.BIND_NOTIFICATION_LISTENER_SERVICE` está comentado en `app/src/play/AndroidManifest.xml` (y ausente en `main` y `direct`), por lo que ni `play` ni `direct` declaran ni solicitan el permiso en `1.4.2`.
-  - En `ConfiguracionScreen.kt`, la tarjeta de acceso a notificaciones (con diálogo de Divulgación Destacada y consentimiento explícito ya implementado) se oculta automáticamente mientras `BankNotificationAccessHelper.isListenerServiceRegistered(context)` devuelva `false`.
-  - En builds release con R8 (`isMinifyEnabled = true`), el servicio no referenciado queda excluido del binario final.
-- **Archivos incluidos (dormidos):**
-  - `app/src/main/java/cl/cuadracasa/app/data/notifications/BankNotificationListenerService.kt` — `NotificationListenerService` que filtra y procesa notificaciones bancarias entrantes.
+- **Qué hace:** escucha localmente notificaciones únicamente de las apps bancarias chilenas que el usuario habilite en **Ajustes** (`SupportedBank`), extrae comercio, monto, moneda (CLP/USD) y fecha en el dispositivo y crea sugerencias temporales (retención de 14 días en Room) para prellenar un movimiento en **Registrar**.
+- **Privacidad y consentimiento:**
+  - El `<service>` con `android.permission.BIND_NOTIFICATION_LISTENER_SERVICE` se declara solo en `app/src/play/AndroidManifest.xml` (ausente en `main` y `direct`).
+  - Es 100% opt-in: `ConfiguracionScreen.kt` muestra un diálogo de **Divulgación Destacada** con enlace a la Política de Privacidad antes de abrir los ajustes de acceso a notificaciones de Android.
+  - En el flavor `direct`, la tarjeta se oculta automáticamente porque `BankNotificationAccessHelper.isListenerServiceRegistered(context)` devuelve `false` y R8 excluye el servicio no referenciado.
+- **Archivos principales:**
+  - `app/src/play/AndroidManifest.xml` — registro del `NotificationListenerService` exclusivo para Google Play.
+  - `app/src/main/java/cl/cuadracasa/app/data/notifications/BankNotificationListenerService.kt` — filtra por `SupportedBank` en la primera línea y procesa notificaciones 100% local.
   - `app/src/main/java/cl/cuadracasa/app/data/notifications/BankNotificationAccessHelper.kt` — verifica si el servicio está registrado/habilitado y abre el ajuste de acceso a notificaciones del sistema.
   - `app/src/main/java/cl/cuadracasa/app/domain/logic/BankNotificationParser.kt` — parser puro de texto para extraer comercio, monto y moneda (CLP/USD).
   - `app/src/test/java/cl/cuadracasa/app/BankNotificationParserTest.kt` — tests unitarios del parser y catálogo de bancos.
-- **Cómo reactivarlo en el flavor `play` (`1.5.0`):**
-  1. Descomentar el bloque `<service android:name=".data.notifications.BankNotificationListenerService" ...>` en `app/src/play/AndroidManifest.xml` (el flavor `direct` seguirá limpio para APKs de GitHub).
-  2. La tarjeta de configuración con Divulgación Destacada volverá a mostrarse automáticamente en **Ajustes** solo en `play`.
-  3. Antes de subir el `.aab` de `play` a Google Play, publicar la actualización de `docs/privacidad.html`, actualizar la ficha de Play Store y activar *Publicación administrada*.
 
 ## Guía de Diseño
 
