@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.NetworkChecker
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
 import cl.cuadracasa.app.data.auth.TokenRepository
 import cl.cuadracasa.app.data.auth.UserInfoResult
@@ -39,6 +40,7 @@ import kotlinx.coroutines.launch
 data class AuthOnboardingUiState(
     val isLoading: Boolean = false,
     val isAuthorized: Boolean = false,
+    val hasDriveAccess: Boolean = false,
     val spreadsheetId: String? = null,
     val isPreferencesLoaded: Boolean = false,
     val userEmail: String = "",
@@ -47,6 +49,7 @@ data class AuthOnboardingUiState(
     val showManualEmailDialog: Boolean = false,
     val manualEmailDialogMessage: String = DEFAULT_MANUAL_EMAIL_MESSAGE,
     val missingScopes: List<String> = emptyList(),
+    val missingScopesMode: AuthScopeMode = AuthScopeMode.BASIC_SIGN_IN,
     val houseName: String = "",
     val additionalEmails: List<String> = emptyList(),
     val linkUrl: String = "",
@@ -94,6 +97,9 @@ class AuthOnboardingViewModel @Inject constructor(
     private var isDrivePickerResolutionInFlight = false
     private var consecutiveUserInfo403Count = 0
 
+    var activeAuthScopeMode: AuthScopeMode = AuthScopeMode.BASIC_SIGN_IN
+        private set
+
     val isAuthResolutionInFlight: Boolean
         get() = authQueue.isInFlight
 
@@ -103,16 +109,24 @@ class AuthOnboardingViewModel @Inject constructor(
                 preferencesRepository.spreadsheetIdFlow,
                 preferencesRepository.userEmailFlow,
                 preferencesRepository.userNameFlow,
-                tokenRepository.isAuthorized
-            ) { spreadsheetId, email, name, isAuthorized ->
-                Quad(spreadsheetId, email.orEmpty(), name.orEmpty(), isAuthorized)
-            }.collect { (spreadsheetId, email, name, isAuthorized) ->
+                tokenRepository.isAuthorized,
+                tokenRepository.hasDriveAccess
+            ) { spreadsheetId, email, name, isAuthorized, hasDriveAccess ->
+                AuthPrefsSnapshot(
+                    spreadsheetId = spreadsheetId,
+                    email = email.orEmpty(),
+                    name = name.orEmpty(),
+                    isAuthorized = isAuthorized,
+                    hasDriveAccess = hasDriveAccess
+                )
+            }.collect { snap ->
                 _uiState.update { state ->
                     state.copy(
-                        spreadsheetId = spreadsheetId,
-                        userEmail = email,
-                        userName = name,
-                        isAuthorized = isAuthorized,
+                        spreadsheetId = snap.spreadsheetId,
+                        userEmail = snap.email,
+                        userName = snap.name,
+                        isAuthorized = snap.isAuthorized,
+                        hasDriveAccess = snap.hasDriveAccess,
                         isPreferencesLoaded = true
                     )
                 }
@@ -120,12 +134,27 @@ class AuthOnboardingViewModel @Inject constructor(
         }
     }
 
-    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+    private data class AuthPrefsSnapshot(
+        val spreadsheetId: String?,
+        val email: String,
+        val name: String,
+        val isAuthorized: Boolean,
+        val hasDriveAccess: Boolean
+    )
 
-    fun handleAuthorizationSuccess(result: AuthorizationResult) {
-        val missing = googleAuthManager.findMissingScopes(result.grantedScopes)
+    fun handleAuthorizationSuccess(
+        result: AuthorizationResult,
+        mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE
+    ) {
+        val missing = googleAuthManager.findMissingScopes(result.grantedScopes, mode)
         if (missing.isNotEmpty()) {
-            _uiState.update { it.copy(missingScopes = missing, isLoading = false) }
+            _uiState.update {
+                it.copy(
+                    missingScopes = missing,
+                    missingScopesMode = mode,
+                    isLoading = false
+                )
+            }
             return
         }
 
@@ -139,17 +168,23 @@ class AuthOnboardingViewModel @Inject constructor(
             return
         }
 
-        tokenRepository.setAccessToken(token)
+        val grantedDrive = mode == AuthScopeMode.DRIVE_FILE ||
+            googleAuthManager.hasDriveFileScope(result.grantedScopes)
+        tokenRepository.setAccessToken(token, hasDriveAccess = grantedDrive)
         _uiState.update { it.copy(missingScopes = emptyList(), errorMessage = null) }
 
         viewModelScope.launch {
-            val currentSyncStatus = syncStatusRepository.syncStatus.first()
-            if (pendingMovimientoDao.countPending() > 0 ||
-                currentSyncStatus != SyncStatus.INACTIVO
-            ) {
-                syncScheduler.enqueueSync()
+            if (grantedDrive) {
+                val currentSyncStatus = syncStatusRepository.syncStatus.first()
+                if (pendingMovimientoDao.countPending() > 0 ||
+                    currentSyncStatus != SyncStatus.INACTIVO
+                ) {
+                    syncScheduler.enqueueSync()
+                }
             }
-            fetchUserProfile(token)
+            if (mode == AuthScopeMode.BASIC_SIGN_IN || _uiState.value.userEmail.isBlank()) {
+                fetchUserProfile(token)
+            }
         }
     }
 
@@ -161,7 +196,13 @@ class AuthOnboardingViewModel @Inject constructor(
      * Registra [callback] y devuelve `true` solo si no hay ya una resolución OAuth en curso
      * (evitando lanzar dos diálogos superpuestos cuando varias pantallas reciben 401 a la vez).
      */
-    fun beginAuthResolutionIfIdle(callback: () -> Unit): Boolean = authQueue.beginIfIdle(callback)
+    fun beginAuthResolutionIfIdle(mode: AuthScopeMode, callback: () -> Unit): Boolean {
+        val started = authQueue.beginIfIdle(callback)
+        if (started) {
+            activeAuthScopeMode = mode
+        }
+        return started
+    }
 
     fun consumeAndRunPendingAuthCallbacks() {
         authQueue.consumeAndRun()
@@ -173,7 +214,7 @@ class AuthOnboardingViewModel @Inject constructor(
 
     fun applyDrivePickerToken(accessToken: String?) {
         val clean = accessToken?.takeIf { it.isNotBlank() } ?: return
-        tokenRepository.setAccessToken(clean)
+        tokenRepository.setAccessToken(clean, hasDriveAccess = true)
         _uiState.update { it.copy(errorMessage = null) }
     }
 
@@ -527,17 +568,20 @@ class AuthOnboardingViewModel @Inject constructor(
         topBarStateRepository.clear()
         authQueue.clear()
         clearDrivePickerCallback()
+        activeAuthScopeMode = AuthScopeMode.BASIC_SIGN_IN
         consecutiveUserInfo403Count = 0
         _uiState.update { state ->
             state.copy(
                 isLoading = false,
                 isAuthorized = false,
+                hasDriveAccess = false,
                 spreadsheetId = null,
                 userEmail = "",
                 userName = "",
                 needsManualName = false,
                 showManualEmailDialog = false,
                 missingScopes = emptyList(),
+                missingScopesMode = AuthScopeMode.BASIC_SIGN_IN,
                 houseName = "",
                 additionalEmails = emptyList(),
                 linkUrl = "",

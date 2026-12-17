@@ -11,12 +11,17 @@ object Constants {
     const val SCOPE_USERINFO_EMAIL = "https://www.googleapis.com/auth/userinfo.email"
     const val SCOPE_USERINFO_PROFILE = "https://www.googleapis.com/auth/userinfo.profile"
 
-    val REQUIRED_SCOPES = listOf(
-        SCOPE_DRIVE_FILE,
+    val BASIC_SIGN_IN_SCOPES = listOf(
         SCOPE_OPENID,
         SCOPE_USERINFO_EMAIL,
         SCOPE_USERINFO_PROFILE
     )
+
+    val DRIVE_FILE_SCOPES = listOf(
+        SCOPE_DRIVE_FILE
+    )
+
+    val REQUIRED_SCOPES = DRIVE_FILE_SCOPES + BASIC_SIGN_IN_SCOPES
 
     const val USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
     const val MINDICADOR_DOLAR_URL = "https://mindicador.cl/api/dolar"

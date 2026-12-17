@@ -24,6 +24,7 @@ import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
 import cl.cuadracasa.app.data.local.AppShortcutAction
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
@@ -121,13 +122,15 @@ class MainActivity : ComponentActivity() {
                         }
 
                         try {
+                            val mode = onboardingViewModel.activeAuthScopeMode
                             val authResult = googleAuthManager.getAuthorizationResultFromIntent(
                                 this@MainActivity,
                                 activityResult.data
                             )
-                            onboardingViewModel.handleAuthorizationSuccess(authResult)
+                            onboardingViewModel.handleAuthorizationSuccess(authResult, mode)
                             if (googleAuthManager.findMissingScopes(
-                                    authResult.grantedScopes
+                                    authResult.grantedScopes,
+                                    mode
                                 ).isEmpty() &&
                                 !authResult.accessToken.isNullOrBlank()
                             ) {
@@ -141,19 +144,24 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    val requestGoogleAuth: (onAuthorized: () -> Unit) -> Unit = { onAuthorized ->
+                    val requestGoogleAuth: (
+                        mode: AuthScopeMode,
+                        onAuthorized: () -> Unit
+                    ) -> Unit = { mode, onAuthorized ->
                         if (onboardingViewModel.isAuthResolutionInFlight) {
                             onboardingViewModel.enqueuePendingAuthCallback(onAuthorized)
                         } else {
                             coroutineScope.launch {
                                 try {
                                     val result = googleAuthManager.requestAuthorization(
-                                        this@MainActivity
+                                        context = this@MainActivity,
+                                        mode = mode
                                     )
                                     val pendingIntent = result.pendingIntent
                                     if (result.hasResolution() && pendingIntent != null) {
                                         if (onboardingViewModel.beginAuthResolutionIfIdle(
-                                                onAuthorized
+                                                mode = mode,
+                                                callback = onAuthorized
                                             )
                                         ) {
                                             val intentSenderRequest = IntentSenderRequest.Builder(
@@ -167,9 +175,10 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     } else {
-                                        onboardingViewModel.handleAuthorizationSuccess(result)
+                                        onboardingViewModel.handleAuthorizationSuccess(result, mode)
                                         if (googleAuthManager.findMissingScopes(
-                                                result.grantedScopes
+                                                result.grantedScopes,
+                                                mode
                                             ).isEmpty() &&
                                             !result.accessToken.isNullOrBlank()
                                         ) {
@@ -275,7 +284,12 @@ class MainActivity : ComponentActivity() {
                         externalSnackbarMessages = snackbarFlow,
                         sharedPurchaseTextFlow = sharedPurchaseTextRepository.pendingText,
                         onboardingViewModel = onboardingViewModel,
-                        onRequestGoogleAuth = requestGoogleAuth,
+                        onRequestBasicSignIn = { onAuthorized ->
+                            requestGoogleAuth(AuthScopeMode.BASIC_SIGN_IN, onAuthorized)
+                        },
+                        onRequestGoogleAuth = { onAuthorized ->
+                            requestGoogleAuth(AuthScopeMode.DRIVE_FILE, onAuthorized)
+                        },
                         onPickDriveSpreadsheet = requestDriveFilePicker,
                         onRetryManualSync = { syncScheduler.enqueueSync() },
                         onOpenSpreadsheet = { spreadsheetId ->

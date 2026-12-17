@@ -24,17 +24,30 @@ sealed interface UserInfoResult {
     data class NetworkError(val message: String) : UserInfoResult
 }
 
+enum class AuthScopeMode {
+    /** Solo identidad básica (openid, email, profile) al iniciar sesión. */
+    BASIC_SIGN_IN,
+
+    /** Autorización incremental de Google Drive (`drive.file`) al crear, vincular o sincronizar. */
+    DRIVE_FILE
+}
+
 @Singleton
 class GoogleAuthManager @Inject constructor(private val httpTransport: NetHttpTransport) {
-    fun buildAuthorizationRequest(): AuthorizationRequest {
-        val scopes = Constants.REQUIRED_SCOPES.map { Scope(it) }
+    fun buildAuthorizationRequest(
+        mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE
+    ): AuthorizationRequest {
+        val scopes = requiredScopesFor(mode).map { Scope(it) }
         return AuthorizationRequest.builder()
             .setRequestedScopes(scopes)
             .build()
     }
 
-    suspend fun requestAuthorization(context: Context): AuthorizationResult {
-        val request = buildAuthorizationRequest()
+    suspend fun requestAuthorization(
+        context: Context,
+        mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE
+    ): AuthorizationResult {
+        val request = buildAuthorizationRequest(mode)
         return Identity.getAuthorizationClient(context)
             .authorize(request)
             .await()
@@ -86,12 +99,15 @@ class GoogleAuthManager @Inject constructor(private val httpTransport: NetHttpTr
             .getAuthorizationResultFromIntent(intent)
 
     /**
-     * Verifica que todos los scopes requeridos hayan sido concedidos.
+     * Verifica que los scopes solicitados para [mode] hayan sido concedidos.
      * Google Play Services puede devolver "email" o "profile" en forma abreviada.
      */
-    fun findMissingScopes(grantedScopes: List<String>): List<String> {
+    fun findMissingScopes(
+        grantedScopes: List<String>,
+        mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE
+    ): List<String> {
         val grantedSet = grantedScopes.toSet()
-        return Constants.REQUIRED_SCOPES.filter { required ->
+        return requiredScopesFor(mode).filter { required ->
             when (required) {
                 Constants.SCOPE_USERINFO_EMAIL ->
                     required !in grantedSet && "email" !in grantedSet
@@ -102,6 +118,14 @@ class GoogleAuthManager @Inject constructor(private val httpTransport: NetHttpTr
                 else -> required !in grantedSet
             }
         }
+    }
+
+    fun hasDriveFileScope(grantedScopes: List<String>): Boolean =
+        Constants.SCOPE_DRIVE_FILE in grantedScopes
+
+    internal fun requiredScopesFor(mode: AuthScopeMode): List<String> = when (mode) {
+        AuthScopeMode.BASIC_SIGN_IN -> Constants.BASIC_SIGN_IN_SCOPES
+        AuthScopeMode.DRIVE_FILE -> Constants.DRIVE_FILE_SCOPES
     }
 
     suspend fun fetchUserInfo(accessToken: String): UserInfoResult = withContext(Dispatchers.IO) {

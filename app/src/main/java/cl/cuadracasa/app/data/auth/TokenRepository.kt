@@ -18,17 +18,22 @@ class TokenRepository @Inject constructor() {
     private val _isAuthorized = MutableStateFlow(false)
     val isAuthorized: StateFlow<Boolean> = _isAuthorized.asStateFlow()
 
+    private val _hasDriveAccess = MutableStateFlow(false)
+    val hasDriveAccess: StateFlow<Boolean> = _hasDriveAccess.asStateFlow()
+
     val accessToken: String?
         get() = _accessToken
 
-    fun setAccessToken(token: String?) {
+    fun setAccessToken(token: String?, hasDriveAccess: Boolean = true) {
         val clean = token?.takeIf { it.isNotBlank() }
         _accessToken = clean
         _isAuthorized.value = clean != null
+        _hasDriveAccess.value = clean != null && hasDriveAccess
     }
 
     fun clearToken() {
         _accessToken = null
         _isAuthorized.value = false
+        _hasDriveAccess.value = false
     }
 }

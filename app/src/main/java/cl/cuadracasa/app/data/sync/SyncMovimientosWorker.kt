@@ -134,10 +134,10 @@ class SyncMovimientosWorker @AssistedInject constructor(
             return Result.success()
         }
 
-        // Si accessToken == null (ej. proceso reiniciado), no reintenta con backoff:
-        // requiere reautorización desde una Activity.
-        if (tokenRepository.accessToken == null) {
-            Log.w(TAG, "accessToken ausente en memoria; marcando REQUIERE_REAUTORIZACION.")
+        // Si accessToken == null o falta permiso drive.file, no reintenta con backoff:
+        // requiere reautorización incremental desde una Activity.
+        if (tokenRepository.accessToken == null || !tokenRepository.hasDriveAccess.value) {
+            Log.w(TAG, "Token o permiso drive.file ausente; marcando REQUIERE_REAUTORIZACION.")
             syncStatusRepository.setSyncStatus(SyncStatus.REQUIERE_REAUTORIZACION)
             return Result.failure()
         }

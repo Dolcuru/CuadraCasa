@@ -310,6 +310,14 @@ fun CreateSpreadsheetScreen(
                             }
                     )
                 } else {
+                    if (!uiState.hasDriveAccess) {
+                        Text(
+                            text = "Al crear la planilla, Google te pedirá permiso para guardar " +
+                                "y actualizar solo los archivos de CuadraCasa en tu Drive.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Button(
                         onClick = onCreateClick,
                         enabled = allEnteredValid &&

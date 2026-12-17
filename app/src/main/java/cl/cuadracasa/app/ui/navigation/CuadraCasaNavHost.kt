@@ -70,6 +70,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.local.AppShortcutAction
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.ui.balances.SaldosMovimientosScreen
@@ -119,6 +120,7 @@ fun CuadraCasaAppRoot(
     externalSnackbarMessages: Flow<String>,
     sharedPurchaseTextFlow: StateFlow<String?>,
     onboardingViewModel: AuthOnboardingViewModel = hiltViewModel(),
+    onRequestBasicSignIn: (onAuthorized: () -> Unit) -> Unit,
     onRequestGoogleAuth: (onAuthorized: () -> Unit) -> Unit,
     onPickDriveSpreadsheet: (
         preselectedFileId: String?,
@@ -177,11 +179,17 @@ fun CuadraCasaAppRoot(
         }
     }
 
-    // Si ya tiene token y spreadsheetId persistido al volver a autorizar, entra directo a Main
-    LaunchedEffect(uiState.isAuthorized, uiState.spreadsheetId, uiState.isPreferencesLoaded) {
+    // Si ya tiene token con acceso Drive y spreadsheetId persistido, entra directo a Main
+    LaunchedEffect(
+        uiState.isAuthorized,
+        uiState.hasDriveAccess,
+        uiState.spreadsheetId,
+        uiState.isPreferencesLoaded
+    ) {
         val currentRoute = navController.currentBackStackEntry?.destination?.route
         if (uiState.isPreferencesLoaded &&
             uiState.isAuthorized &&
+            uiState.hasDriveAccess &&
             !uiState.spreadsheetId.isNullOrBlank() &&
             currentRoute == Routes.LOGIN
         ) {
@@ -224,7 +232,14 @@ fun CuadraCasaAppRoot(
             composable(Routes.LOGIN) {
                 LoginScreen(
                     uiState = uiState,
-                    onSignInClick = { onRequestGoogleAuth {} },
+                    onSignInClick = { onRequestBasicSignIn {} },
+                    onRetryMissingScopes = {
+                        if (uiState.missingScopesMode == AuthScopeMode.DRIVE_FILE) {
+                            onRequestGoogleAuth {}
+                        } else {
+                            onRequestBasicSignIn {}
+                        }
+                    },
                     onRetryUserInfo = onboardingViewModel::retryFetchUserInfo,
                     onSaveManualName = onboardingViewModel::saveManualName,
                     onOpenManualEmail = { onboardingViewModel.openManualEmailDialog() },
@@ -236,8 +251,16 @@ fun CuadraCasaAppRoot(
                     },
                     onLinkSpreadsheetClick = { navController.navigate(Routes.LINK_SPREADSHEET) },
                     onContinueToApp = {
-                        navController.navigate(Routes.MAIN) {
-                            popUpTo(Routes.LOGIN) { inclusive = true }
+                        if (uiState.hasDriveAccess) {
+                            navController.navigate(Routes.MAIN) {
+                                popUpTo(Routes.LOGIN) { inclusive = true }
+                            }
+                        } else {
+                            onRequestGoogleAuth {
+                                navController.navigate(Routes.MAIN) {
+                                    popUpTo(Routes.LOGIN) { inclusive = true }
+                                }
+                            }
                         }
                     }
                 )

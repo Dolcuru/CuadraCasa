@@ -54,6 +54,7 @@ import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 fun LoginScreen(
     uiState: AuthOnboardingUiState,
     onSignInClick: () -> Unit,
+    onRetryMissingScopes: () -> Unit,
     onRetryUserInfo: () -> Unit,
     onSaveManualName: (String) -> Unit,
     onOpenManualEmail: () -> Unit,
@@ -105,7 +106,7 @@ fun LoginScreen(
                 TextButton(
                     onClick = {
                         onDismissMissingScopes()
-                        onSignInClick()
+                        onRetryMissingScopes()
                     }
                 ) {
                     Text("Reintentar autorización")
@@ -178,8 +179,8 @@ fun LoginScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Se solicitará acceso en Google Drive solo a las planillas que " +
-                        "crees o elijas con la app.",
+                    text = "Inicia sesión con tu cuenta de Google. El permiso de Google Drive " +
+                        "se solicitará solo al crear o vincular una planilla.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -272,7 +273,23 @@ fun LoginScreen(
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
                     ) {
-                        Text("Entrar al hogar")
+                        Text(
+                            if (uiState.hasDriveAccess) {
+                                "Entrar al hogar"
+                            } else {
+                                "Autorizar Google Drive y entrar"
+                            }
+                        )
+                    }
+                    if (!uiState.hasDriveAccess) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Solo se pedirá acceso a las planillas de CuadraCasa en tu " +
+                                "Google Drive.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 } else {
                     Text(

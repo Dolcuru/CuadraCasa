@@ -2,7 +2,9 @@ package cl.cuadracasa.app
 
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
+import cl.cuadracasa.app.data.auth.TokenRepository
 import com.google.api.client.http.javanet.NetHttpTransport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,32 +56,57 @@ class ValidationUtilsTest {
     }
 
     @Test
-    fun `REQUIRED_SCOPES solo incluye scopes no sensibles`() {
+    fun `REQUIRED_SCOPES solo incluye scopes no sensibles y separa sign-in de drive`() {
+        assertEquals(3, Constants.BASIC_SIGN_IN_SCOPES.size)
+        assertTrue(Constants.SCOPE_DRIVE_FILE !in Constants.BASIC_SIGN_IN_SCOPES)
+        assertEquals(listOf(Constants.SCOPE_DRIVE_FILE), Constants.DRIVE_FILE_SCOPES)
         assertEquals(4, Constants.REQUIRED_SCOPES.size)
         assertTrue(Constants.SCOPE_DRIVE_FILE in Constants.REQUIRED_SCOPES)
         assertTrue(Constants.REQUIRED_SCOPES.none { it.contains("spreadsheets") })
     }
 
     @Test
-    fun `findMissingScopes acepta scopes abreviados y detecta faltantes`() {
+    fun `findMissingScopes valida autorizacion incremental por modo`() {
         val authManager = GoogleAuthManager(NetHttpTransport())
-        val grantedAbbreviated = listOf(
-            Constants.SCOPE_DRIVE_FILE,
+        val basicOnlyAbbreviated = listOf(
             Constants.SCOPE_OPENID,
             "email",
             "profile"
         )
-        assertTrue(authManager.findMissingScopes(grantedAbbreviated).isEmpty())
-
-        val missingDrive = listOf(
-            Constants.SCOPE_OPENID,
-            Constants.SCOPE_USERINFO_EMAIL,
-            Constants.SCOPE_USERINFO_PROFILE
+        assertTrue(
+            authManager.findMissingScopes(basicOnlyAbbreviated, AuthScopeMode.BASIC_SIGN_IN)
+                .isEmpty()
         )
+        assertFalse(authManager.hasDriveFileScope(basicOnlyAbbreviated))
         assertEquals(
             listOf(Constants.SCOPE_DRIVE_FILE),
-            authManager.findMissingScopes(missingDrive)
+            authManager.findMissingScopes(basicOnlyAbbreviated, AuthScopeMode.DRIVE_FILE)
         )
+
+        val withDrive = basicOnlyAbbreviated + Constants.SCOPE_DRIVE_FILE
+        assertTrue(authManager.hasDriveFileScope(withDrive))
+        assertTrue(
+            authManager.findMissingScopes(withDrive, AuthScopeMode.DRIVE_FILE).isEmpty()
+        )
+    }
+
+    @Test
+    fun `TokenRepository separa sesion basica de acceso incremental a Drive`() {
+        val repo = TokenRepository()
+        assertFalse(repo.isAuthorized.value)
+        assertFalse(repo.hasDriveAccess.value)
+
+        repo.setAccessToken("basic-token", hasDriveAccess = false)
+        assertTrue(repo.isAuthorized.value)
+        assertFalse(repo.hasDriveAccess.value)
+
+        repo.setAccessToken("drive-token", hasDriveAccess = true)
+        assertTrue(repo.isAuthorized.value)
+        assertTrue(repo.hasDriveAccess.value)
+
+        repo.clearToken()
+        assertFalse(repo.isAuthorized.value)
+        assertFalse(repo.hasDriveAccess.value)
     }
 
     @Test

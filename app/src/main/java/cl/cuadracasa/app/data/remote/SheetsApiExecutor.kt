@@ -24,8 +24,13 @@ class SheetsApiExecutor @Inject constructor(
     private val googleApiProvider: GoogleApiProvider,
     private val tokenRepository: TokenRepository
 ) {
-    fun requireToken(): String = tokenRepository.accessToken
-        ?: throw UnauthorizedException("No hay accessToken en memoria.")
+    fun requireToken(): String {
+        if (!tokenRepository.hasDriveAccess.value) {
+            throw UnauthorizedException("Aún no se ha autorizado acceso a Google Drive.")
+        }
+        return tokenRepository.accessToken
+            ?: throw UnauthorizedException("No hay accessToken en memoria.")
+    }
 
     fun sheets(): Sheets = googleApiProvider.sheets(requireToken())
 
