@@ -9,11 +9,18 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import cl.cuadracasa.app.domain.logic.CategoryHistoryMatcher
+import cl.cuadracasa.app.domain.model.AppLayoutConfig
+import cl.cuadracasa.app.domain.model.AppNavTab
+import cl.cuadracasa.app.domain.model.BalancePersonalSection
 import cl.cuadracasa.app.domain.model.GastoPlantilla
 import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
+import cl.cuadracasa.app.domain.model.PresupuestoSection
+import cl.cuadracasa.app.domain.model.ResumenSection
+import cl.cuadracasa.app.domain.model.SaldosSection
+import cl.cuadracasa.app.domain.model.SectionLayout
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -45,6 +52,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         val EXPENSE_TEMPLATES_JSON = stringPreferencesKey("expense_templates_json")
         val CATEGORY_HISTORY_JSON = stringPreferencesKey("category_history_json")
         val SAVED_HOUSEHOLDS_JSON = stringPreferencesKey("saved_households_json")
+        val LAYOUT_CONFIG_JSON = stringPreferencesKey("layout_config_json")
     }
 
     val spreadsheetIdFlow: Flow<String?> = dataStore.data.map { it[Keys.SPREADSHEET_ID] }
@@ -84,6 +92,25 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
     }
     val categoryHistoryFlow: Flow<Map<String, String>> = dataStore.data.map { prefs ->
         parseCategoryHistory(prefs[Keys.CATEGORY_HISTORY_JSON].orEmpty())
+    }
+    val layoutConfigFlow: Flow<AppLayoutConfig> = dataStore.data.map { prefs ->
+        parseLayoutConfig(prefs[Keys.LAYOUT_CONFIG_JSON].orEmpty())
+    }
+
+    suspend fun getLayoutConfig(): AppLayoutConfig = layoutConfigFlow.first()
+
+    suspend fun updateLayoutConfig(transform: (AppLayoutConfig) -> AppLayoutConfig) {
+        dataStore.edit { prefs ->
+            val current = parseLayoutConfig(prefs[Keys.LAYOUT_CONFIG_JSON].orEmpty())
+            val next = transform(current).normalized()
+            prefs[Keys.LAYOUT_CONFIG_JSON] = serializeLayoutConfig(next)
+        }
+    }
+
+    suspend fun resetLayoutConfig() {
+        dataStore.edit { prefs ->
+            prefs.remove(Keys.LAYOUT_CONFIG_JSON)
+        }
     }
 
     suspend fun getSpreadsheetId(): String? = spreadsheetIdFlow.first()
@@ -389,6 +416,88 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
                 )
             }
             return array.toString()
+        }
+
+        internal fun parseLayoutConfig(raw: String): AppLayoutConfig {
+            if (raw.isBlank()) return AppLayoutConfig.Default
+            return runCatching {
+                val obj = JsonParser.parseString(raw).asJsonObject
+                val startTab = AppNavTab.fromNameOrRoute(
+                    obj.get("startTab")?.takeIf { !it.isJsonNull }?.asString
+                ) ?: AppNavTab.RESUMEN
+                val tabOrder = parseEnumList(
+                    obj.getAsJsonArray("tabOrder"),
+                    AppNavTab.entries
+                ).ifEmpty { AppNavTab.entries }
+                val barTabSet = parseEnumList(
+                    obj.getAsJsonArray("barTabs"),
+                    AppNavTab.entries
+                ).toSet().ifEmpty { AppLayoutConfig.Default.barTabSet }
+
+                AppLayoutConfig(
+                    startTab = startTab,
+                    tabOrder = tabOrder,
+                    barTabSet = barTabSet,
+                    resumenSections = parseSectionLayout(
+                        obj.getAsJsonObject("resumen"),
+                        ResumenSection.entries
+                    ),
+                    saldosSections = parseSectionLayout(
+                        obj.getAsJsonObject("saldos"),
+                        SaldosSection.entries
+                    ),
+                    presupuestoSections = parseSectionLayout(
+                        obj.getAsJsonObject("presupuesto"),
+                        PresupuestoSection.entries
+                    ),
+                    balancePersonalSections = parseSectionLayout(
+                        obj.getAsJsonObject("balancePersonal"),
+                        BalancePersonalSection.entries
+                    )
+                ).normalized()
+            }.getOrDefault(AppLayoutConfig.Default)
+        }
+
+        internal fun serializeLayoutConfig(config: AppLayoutConfig): String {
+            val normalized = config.normalized()
+            return JsonObject().apply {
+                addProperty("startTab", normalized.startTab.name)
+                add("tabOrder", serializeEnumList(normalized.tabOrder))
+                add("barTabs", serializeEnumList(normalized.barTabs))
+                add("resumen", serializeSectionLayout(normalized.resumenSections))
+                add("saldos", serializeSectionLayout(normalized.saldosSections))
+                add("presupuesto", serializeSectionLayout(normalized.presupuestoSections))
+                add("balancePersonal", serializeSectionLayout(normalized.balancePersonalSections))
+            }.toString()
+        }
+
+        private fun <T : Enum<T>> parseSectionLayout(
+            obj: JsonObject?,
+            entries: List<T>
+        ): SectionLayout<T> {
+            if (obj == null) return SectionLayout(entries)
+            val order = parseEnumList(obj.getAsJsonArray("order"), entries).ifEmpty { entries }
+            val hidden = parseEnumList(obj.getAsJsonArray("hidden"), entries).toSet()
+            return SectionLayout(order = order, hidden = hidden).normalized(entries)
+        }
+
+        private fun <T : Enum<T>> serializeSectionLayout(layout: SectionLayout<T>): JsonObject =
+            JsonObject().apply {
+                add("order", serializeEnumList(layout.order))
+                add("hidden", serializeEnumList(layout.hidden.toList()))
+            }
+
+        private fun <T : Enum<T>> parseEnumList(array: JsonArray?, entries: List<T>): List<T> {
+            if (array == null) return emptyList()
+            val byName = entries.associateBy { it.name }
+            return array.mapNotNull { el ->
+                val name = el?.takeIf { !it.isJsonNull }?.asString?.trim() ?: return@mapNotNull null
+                byName[name]
+            }
+        }
+
+        private fun <T : Enum<T>> serializeEnumList(items: List<T>): JsonArray = JsonArray().apply {
+            items.forEach { add(it.name) }
         }
     }
 }

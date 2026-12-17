@@ -74,6 +74,7 @@ import androidx.navigation.compose.rememberNavController
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.local.AppShortcutAction
 import cl.cuadracasa.app.data.local.SyncStatus
+import cl.cuadracasa.app.domain.model.AppNavTab
 import cl.cuadracasa.app.ui.balances.SaldosMovimientosScreen
 import cl.cuadracasa.app.ui.budget.PresupuestoScreen
 import cl.cuadracasa.app.ui.categories.CategoriasScreen
@@ -97,22 +98,17 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-private data class MainNavTab(val route: String, val label: String, val icon: ImageVector)
-
-private val primaryTabs = listOf(
-    MainNavTab(Routes.TAB_RESUMEN, "Resumen", CuadraCasaIcons.Insights),
-    MainNavTab(Routes.TAB_REGISTRAR, "Registrar", CuadraCasaIcons.AddCard),
-    MainNavTab(Routes.TAB_PRESUPUESTO, "Presupuesto", CuadraCasaIcons.PieChart),
-    MainNavTab(Routes.TAB_SALDOS, "Saldos", CuadraCasaIcons.AccountBalanceWallet)
-)
-
-private val drawerTabs = listOf(
-    MainNavTab(Routes.TAB_BALANCE_PERSONAL, "Balance personal", Icons.Default.Person),
-    MainNavTab(Routes.TAB_CATEGORIAS, "Categorías", CuadraCasaIcons.Category),
-    MainNavTab(Routes.TAB_DATOS, "Datos", CuadraCasaIcons.TableRows),
-    MainNavTab(Routes.TAB_IMPORTAR, "Importar", CuadraCasaIcons.UploadFile),
-    MainNavTab(Routes.TAB_CONFIGURACION, "Ajustes", Icons.Default.Settings)
-)
+internal fun AppNavTab.icon(): ImageVector = when (this) {
+    AppNavTab.RESUMEN -> CuadraCasaIcons.Insights
+    AppNavTab.REGISTRAR -> CuadraCasaIcons.AddCard
+    AppNavTab.PRESUPUESTO -> CuadraCasaIcons.PieChart
+    AppNavTab.SALDOS -> CuadraCasaIcons.AccountBalanceWallet
+    AppNavTab.BALANCE_PERSONAL -> Icons.Default.Person
+    AppNavTab.CATEGORIAS -> CuadraCasaIcons.Category
+    AppNavTab.DATOS -> CuadraCasaIcons.TableRows
+    AppNavTab.IMPORTAR -> CuadraCasaIcons.UploadFile
+    AppNavTab.CONFIGURACION -> Icons.Default.Settings
+}
 
 @Composable
 fun CuadraCasaAppRoot(
@@ -306,6 +302,7 @@ fun CuadraCasaAppRoot(
             composable(Routes.MAIN) {
                 MainTabsScaffold(
                     spreadsheetId = uiState.spreadsheetId,
+                    initialStartTabRoute = uiState.initialStartTabRoute,
                     userName = uiState.userName,
                     userEmail = uiState.userEmail,
                     syncStatus = syncStatus,
@@ -330,6 +327,7 @@ fun CuadraCasaAppRoot(
 @Composable
 private fun MainTabsScaffold(
     spreadsheetId: String?,
+    initialStartTabRoute: String,
     userName: String,
     userEmail: String,
     syncStatus: SyncStatus,
@@ -353,12 +351,18 @@ private fun MainTabsScaffold(
     val useNavigationRail = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
     val isCompactHeight = windowSizeClass.heightSizeClass == WindowHeightSizeClass.Compact
 
+    // Fija el destino inicial al entrar a Main para que cambiar la pantalla inicial en Ajustes
+    // no reinicie el NavHost mientras el usuario sigue editando preferencias.
+    val fixedStartDestination = remember { initialStartTabRoute }
     val tabNavController = rememberNavController()
     val backStackEntry by tabNavController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: Routes.TAB_RESUMEN
+    val currentRoute = backStackEntry?.destination?.route ?: fixedStartDestination
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
     val topBarState by topBarViewModel.uiState.collectAsStateWithLifecycle()
+    val layoutConfig = topBarState.layoutConfig
+    val primaryTabs = layoutConfig.barTabs
+    val drawerTabs = layoutConfig.drawerTabs
     var showSignOutDialog by remember { mutableStateOf(false) }
 
     val copyPreviousBudgetEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
@@ -508,7 +512,7 @@ private fun MainTabsScaffold(
                                     coroutineScope.launch { drawerState.close() }
                                     navigateToTab(tab.route)
                                 },
-                                icon = { Icon(tab.icon, contentDescription = null) },
+                                icon = { Icon(tab.icon(), contentDescription = null) },
                                 modifier = Modifier.padding(
                                     NavigationDrawerItemDefaults.ItemPadding
                                 )
@@ -575,7 +579,7 @@ private fun MainTabsScaffold(
                                 onClick = { navigateToTab(tab.route) },
                                 icon = {
                                     Icon(
-                                        imageVector = tab.icon,
+                                        imageVector = tab.icon(),
                                         contentDescription = null
                                     )
                                 },
@@ -638,7 +642,7 @@ private fun MainTabsScaffold(
                                         onClick = { navigateToTab(tab.route) },
                                         icon = {
                                             Icon(
-                                                imageVector = tab.icon,
+                                                imageVector = tab.icon(),
                                                 contentDescription = null
                                             )
                                         },
@@ -664,7 +668,7 @@ private fun MainTabsScaffold(
                 }
                 NavHost(
                     navController = tabNavController,
-                    startDestination = Routes.TAB_RESUMEN,
+                    startDestination = fixedStartDestination,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
@@ -682,7 +686,8 @@ private fun MainTabsScaffold(
                             onMemberClick = { memberEmail ->
                                 topBarViewModel.requestPersonalBalanceMember(memberEmail)
                                 navigateToTab(Routes.TAB_BALANCE_PERSONAL)
-                            }
+                            },
+                            sectionLayout = layoutConfig.resumenSections
                         )
                     }
                     composable(Routes.TAB_REGISTRAR) {
@@ -699,7 +704,8 @@ private fun MainTabsScaffold(
                                 topBarViewModel.requestDatosCategoryFilter(category, month)
                                 navigateToTab(Routes.TAB_DATOS)
                             },
-                            copyPreviousMonthEvents = copyPreviousBudgetEvents
+                            copyPreviousMonthEvents = copyPreviousBudgetEvents,
+                            sectionLayout = layoutConfig.presupuestoSections
                         )
                     }
                     composable(Routes.TAB_SALDOS) {
@@ -710,7 +716,8 @@ private fun MainTabsScaffold(
                             onMemberClick = { memberEmail ->
                                 topBarViewModel.requestPersonalBalanceMember(memberEmail)
                                 navigateToTab(Routes.TAB_BALANCE_PERSONAL)
-                            }
+                            },
+                            sectionLayout = layoutConfig.saldosSections
                         )
                     }
                     composable(Routes.TAB_BALANCE_PERSONAL) {
@@ -724,7 +731,8 @@ private fun MainTabsScaffold(
                                     payerEmail = payerEmail
                                 )
                                 navigateToTab(Routes.TAB_DATOS)
-                            }
+                            },
+                            sectionLayout = layoutConfig.balancePersonalSections
                         )
                     }
                     composable(Routes.TAB_CATEGORIAS) {

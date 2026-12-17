@@ -254,10 +254,8 @@ private fun SmartUtilityStrip(
     val semantic = MaterialTheme.semanticColors
     val activeHouseName = topBarState.activeHouseholdName?.takeIf { it.isNotBlank() }
     val showHouseChip = topBarState.hasMultipleHouseholds && activeHouseName != null
-    val isDrawerRoute = currentRoute != Routes.TAB_RESUMEN &&
-        currentRoute != Routes.TAB_REGISTRAR &&
-        currentRoute != Routes.TAB_PRESUPUESTO &&
-        currentRoute != Routes.TAB_SALDOS
+    val layoutConfig = topBarState.layoutConfig
+    val isDrawerRoute = layoutConfig.barTabs.none { it.route == currentRoute }
     val showCopyBudgetChip = currentRoute == Routes.TAB_PRESUPUESTO &&
         metrics.canCopyPreviousBudget
     val showSyncChip = syncStatus != SyncStatus.INACTIVO || pendingCount > 0
@@ -301,14 +299,16 @@ private fun SmartUtilityStrip(
 
         // 1. Acción contextual mínima (sin duplicar controles ya presentes en la pantalla)
         if (isDrawerRoute) {
+            val backTarget = layoutConfig.startTab.takeIf { it.route != currentRoute }
+                ?: layoutConfig.barTabs.first()
             UtilityChip(
-                text = "Resumen",
-                contentDescription = "Volver al resumen familiar",
+                text = backTarget.label,
+                contentDescription = "Volver a ${backTarget.label}",
                 icon = Icons.AutoMirrored.Filled.ArrowBack,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 outlined = true,
-                onClick = { onNavigateToRoute(Routes.TAB_RESUMEN) }
+                onClick = { onNavigateToRoute(backTarget.route) }
             )
         } else if (showCopyBudgetChip) {
             UtilityChip(

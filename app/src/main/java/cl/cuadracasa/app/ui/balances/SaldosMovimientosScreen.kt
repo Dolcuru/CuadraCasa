@@ -63,6 +63,8 @@ import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.ResumenCalculator
 import cl.cuadracasa.app.domain.logic.SettlementShareFormatter
+import cl.cuadracasa.app.domain.model.SaldosSection
+import cl.cuadracasa.app.domain.model.SectionLayout
 import cl.cuadracasa.app.domain.model.TransferenciaSugerida
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.MovimientoCard
@@ -82,6 +84,7 @@ fun SaldosMovimientosScreen(
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onNavigateToRegistrar: () -> Unit = {},
     onMemberClick: (String) -> Unit = {},
+    sectionLayout: SectionLayout<SaldosSection> = SectionLayout(SaldosSection.entries),
     viewModel: SaldosMovimientosViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -256,6 +259,10 @@ fun SaldosMovimientosScreen(
         onRefresh = { viewModel.refresh(onRequireReauth) },
         modifier = Modifier.fillMaxSize()
     ) {
+        val visibleSections = sectionLayout.visibleSections
+        val settlementVisible = visibleSections.filter { it != SaldosSection.MOVIMIENTOS }
+        val showMovements = SaldosSection.MOVIMIENTOS in visibleSections
+
         if (isInitialLoading) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -273,7 +280,8 @@ fun SaldosMovimientosScreen(
                     )
                 }
             }
-        } else if (isExpanded) {
+        } else if (isExpanded && showMovements && settlementVisible.isNotEmpty()) {
+            val movementsFirst = visibleSections.first() == SaldosSection.MOVIMIENTOS
             AdaptiveContentContainer(maxWidth = 1200.dp) {
                 Row(
                     modifier = Modifier
@@ -281,39 +289,65 @@ fun SaldosMovimientosScreen(
                         .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    LazyColumn(
-                        modifier = Modifier.weight(0.45f),
-                        contentPadding = PaddingValues(vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        settlementSectionItems(
-                            uiState = uiState,
-                            onShareSettlement = shareSettlement,
-                            onSettleSingle = {
-                                pendingConfirm = SettlementConfirmation.Single(it)
-                            },
-                            onSettleAll = {
-                                pendingConfirm = SettlementConfirmation.All(
-                                    uiState.actionableTransfers
-                                )
-                            },
-                            onRequestEqualSplitConfirm = { showEqualSplitConfirm = true },
-                            onMemberClick = onMemberClick
-                        )
-                        item { Spacer(modifier = Modifier.height(16.dp)) }
+                    val settlementPane: @Composable (Modifier) -> Unit = { mod ->
+                        LazyColumn(
+                            modifier = mod,
+                            contentPadding = PaddingValues(vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            saldosHeaderItems(
+                                uiState = uiState,
+                                onShareSettlement = shareSettlement,
+                                onRequestEqualSplitConfirm = { showEqualSplitConfirm = true }
+                            )
+                            settlementVisible.forEach { section ->
+                                when (section) {
+                                    SaldosSection.TRANSFERENCIAS -> transferenciasSectionItems(
+                                        uiState = uiState,
+                                        onSettleSingle = {
+                                            pendingConfirm = SettlementConfirmation.Single(it)
+                                        },
+                                        onSettleAll = {
+                                            pendingConfirm = SettlementConfirmation.All(
+                                                uiState.actionableTransfers
+                                            )
+                                        }
+                                    )
+
+                                    SaldosSection.SALDOS_INTEGRANTES ->
+                                        saldosIntegrantesSectionItems(
+                                            uiState = uiState,
+                                            onMemberClick = onMemberClick
+                                        )
+
+                                    SaldosSection.MOVIMIENTOS -> Unit
+                                }
+                            }
+                            item { Spacer(modifier = Modifier.height(16.dp)) }
+                        }
                     }
-                    LazyColumn(
-                        modifier = Modifier.weight(0.55f),
-                        contentPadding = PaddingValues(vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        movementsSectionItems(
-                            uiState = uiState,
-                            showLeadingDivider = false,
-                            onFilterSelected = viewModel::onFilterSelected,
-                            onNavigateToRegistrar = onNavigateToRegistrar
-                        )
-                        item { Spacer(modifier = Modifier.height(16.dp)) }
+                    val movementsPane: @Composable (Modifier) -> Unit = { mod ->
+                        LazyColumn(
+                            modifier = mod,
+                            contentPadding = PaddingValues(vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            movementsSectionItems(
+                                uiState = uiState,
+                                showLeadingDivider = false,
+                                onFilterSelected = viewModel::onFilterSelected,
+                                onNavigateToRegistrar = onNavigateToRegistrar
+                            )
+                            item { Spacer(modifier = Modifier.height(16.dp)) }
+                        }
+                    }
+
+                    if (movementsFirst) {
+                        movementsPane(Modifier.weight(0.55f))
+                        settlementPane(Modifier.weight(0.45f))
+                    } else {
+                        settlementPane(Modifier.weight(0.45f))
+                        movementsPane(Modifier.weight(0.55f))
                     }
                 }
             }
@@ -324,26 +358,38 @@ fun SaldosMovimientosScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    settlementSectionItems(
+                    saldosHeaderItems(
                         uiState = uiState,
                         onShareSettlement = shareSettlement,
-                        onSettleSingle = {
-                            pendingConfirm = SettlementConfirmation.Single(it)
-                        },
-                        onSettleAll = {
-                            pendingConfirm = SettlementConfirmation.All(
-                                uiState.actionableTransfers
+                        onRequestEqualSplitConfirm = { showEqualSplitConfirm = true }
+                    )
+                    visibleSections.forEachIndexed { index, section ->
+                        when (section) {
+                            SaldosSection.TRANSFERENCIAS -> transferenciasSectionItems(
+                                uiState = uiState,
+                                onSettleSingle = {
+                                    pendingConfirm = SettlementConfirmation.Single(it)
+                                },
+                                onSettleAll = {
+                                    pendingConfirm = SettlementConfirmation.All(
+                                        uiState.actionableTransfers
+                                    )
+                                }
                             )
-                        },
-                        onRequestEqualSplitConfirm = { showEqualSplitConfirm = true },
-                        onMemberClick = onMemberClick
-                    )
-                    movementsSectionItems(
-                        uiState = uiState,
-                        showLeadingDivider = true,
-                        onFilterSelected = viewModel::onFilterSelected,
-                        onNavigateToRegistrar = onNavigateToRegistrar
-                    )
+
+                            SaldosSection.SALDOS_INTEGRANTES -> saldosIntegrantesSectionItems(
+                                uiState = uiState,
+                                onMemberClick = onMemberClick
+                            )
+
+                            SaldosSection.MOVIMIENTOS -> movementsSectionItems(
+                                uiState = uiState,
+                                showLeadingDivider = index > 0,
+                                onFilterSelected = viewModel::onFilterSelected,
+                                onNavigateToRegistrar = onNavigateToRegistrar
+                            )
+                        }
+                    }
                     item { Spacer(modifier = Modifier.height(16.dp)) }
                 }
             }
@@ -351,13 +397,10 @@ fun SaldosMovimientosScreen(
     }
 }
 
-private fun LazyListScope.settlementSectionItems(
+private fun LazyListScope.saldosHeaderItems(
     uiState: SaldosMovimientosUiState,
     onShareSettlement: () -> Unit,
-    onSettleSingle: (TransferenciaSugerida) -> Unit,
-    onSettleAll: () -> Unit,
-    onRequestEqualSplitConfirm: () -> Unit,
-    onMemberClick: (String) -> Unit
+    onRequestEqualSplitConfirm: () -> Unit
 ) {
     item {
         Row(
@@ -395,8 +438,79 @@ private fun LazyListScope.settlementSectionItems(
         item { ErrorBannerCard(message = error) }
     }
 
+    if (uiState.missingEqualSplitCount > 0) {
+        item {
+            val titleText = if (uiState.missingEqualSplitCount == 1) {
+                "1 gasto en partes iguales sin detalle"
+            } else {
+                "${uiState.missingEqualSplitCount} gastos en partes iguales sin detalle"
+            }
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.semanticColors.warningContainer,
+                    contentColor = MaterialTheme.semanticColors.onWarningContainer
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = titleText,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                    Text(
+                        text = "Estos gastos antiguos no tienen detalle de reparto y no están " +
+                            "incluidos en los saldos hasta que confirmes repartirlos.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    FilledTonalButton(
+                        onClick = onRequestEqualSplitConfirm,
+                        enabled = !uiState.isApplyingEqualSplitFallback,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.semanticColors.warning
+                        ),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        if (uiState.isApplyingEqualSplitFallback) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text("Repartiendo…")
+                        } else {
+                            Text("Repartir en partes iguales")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.transferenciasSectionItems(
+    uiState: SaldosMovimientosUiState,
+    onSettleSingle: (TransferenciaSugerida) -> Unit,
+    onSettleAll: () -> Unit
+) {
     // Sección 1: Transferencias sugeridas (quién le debe cuánto a quién)
-    item {
+    item(key = "saldos_transferencias") {
         Card(
             shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(
@@ -512,82 +626,22 @@ private fun LazyListScope.settlementSectionItems(
             }
         }
     }
+}
 
-    if (uiState.missingEqualSplitCount > 0) {
-        item {
-            val titleText = if (uiState.missingEqualSplitCount == 1) {
-                "1 gasto en partes iguales sin detalle"
-            } else {
-                "${uiState.missingEqualSplitCount} gastos en partes iguales sin detalle"
-            }
-            Card(
-                shape = MaterialTheme.shapes.medium,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.semanticColors.warningContainer,
-                    contentColor = MaterialTheme.semanticColors.onWarningContainer
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Warning,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = titleText,
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                    }
-                    Text(
-                        text = "Estos gastos antiguos no tienen detalle de reparto y no están " +
-                            "incluidos en los saldos hasta que confirmes repartirlos.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    FilledTonalButton(
-                        onClick = onRequestEqualSplitConfirm,
-                        enabled = !uiState.isApplyingEqualSplitFallback,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            contentColor = MaterialTheme.semanticColors.warning
-                        ),
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        if (uiState.isApplyingEqualSplitFallback) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text("Repartiendo…")
-                        } else {
-                            Text("Repartir en partes iguales")
-                        }
-                    }
-                }
-            }
-        }
-    }
-
+private fun LazyListScope.saldosIntegrantesSectionItems(
+    uiState: SaldosMovimientosUiState,
+    onMemberClick: (String) -> Unit
+) {
     // Sección 2: Saldos por integrante agrupados en una sola superficie tonal
     if (uiState.liquidacion.saldos.isNotEmpty()) {
-        item {
+        item(key = "saldos_integrantes_header") {
             Text(
                 text = "Saldos por integrante",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() }
             )
         }
-        item {
+        item(key = "saldos_integrantes_card") {
             val semanticColors = MaterialTheme.semanticColors
             Card(
                 modifier = Modifier.fillMaxWidth(),

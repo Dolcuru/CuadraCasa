@@ -122,6 +122,8 @@ fun ConfiguracionScreen(
     var removingHousehold by remember { mutableStateOf<HogarOrigen?>(null) }
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showNotificationDisclosureDialog by remember { mutableStateOf(false) }
+    var showTabsCustomizationSheet by remember { mutableStateOf(false) }
+    var showSectionsCustomizationSheet by remember { mutableStateOf(false) }
     var resetConfirmationStep by remember { mutableIntStateOf(0) }
 
     val openPrivacyPolicy: () -> Unit = {
@@ -315,6 +317,31 @@ fun ConfiguracionScreen(
                 showSignOutDialog = false
                 onSignOut()
             }
+        )
+    }
+
+    if (showTabsCustomizationSheet) {
+        TabsCustomizationSheet(
+            layoutConfig = uiState.layoutConfig,
+            onStartTabSelected = viewModel::onStartTabSelected,
+            onToggleTabInBar = viewModel::onToggleTabInBar,
+            onMoveTab = viewModel::onMoveTab,
+            onDismiss = { showTabsCustomizationSheet = false }
+        )
+    }
+
+    if (showSectionsCustomizationSheet) {
+        SectionsCustomizationSheet(
+            layoutConfig = uiState.layoutConfig,
+            onMoveResumen = viewModel::onMoveResumenSection,
+            onToggleResumen = viewModel::onToggleResumenSection,
+            onMoveSaldos = viewModel::onMoveSaldosSection,
+            onToggleSaldos = viewModel::onToggleSaldosSection,
+            onMovePresupuesto = viewModel::onMovePresupuestoSection,
+            onTogglePresupuesto = viewModel::onTogglePresupuestoSection,
+            onMoveBalancePersonal = viewModel::onMoveBalancePersonalSection,
+            onToggleBalancePersonal = viewModel::onToggleBalancePersonalSection,
+            onDismiss = { showSectionsCustomizationSheet = false }
         )
     }
 
@@ -565,6 +592,16 @@ fun ConfiguracionScreen(
                             }
                         }
                     }
+                }
+
+                // Sección 1a: Personalización de pestañas, pantalla inicial y orden de bloques
+                item {
+                    LayoutCustomizationCard(
+                        layoutConfig = uiState.layoutConfig,
+                        onCustomizeTabsClick = { showTabsCustomizationSheet = true },
+                        onCustomizeSectionsClick = { showSectionsCustomizationSheet = true },
+                        onResetClick = viewModel::onResetLayoutConfig
+                    )
                 }
 
                 // Sección 1b: Detección local de compras bancarias (visible solo si el servicio

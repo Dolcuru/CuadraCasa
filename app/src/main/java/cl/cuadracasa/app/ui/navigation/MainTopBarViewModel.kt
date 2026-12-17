@@ -9,6 +9,7 @@ import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.remote.MindicadorClient
 import cl.cuadracasa.app.data.remote.SheetsRepository
+import cl.cuadracasa.app.domain.model.AppLayoutConfig
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.ui.balances.MovimientoFilter
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
@@ -33,7 +34,8 @@ data class MainTopBarUiState(
     val usdRate: Double? = null,
     val isRefreshingUsd: Boolean = false,
     val activeHouseholdName: String? = null,
-    val hasMultipleHouseholds: Boolean = false
+    val hasMultipleHouseholds: Boolean = false,
+    val layoutConfig: AppLayoutConfig = AppLayoutConfig.Default
 )
 
 @HiltViewModel
@@ -53,19 +55,24 @@ class MainTopBarViewModel @Inject constructor(
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
     val uiState: StateFlow<MainTopBarUiState> = combine(
-        topBarStateRepository.metrics,
-        usdRate,
-        isRefreshingUsd,
-        preferencesRepository.activeHouseholdFlow,
-        preferencesRepository.savedHouseholdsFlow
-    ) { metrics, currentUsdRate, refreshingUsd, activeHousehold, savedHouseholds ->
-        MainTopBarUiState(
-            metrics = metrics,
-            usdRate = currentUsdRate,
-            isRefreshingUsd = refreshingUsd,
-            activeHouseholdName = activeHousehold?.nombre,
-            hasMultipleHouseholds = savedHouseholds.size > 1
-        )
+        combine(
+            topBarStateRepository.metrics,
+            usdRate,
+            isRefreshingUsd,
+            preferencesRepository.activeHouseholdFlow,
+            preferencesRepository.savedHouseholdsFlow
+        ) { metrics, currentUsdRate, refreshingUsd, activeHousehold, savedHouseholds ->
+            MainTopBarUiState(
+                metrics = metrics,
+                usdRate = currentUsdRate,
+                isRefreshingUsd = refreshingUsd,
+                activeHouseholdName = activeHousehold?.nombre,
+                hasMultipleHouseholds = savedHouseholds.size > 1
+            )
+        },
+        preferencesRepository.layoutConfigFlow
+    ) { base, layoutConfig ->
+        base.copy(layoutConfig = layoutConfig)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),

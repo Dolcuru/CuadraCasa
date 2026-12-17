@@ -43,6 +43,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.ResumenFamiliarData
+import cl.cuadracasa.app.domain.model.ResumenSection
+import cl.cuadracasa.app.domain.model.SectionLayout
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
@@ -56,6 +58,7 @@ fun ResumenScreen(
     onNavigateToRegistrar: () -> Unit,
     onCategoryClick: (category: String, month: String) -> Unit = { _, _ -> },
     onMemberClick: (email: String) -> Unit = {},
+    sectionLayout: SectionLayout<ResumenSection> = SectionLayout(ResumenSection.entries),
     viewModel: ResumenViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -145,50 +148,14 @@ fun ResumenScreen(
                         EmptyResumenCard(onNavigateToRegistrar = onNavigateToRegistrar)
                     }
                 } else {
-                    item {
-                        CurrentMonthKpiSection(data = data, isExpanded = isExpanded)
-                    }
+                    val renderSection: @Composable (ResumenSection) -> Unit = { section ->
+                        when (section) {
+                            ResumenSection.KPI_MES -> CurrentMonthKpiSection(
+                                data = data,
+                                isExpanded = isExpanded
+                            )
 
-                    if (isExpanded) {
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1.15f),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    TwelveMonthHistoryCard(
-                                        historial = data.historial12Meses,
-                                        selectedYear = data.selectedYear,
-                                        isWholeYear = data.isWholeYear,
-                                        selectedMonth = uiState.selectedMonth,
-                                        selectedMonthDetail = uiState.selectedMonthDetail,
-                                        onSelectWholeYear = viewModel::onSelectWholeYear,
-                                        onMonthSelected = viewModel::onMonthSelected
-                                    )
-                                    MemberIncomesCard(
-                                        currentMonthLabel = data.currentMonthLabel,
-                                        aportes = data.aportesPorIntegrante,
-                                        onMemberClick = onMemberClick
-                                    )
-                                }
-                                Column(
-                                    modifier = Modifier.weight(0.85f),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    BudgetIndicatorsCard(
-                                        data = data,
-                                        onCategoryClick = onCategoryClick
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        item {
-                            TwelveMonthHistoryCard(
+                            ResumenSection.HISTORIAL_12M -> TwelveMonthHistoryCard(
                                 historial = data.historial12Meses,
                                 selectedYear = data.selectedYear,
                                 isWholeYear = data.isWholeYear,
@@ -197,19 +164,59 @@ fun ResumenScreen(
                                 onSelectWholeYear = viewModel::onSelectWholeYear,
                                 onMonthSelected = viewModel::onMonthSelected
                             )
-                        }
-                        item {
-                            BudgetIndicatorsCard(
+
+                            ResumenSection.PRESUPUESTO -> BudgetIndicatorsCard(
                                 data = data,
                                 onCategoryClick = onCategoryClick
                             )
-                        }
-                        item {
-                            MemberIncomesCard(
+
+                            ResumenSection.APORTES -> MemberIncomesCard(
                                 currentMonthLabel = data.currentMonthLabel,
                                 aportes = data.aportesPorIntegrante,
                                 onMemberClick = onMemberClick
                             )
+                        }
+                    }
+
+                    val visibleSections = sectionLayout.visibleSections
+                    if (isExpanded && visibleSections.firstOrNull() == ResumenSection.KPI_MES) {
+                        item(key = "resumen_KPI_MES") {
+                            renderSection(ResumenSection.KPI_MES)
+                        }
+                        val remaining = visibleSections.drop(1)
+                        if (remaining.size == 1) {
+                            item(key = "resumen_${remaining.first().name}") {
+                                renderSection(remaining.first())
+                            }
+                        } else if (remaining.size >= 2) {
+                            val left = remaining.filterIndexed { index, _ -> index % 2 == 0 }
+                            val right = remaining.filterIndexed { index, _ -> index % 2 == 1 }
+                            item(key = "resumen_expanded_columns") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1.15f),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        left.forEach { renderSection(it) }
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(0.85f),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        right.forEach { renderSection(it) }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        visibleSections.forEach { section ->
+                            item(key = "resumen_${section.name}") {
+                                renderSection(section)
+                            }
                         }
                     }
                 }

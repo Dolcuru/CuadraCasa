@@ -20,6 +20,7 @@ import cl.cuadracasa.app.data.remote.MissingEmailException
 import cl.cuadracasa.app.data.remote.SheetAccessDeniedException
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.SyncScheduler
+import cl.cuadracasa.app.domain.model.AppNavTab
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import com.google.android.gms.auth.api.identity.AuthorizationResult
@@ -42,6 +43,7 @@ data class AuthOnboardingUiState(
     val isAuthorized: Boolean = false,
     val hasDriveAccess: Boolean = false,
     val spreadsheetId: String? = null,
+    val initialStartTabRoute: String = AppNavTab.RESUMEN.route,
     val isPreferencesLoaded: Boolean = false,
     val userEmail: String = "",
     val userName: String = "",
@@ -105,7 +107,7 @@ class AuthOnboardingViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            combine(
+            val baseFlow = combine(
                 preferencesRepository.spreadsheetIdFlow,
                 preferencesRepository.userEmailFlow,
                 preferencesRepository.userNameFlow,
@@ -119,10 +121,17 @@ class AuthOnboardingViewModel @Inject constructor(
                     isAuthorized = isAuthorized,
                     hasDriveAccess = hasDriveAccess
                 )
-            }.collect { snap ->
+            }
+            combine(
+                baseFlow,
+                preferencesRepository.layoutConfigFlow
+            ) { snap, layoutConfig ->
+                snap to layoutConfig.startTab.route
+            }.collect { (snap, startTabRoute) ->
                 _uiState.update { state ->
                     state.copy(
                         spreadsheetId = snap.spreadsheetId,
+                        initialStartTabRoute = startTabRoute,
                         userEmail = snap.email,
                         userName = snap.name,
                         isAuthorized = snap.isAuthorized,

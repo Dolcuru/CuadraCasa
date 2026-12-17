@@ -14,8 +14,14 @@ import cl.cuadracasa.app.data.remote.SheetAccessDeniedException
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.SyncScheduler
+import cl.cuadracasa.app.domain.model.AppLayoutConfig
+import cl.cuadracasa.app.domain.model.AppNavTab
+import cl.cuadracasa.app.domain.model.BalancePersonalSection
 import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.domain.model.Integrante
+import cl.cuadracasa.app.domain.model.PresupuestoSection
+import cl.cuadracasa.app.domain.model.ResumenSection
+import cl.cuadracasa.app.domain.model.SaldosSection
 import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
@@ -36,6 +42,7 @@ import kotlinx.coroutines.launch
 data class ConfiguracionUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
+    val layoutConfig: AppLayoutConfig = AppLayoutConfig.Default,
     val enabledBankIds: Set<String> = emptySet(),
     val currentUserEmail: String = "",
     val currentUserName: String = "",
@@ -91,19 +98,26 @@ class ConfiguracionViewModel @Inject constructor(
             combine(
                 prefsFlow,
                 preferencesRepository.spreadsheetIdFlow,
-                preferencesRepository.savedHouseholdsFlow
-            ) { snapshot, activeSpreadsheetId, savedHouseholds ->
-                Triple(snapshot, activeSpreadsheetId.orEmpty(), savedHouseholds)
-            }.collect { (snapshot, activeSpreadsheetId, savedHouseholds) ->
+                preferencesRepository.savedHouseholdsFlow,
+                preferencesRepository.layoutConfigFlow
+            ) { snapshot, activeSpreadsheetId, savedHouseholds, layoutConfig ->
+                SettingsCombinedSnapshot(
+                    local = snapshot,
+                    activeSpreadsheetId = activeSpreadsheetId.orEmpty(),
+                    savedHouseholds = savedHouseholds,
+                    layoutConfig = layoutConfig
+                )
+            }.collect { combined ->
                 _uiState.update {
                     it.copy(
-                        themeMode = snapshot.themeMode,
-                        dynamicColor = snapshot.dynamicColor,
-                        currentUserEmail = snapshot.email,
-                        currentUserName = snapshot.name,
-                        enabledBankIds = snapshot.enabledBankIds,
-                        activeSpreadsheetId = activeSpreadsheetId,
-                        savedHouseholds = savedHouseholds
+                        themeMode = combined.local.themeMode,
+                        dynamicColor = combined.local.dynamicColor,
+                        layoutConfig = combined.layoutConfig,
+                        currentUserEmail = combined.local.email,
+                        currentUserName = combined.local.name,
+                        enabledBankIds = combined.local.enabledBankIds,
+                        activeSpreadsheetId = combined.activeSpreadsheetId,
+                        savedHouseholds = combined.savedHouseholds
                     )
                 }
             }
@@ -365,6 +379,99 @@ class ConfiguracionViewModel @Inject constructor(
     fun onDynamicColorChanged(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.saveDynamicColor(enabled)
+        }
+    }
+
+    fun onStartTabSelected(tab: AppNavTab) {
+        viewModelScope.launch {
+            preferencesRepository.updateLayoutConfig { it.copy(startTab = tab) }
+        }
+    }
+
+    fun onToggleTabInBar(tab: AppNavTab) {
+        viewModelScope.launch {
+            preferencesRepository.updateLayoutConfig { it.toggleTabInBar(tab) }
+        }
+    }
+
+    fun onMoveTab(tab: AppNavTab, delta: Int) {
+        viewModelScope.launch {
+            preferencesRepository.updateLayoutConfig { it.moveTabWithinGroup(tab, delta) }
+        }
+    }
+
+    fun onMoveResumenSection(section: ResumenSection, delta: Int) {
+        viewModelScope.launch {
+            preferencesRepository.updateLayoutConfig {
+                it.copy(resumenSections = it.resumenSections.move(section, delta))
+            }
+        }
+    }
+
+    fun onToggleResumenSection(section: ResumenSection) {
+        viewModelScope.launch {
+            preferencesRepository.updateLayoutConfig {
+                it.copy(resumenSections = it.resumenSections.toggleVisibility(section))
+            }
+        }
+    }
+
+    fun onMoveSaldosSection(section: SaldosSection, delta: Int) {
+        viewModelScope.launch {
+            preferencesRepository.updateLayoutConfig {
+                it.copy(saldosSections = it.saldosSections.move(section, delta))
+            }
+        }
+    }
+
+    fun onToggleSaldosSection(section: SaldosSection) {
+        viewModelScope.launch {
+            preferencesRepository.updateLayoutConfig {
+                it.copy(saldosSections = it.saldosSections.toggleVisibility(section))
+            }
+        }
+    }
+
+    fun onMovePresupuestoSection(section: PresupuestoSection, delta: Int) {
+        viewModelScope.launch {
+            preferencesRepository.updateLayoutConfig {
+                it.copy(presupuestoSections = it.presupuestoSections.move(section, delta))
+            }
+        }
+    }
+
+    fun onTogglePresupuestoSection(section: PresupuestoSection) {
+        viewModelScope.launch {
+            preferencesRepository.updateLayoutConfig {
+                it.copy(presupuestoSections = it.presupuestoSections.toggleVisibility(section))
+            }
+        }
+    }
+
+    fun onMoveBalancePersonalSection(section: BalancePersonalSection, delta: Int) {
+        viewModelScope.launch {
+            preferencesRepository.updateLayoutConfig {
+                it.copy(
+                    balancePersonalSections = it.balancePersonalSections.move(section, delta)
+                )
+            }
+        }
+    }
+
+    fun onToggleBalancePersonalSection(section: BalancePersonalSection) {
+        viewModelScope.launch {
+            preferencesRepository.updateLayoutConfig {
+                it.copy(
+                    balancePersonalSections = it.balancePersonalSections.toggleVisibility(section)
+                )
+            }
+        }
+    }
+
+    fun onResetLayoutConfig() {
+        viewModelScope.launch {
+            preferencesRepository.resetLayoutConfig()
+            _snackbarMessages.emit("Personalización restaurada al orden predeterminado.")
         }
     }
 
@@ -720,6 +827,13 @@ class ConfiguracionViewModel @Inject constructor(
         val email: String,
         val name: String,
         val enabledBankIds: Set<String>
+    )
+
+    private data class SettingsCombinedSnapshot(
+        val local: LocalSettingsSnapshot,
+        val activeSpreadsheetId: String,
+        val savedHouseholds: List<HogarOrigen>,
+        val layoutConfig: AppLayoutConfig
     )
 
     companion object {

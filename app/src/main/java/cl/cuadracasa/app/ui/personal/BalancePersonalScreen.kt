@@ -53,6 +53,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.CategoriaGastoResumen
 import cl.cuadracasa.app.domain.logic.PersonalBalanceData
+import cl.cuadracasa.app.domain.model.BalancePersonalSection
+import cl.cuadracasa.app.domain.model.SectionLayout
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.summary.TopCategoryRow
 import cl.cuadracasa.app.ui.summary.TwelveMonthHistoryCard
@@ -68,6 +70,8 @@ fun BalancePersonalScreen(
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onNavigateToRegistrar: () -> Unit,
     onCategoryClick: (category: String, period: String, payerEmail: String) -> Unit,
+    sectionLayout: SectionLayout<BalancePersonalSection> =
+        SectionLayout(BalancePersonalSection.entries),
     viewModel: BalancePersonalViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -200,57 +204,16 @@ fun BalancePersonalScreen(
                         EmptyPersonalBalanceCard(onNavigateToRegistrar = onNavigateToRegistrar)
                     }
                 } else {
-                    item {
-                        BankFlowKpiSection(data = data, isExpanded = isExpanded)
-                    }
+                    val renderSection: @Composable (BalancePersonalSection) -> Unit = { section ->
+                        when (section) {
+                            BalancePersonalSection.FLUJO_BANCO -> BankFlowKpiSection(
+                                data = data,
+                                isExpanded = isExpanded
+                            )
 
-                    if (isExpanded) {
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1.15f),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    TwelveMonthHistoryCard(
-                                        historial = data.historialAnual,
-                                        selectedYear = data.selectedYear,
-                                        isWholeYear = data.isWholeYear,
-                                        selectedMonth = data.selectedMonth.orEmpty(),
-                                        selectedMonthDetail = uiState.selectedMonthDetail,
-                                        onSelectWholeYear = viewModel::onSelectWholeYear,
-                                        onMonthSelected = viewModel::onSelectMonth,
-                                        incomeLabel = "Entradas",
-                                        expenseLabel = "Salidas"
-                                    )
-                                }
-                                Column(
-                                    modifier = Modifier.weight(0.85f),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    RealSpendCard(data = data)
-                                    PersonalCategoriesCard(
-                                        data = data,
-                                        categoryMode = uiState.categoryMode,
-                                        onSelectCategoryMode = viewModel::onSelectCategoryMode,
-                                        onCategoryClick = { category ->
-                                            onCategoryClick(
-                                                category,
-                                                data.periodKey,
-                                                data.personEmail
-                                            )
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        item { RealSpendCard(data = data) }
-                        item {
-                            TwelveMonthHistoryCard(
+                            BalancePersonalSection.GASTO_REAL -> RealSpendCard(data = data)
+
+                            BalancePersonalSection.HISTORIAL -> TwelveMonthHistoryCard(
                                 historial = data.historialAnual,
                                 selectedYear = data.selectedYear,
                                 isWholeYear = data.isWholeYear,
@@ -261,9 +224,8 @@ fun BalancePersonalScreen(
                                 incomeLabel = "Entradas",
                                 expenseLabel = "Salidas"
                             )
-                        }
-                        item {
-                            PersonalCategoriesCard(
+
+                            BalancePersonalSection.CATEGORIAS -> PersonalCategoriesCard(
                                 data = data,
                                 categoryMode = uiState.categoryMode,
                                 onSelectCategoryMode = viewModel::onSelectCategoryMode,
@@ -275,6 +237,70 @@ fun BalancePersonalScreen(
                                     )
                                 }
                             )
+                        }
+                    }
+
+                    val visibleSections = sectionLayout.visibleSections
+                    if (isExpanded &&
+                        visibleSections.firstOrNull() == BalancePersonalSection.FLUJO_BANCO
+                    ) {
+                        item(key = "personal_FLUJO_BANCO") {
+                            renderSection(BalancePersonalSection.FLUJO_BANCO)
+                        }
+                        val remaining = visibleSections.drop(1)
+                        val isDefaultRemaining = remaining == listOf(
+                            BalancePersonalSection.GASTO_REAL,
+                            BalancePersonalSection.HISTORIAL,
+                            BalancePersonalSection.CATEGORIAS
+                        )
+                        if (remaining.size == 1) {
+                            item(key = "personal_${remaining.first().name}") {
+                                renderSection(remaining.first())
+                            }
+                        } else if (remaining.size >= 2) {
+                            val left = if (isDefaultRemaining) {
+                                listOf(BalancePersonalSection.HISTORIAL)
+                            } else {
+                                remaining.filterIndexed { index, _ -> index % 2 == 0 }
+                            }
+                            val right = if (isDefaultRemaining) {
+                                listOf(
+                                    BalancePersonalSection.GASTO_REAL,
+                                    BalancePersonalSection.CATEGORIAS
+                                )
+                            } else {
+                                remaining.filterIndexed { index, _ -> index % 2 == 1 }
+                            }
+                            item(key = "personal_expanded_columns") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(
+                                            if (isDefaultRemaining) 1.15f else 1f
+                                        ),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        left.forEach { renderSection(it) }
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(
+                                            if (isDefaultRemaining) 0.85f else 1f
+                                        ),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        right.forEach { renderSection(it) }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        visibleSections.forEach { section ->
+                            item(key = "personal_${section.name}") {
+                                renderSection(section)
+                            }
                         }
                     }
                 }
