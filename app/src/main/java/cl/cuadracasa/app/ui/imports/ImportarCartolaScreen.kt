@@ -6,7 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -58,7 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.statements.ParsedStatementMovement
@@ -71,7 +70,6 @@ import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.semanticColors
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ImportarCartolaScreen(
     onShowSnackbar: (String) -> Unit,
@@ -456,7 +454,8 @@ fun ImportarCartolaScreen(
                     // Lista plana de movimientos detectados
                     itemsIndexed(
                         items = uiState.filteredItems,
-                        key = { _, item -> item.idUuid }
+                        key = { _, item -> item.idUuid },
+                        contentType = { _, _ -> "import_row" }
                     ) { index, item ->
                         if (index > 0) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -469,7 +468,9 @@ fun ImportarCartolaScreen(
                         )
                     }
 
-                    item { Spacer(modifier = Modifier.height(12.dp)) }
+                    item(key = "bottom_spacer", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
                 }
             }
 

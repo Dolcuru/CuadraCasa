@@ -24,6 +24,7 @@ import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import cl.cuadracasa.app.ui.common.runCatchingNonFatal
+import cl.cuadracasa.app.ui.components.buildStableMovimientoKeys
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
@@ -81,6 +82,10 @@ data class SaldosMovimientosUiState(
                 it.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
             }
         }
+    }
+
+    val filteredMovimientoKeys: List<String> by lazy {
+        buildStableMovimientoKeys(filteredMovimientos)
     }
 
     val actionableTransfers: List<TransferenciaSugerida>

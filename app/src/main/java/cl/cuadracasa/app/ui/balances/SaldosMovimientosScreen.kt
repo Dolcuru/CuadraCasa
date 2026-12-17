@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -58,7 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
@@ -676,7 +675,6 @@ private fun LazyListScope.settlementSectionItems(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 private fun LazyListScope.movementsSectionItems(
     uiState: SaldosMovimientosUiState,
     showLeadingDivider: Boolean,
@@ -709,7 +707,7 @@ private fun LazyListScope.movementsSectionItems(
 
     val displayedMovimientos = uiState.filteredMovimientos
     if (displayedMovimientos.isEmpty() && !uiState.isLoading) {
-        item {
+        item(key = "empty_movimientos", contentType = "empty_state") {
             val isFiltered = uiState.selectedFilter != MovimientoFilter.TODOS
             val emptyText = when (uiState.selectedFilter) {
                 MovimientoFilter.TODOS -> "Aún no hay movimientos sincronizados en la planilla."
@@ -763,9 +761,11 @@ private fun LazyListScope.movementsSectionItems(
             }
         }
     } else {
+        val movimientoKeys = uiState.filteredMovimientoKeys
         itemsIndexed(
             items = displayedMovimientos,
-            key = { index, mov -> "${index}_${mov.idUuid}" }
+            key = { index, _ -> movimientoKeys[index] },
+            contentType = { _, _ -> "movimiento_card" }
         ) { _, mov ->
             MovimientoCard(
                 movimiento = mov,

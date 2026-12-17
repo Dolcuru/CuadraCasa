@@ -63,8 +63,8 @@ data class ImportarCartolaUiState(
     val lastImportSummary: String? = null,
     val errorMessage: String? = null
 ) {
-    val filteredItems: List<ParsedStatementMovement>
-        get() = when (filter) {
+    val filteredItems: List<ParsedStatementMovement> by lazy {
+        when (filter) {
             ImportMovementFilter.TODOS -> items
 
             ImportMovementFilter.GASTOS -> items.filter {
@@ -75,19 +75,23 @@ data class ImportarCartolaUiState(
                 it.tipoMovimiento == TipoMovimiento.INGRESO
             }
         }
+    }
 
-    val selectedItems: List<ParsedStatementMovement>
-        get() = items.filter { it.selected && !it.alreadyInSheet }
+    val selectedItems: List<ParsedStatementMovement> by lazy {
+        items.filter { it.selected && !it.alreadyInSheet }
+    }
 
-    val selectedExpenseTotalClp: Long
-        get() = selectedItems
+    val selectedExpenseTotalClp: Long by lazy {
+        selectedItems
             .filter { it.tipoMovimiento == TipoMovimiento.GASTO }
             .sumOf { it.montoClp }
+    }
 
-    val selectedIncomeTotalClp: Long
-        get() = selectedItems
+    val selectedIncomeTotalClp: Long by lazy {
+        selectedItems
             .filter { it.tipoMovimiento == TipoMovimiento.INGRESO }
             .sumOf { it.montoClp }
+    }
 }
 
 @HiltViewModel

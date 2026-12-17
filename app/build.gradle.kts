@@ -96,6 +96,8 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1,DEPENDENCIES,INDEX.LIST}"
+            // Tablas post-cuánticas (Picnic/SIKE, ~4 MB) de BouncyCastle no usadas por PDFBox
+            excludes += "/org/bouncycastle/pqc/**"
         }
     }
 }

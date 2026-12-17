@@ -15,7 +15,3 @@
 -dontwarn org.bouncycastle.**
 -dontwarn com.tom_roush.pdfbox.**
 -dontwarn java.awt.**
-
-# WorkManager 2.9.x consumer rules omit constructors under AGP 9 R8 strictFullModeForKeepRules
--keep class * extends androidx.work.InputMerger { public <init>(); }
--keep class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }

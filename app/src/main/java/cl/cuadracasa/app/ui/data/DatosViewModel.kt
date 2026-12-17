@@ -20,6 +20,7 @@ import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import cl.cuadracasa.app.ui.common.runCatchingNonFatal
+import cl.cuadracasa.app.ui.components.buildStableMovimientoKeys
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -144,6 +145,10 @@ data class DatosUiState(
     val filteredPending: List<Movimiento> by lazy { applyFilters(dedupedPending) }
 
     val filteredSynced: List<Movimiento> by lazy { applyFilters(syncedMovimientos) }
+
+    val filteredSyncedKeys: List<String> by lazy {
+        buildStableMovimientoKeys(filteredSynced, prefix = "synced_")
+    }
 
     val filteredAll: List<Movimiento> by lazy { filteredPending + filteredSynced }
 

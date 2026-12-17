@@ -54,7 +54,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.BudgetMonthPace
@@ -495,7 +495,7 @@ private fun LazyListScope.presupuestoCategoryItems(
     onEditItem: (PresupuestoItem) -> Unit
 ) {
     if (uiState.items.isEmpty() && !uiState.isLoading) {
-        item {
+        item(key = "empty_presupuesto", contentType = "empty_state") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
@@ -527,7 +527,11 @@ private fun LazyListScope.presupuestoCategoryItems(
             }
         }
     } else {
-        items(uiState.items, key = { it.rowNumber }) { item ->
+        items(
+            items = uiState.items,
+            key = { it.rowNumber },
+            contentType = { "presupuesto_card" }
+        ) { item ->
             PresupuestoCategoryCard(
                 item = item,
                 monthPace = uiState.monthPace,

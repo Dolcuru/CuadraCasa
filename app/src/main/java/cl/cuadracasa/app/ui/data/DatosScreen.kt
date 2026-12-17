@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -65,7 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ShareCompat
 import androidx.core.content.FileProvider
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.MovimientosCsvExporter
@@ -83,7 +82,7 @@ import kotlinx.coroutines.withContext
 
 private data class EditingRecord(val movimiento: Movimiento, val isPending: Boolean)
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DatosScreen(
     onShowSnackbar: (String) -> Unit,
@@ -336,17 +335,18 @@ fun DatosScreen(
                     }
 
                     if (pendingList.isNotEmpty()) {
-                        item {
+                        item(key = "pending_header", contentType = "section_header") {
                             Text(
                                 text = "Pendientes locales (${pendingList.size})",
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.semantics { heading() }
                             )
                         }
-                        itemsIndexed(
+                        items(
                             items = pendingList,
-                            key = { index, mov -> "pending_${index}_${mov.idUuid}" }
-                        ) { _, mov ->
+                            key = { mov -> "pending_${mov.idUuid}" },
+                            contentType = { "movimiento_card" }
+                        ) { mov ->
                             MovimientoCard(
                                 movimiento = mov,
                                 payerDisplayName = uiState.displayNameFor(mov.pagadoPor),
@@ -362,11 +362,13 @@ fun DatosScreen(
                                 }
                             )
                         }
-                        item { HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp)) }
+                        item(key = "pending_divider", contentType = "divider") {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        }
                     }
 
                     if (syncedList.isEmpty() && pendingList.isEmpty() && !uiState.isLoading) {
-                        item {
+                        item(key = "empty_state", contentType = "empty_state") {
                             val hasFilters = uiState.hasActiveFilters
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
@@ -424,9 +426,11 @@ fun DatosScreen(
                             }
                         }
                     } else {
+                        val syncedKeys = uiState.filteredSyncedKeys
                         itemsIndexed(
                             items = syncedList,
-                            key = { index, mov -> "synced_${index}_${mov.idUuid}" }
+                            key = { index, _ -> syncedKeys[index] },
+                            contentType = { _, _ -> "movimiento_card" }
                         ) { _, mov ->
                             MovimientoCard(
                                 movimiento = mov,
@@ -452,7 +456,6 @@ fun DatosScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DatosFilterControls(
     uiState: DatosUiState,

@@ -3,7 +3,6 @@ package cl.cuadracasa.app.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,7 +36,6 @@ import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
 import cl.cuadracasa.app.ui.theme.semanticColors
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MovimientoCard(
     movimiento: Movimiento,
@@ -261,5 +259,19 @@ private fun MovimientoCardActionsPreview() {
                 onDeleteClick = {}
             )
         }
+    }
+}
+
+/**
+ * Genera claves estables basadas en `idUuid` para LazyColumn sin depender del índice de la lista,
+ * evitando colisiones si una planilla editada manualmente repite un UUID.
+ */
+internal fun buildStableMovimientoKeys(items: List<Movimiento>, prefix: String = ""): List<String> {
+    val seen = HashMap<String, Int>(items.size)
+    return items.map { mov ->
+        val base = "$prefix${mov.idUuid}"
+        val count = (seen[base] ?: 0) + 1
+        seen[base] = count
+        if (count == 1) base else "$base#$count"
     }
 }

@@ -11,6 +11,7 @@ import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.balances.MovimientoFilter
 import cl.cuadracasa.app.ui.budget.PresupuestoUiState
 import cl.cuadracasa.app.ui.common.RefreshGate
+import cl.cuadracasa.app.ui.components.buildStableMovimientoKeys
 import cl.cuadracasa.app.ui.data.DatosSortOrder
 import cl.cuadracasa.app.ui.data.DatosUiState
 import cl.cuadracasa.app.ui.expense.NuevoGastoUiState
@@ -304,5 +305,36 @@ class ViewModelsAndUiLogicTest {
         assertEquals(1, filtered.filteredCount)
         assertEquals(50_000L, filtered.filteredGastosClp)
         assertEquals(0L, filtered.filteredIngresosClp)
+    }
+
+    @Test
+    fun buildStableMovimientoKeys_preservesIdentityAndDisambiguatesDuplicates() {
+        val m1 = Movimiento(
+            idUuid = "u1",
+            fecha = "2026-04-10",
+            mesAnio = "2026-04",
+            pagadoPor = ana.email,
+            categoria = "Supermercado",
+            descripcion = "Lider",
+            moneda = Moneda.CLP,
+            montoOriginal = 10_000.0,
+            tipoCambio = 1.0,
+            montoClp = 10_000L,
+            modoReparto = ModoReparto.IGUALES,
+            detalleRepartoJson = "{}",
+            registradoPor = ana.email,
+            tipoMovimiento = TipoMovimiento.GASTO
+        )
+        val m2 = m1.copy(idUuid = "u2")
+        val dup = m1.copy(descripcion = "Copia manual")
+
+        assertEquals(
+            listOf("synced_u1", "synced_u2", "synced_u1#2"),
+            buildStableMovimientoKeys(listOf(m1, m2, dup), prefix = "synced_")
+        )
+        assertEquals(
+            listOf("synced_u2", "synced_u1"),
+            buildStableMovimientoKeys(listOf(m2, m1), prefix = "synced_")
+        )
     }
 }

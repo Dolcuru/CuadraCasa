@@ -7,7 +7,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,7 +66,6 @@ import kotlin.math.abs
 
 private val ChartGridFractions = floatArrayOf(0f, 0.5f, 1f)
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TwelveMonthHistoryCard(
     historial: List<ResumenMensual>,
@@ -414,7 +412,6 @@ private fun LegendDot(color: Color, label: String) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BudgetIndicatorsCard(
     data: ResumenFamiliarData,
