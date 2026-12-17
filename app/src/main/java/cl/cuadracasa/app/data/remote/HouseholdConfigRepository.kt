@@ -16,6 +16,7 @@ import com.google.api.services.sheets.v4.model.SheetProperties
 import com.google.api.services.sheets.v4.model.Spreadsheet
 import com.google.api.services.sheets.v4.model.SpreadsheetProperties
 import com.google.api.services.sheets.v4.model.ValueRange
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -47,12 +48,12 @@ class HouseholdConfigRepository @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     private val sheetsRepository: SheetsRepository
 ) {
-    @Volatile
-    var configVersion: Long = 0L
-        private set
+    private val _configVersion = AtomicLong(0L)
+    val configVersion: Long
+        get() = _configVersion.get()
 
     private fun bumpConfigVersion() {
-        configVersion++
+        _configVersion.incrementAndGet()
     }
 
     companion object {

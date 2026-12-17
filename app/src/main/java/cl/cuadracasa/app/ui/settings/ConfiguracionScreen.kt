@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.ui.settings
 
+import android.content.ClipData
 import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
@@ -52,18 +53,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -83,6 +86,7 @@ import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.SignOutConfirmDialog
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,7 +106,8 @@ fun ConfiguracionScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val isBankNotificationsAvailable = remember(context) {
         BankNotificationAccessHelper.isListenerServiceRegistered(context)
@@ -113,18 +118,18 @@ fun ConfiguracionScreen(
                 BankNotificationAccessHelper.isNotificationAccessEnabled(context)
         )
     }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var editingMember by remember { mutableStateOf<Integrante?>(null) }
     var deletingMember by remember { mutableStateOf<Integrante?>(null) }
-    var showLinkHouseholdDialog by remember { mutableStateOf(false) }
-    var showCreateHouseholdDialog by remember { mutableStateOf(false) }
+    var showLinkHouseholdDialog by rememberSaveable { mutableStateOf(false) }
+    var showCreateHouseholdDialog by rememberSaveable { mutableStateOf(false) }
     var renamingHousehold by remember { mutableStateOf<HogarOrigen?>(null) }
     var removingHousehold by remember { mutableStateOf<HogarOrigen?>(null) }
-    var showSignOutDialog by remember { mutableStateOf(false) }
-    var showNotificationDisclosureDialog by remember { mutableStateOf(false) }
-    var showTabsCustomizationSheet by remember { mutableStateOf(false) }
-    var showSectionsCustomizationSheet by remember { mutableStateOf(false) }
-    var resetConfirmationStep by remember { mutableIntStateOf(0) }
+    var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
+    var showNotificationDisclosureDialog by rememberSaveable { mutableStateOf(false) }
+    var showTabsCustomizationSheet by rememberSaveable { mutableStateOf(false) }
+    var showSectionsCustomizationSheet by rememberSaveable { mutableStateOf(false) }
+    var resetConfirmationStep by rememberSaveable { mutableIntStateOf(0) }
 
     val openPrivacyPolicy: () -> Unit = {
         runCatching {
@@ -914,8 +919,17 @@ fun ConfiguracionScreen(
                                             val url = ValidationUtils.canonicalSpreadsheetUrl(
                                                 spreadsheetId
                                             )
-                                            clipboardManager.setText(AnnotatedString(url))
-                                            onShowSnackbar("Enlace de la planilla copiado.")
+                                            coroutineScope.launch {
+                                                clipboard.setClipEntry(
+                                                    ClipEntry(
+                                                        ClipData.newPlainText(
+                                                            "Enlace CuadraCasa",
+                                                            url
+                                                        )
+                                                    )
+                                                )
+                                                onShowSnackbar("Enlace de la planilla copiado.")
+                                            }
                                         },
                                         shape = MaterialTheme.shapes.medium,
                                         contentPadding = PaddingValues(

@@ -66,14 +66,39 @@ class ReceiptImageAnalyzer @Inject constructor(
     suspend fun copySharedImageToTempFile(sourceUri: Uri): Uri? = withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(context.cacheDir, RECEIPTS_CACHE_DIR).apply { mkdirs() }
+            cleanupStaleTempFiles(dir)
             val dest = File(dir, "shared_${System.currentTimeMillis()}.img")
-            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+            val copied = context.contentResolver.openInputStream(sourceUri)?.use { input ->
                 FileOutputStream(dest).use { output ->
-                    input.copyTo(output)
+                    val buffer = ByteArray(8_192)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > MAX_SHARED_IMAGE_BYTES) {
+                            return@use false
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                    true
                 }
-            } ?: return@runCatching null
+            } ?: false
+            if (!copied) {
+                dest.delete()
+                return@runCatching null
+            }
             Uri.fromFile(dest)
         }.getOrNull()
+    }
+
+    private fun cleanupStaleTempFiles(receiptsDir: File) {
+        val cutoff = System.currentTimeMillis() - STALE_TEMP_FILE_TTL_MS
+        receiptsDir.listFiles()?.forEach { file ->
+            if (file.isFile && file.lastModified() < cutoff) {
+                file.delete()
+            }
+        }
     }
 
     private suspend fun tryGeminiNano(
@@ -224,7 +249,8 @@ class ReceiptImageAnalyzer @Inject constructor(
         } ?: return
 
         runCatching {
-            val canonicalDir = receiptsDir.canonicalPath
+            val canonicalDir = receiptsDir.canonicalPath.trimEnd(File.separatorChar) +
+                File.separatorChar
             val canonicalFile = candidateFile.canonicalPath
             if (canonicalFile.startsWith(canonicalDir) && candidateFile.exists()) {
                 candidateFile.delete()
@@ -246,6 +272,8 @@ class ReceiptImageAnalyzer @Inject constructor(
     companion object {
         const val RECEIPTS_CACHE_DIR = "receipts"
         private const val MAX_IMAGE_DIMENSION = 1600
+        private const val MAX_SHARED_IMAGE_BYTES = 25L * 1024L * 1024L
+        private const val STALE_TEMP_FILE_TTL_MS = 60L * 60L * 1000L
         private val STATUS_CHECK_TIMEOUT = 3.seconds
         private val GEMINI_INFERENCE_TIMEOUT = 12.seconds
         private val OCR_TIMEOUT = 10.seconds

@@ -144,7 +144,7 @@ class ViewModelsAndUiLogicTest {
     fun formatDecimalUs_usesDotDecimalSeparatorRegardlessOfDefaultLocale() {
         val previous = Locale.getDefault()
         try {
-            Locale.setDefault(Locale("es", "CL"))
+            Locale.setDefault(Locale.forLanguageTag("es-CL"))
             assertEquals("33.33", formatDecimalUs(33.3333))
             val split = equalPorcentajesInput(listOf(ana, benja, carla), ana.email)
             assertTrue(split.values.all { !it.contains(",") })

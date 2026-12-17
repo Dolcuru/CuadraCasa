@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,7 +93,7 @@ fun SaldosMovimientosScreen(
     val windowSizeClass = LocalWindowSizeClass.current
     val isExpanded = windowSizeClass.widthSizeClass == WindowWidthSizeClass.Expanded
     var pendingConfirm by remember { mutableStateOf<SettlementConfirmation?>(null) }
-    var showEqualSplitConfirm by remember { mutableStateOf(false) }
+    var showEqualSplitConfirm by rememberSaveable { mutableStateOf(false) }
 
     val shareSettlement: () -> Unit = {
         val monthLabel = ResumenCalculator.formatMonthLabel(DateTimeUtils.currentMonthSantiago())

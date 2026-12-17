@@ -48,7 +48,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -94,9 +93,30 @@ fun DatosScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var editingRecord by remember { mutableStateOf<EditingRecord?>(null) }
-    var deletingRecord by remember { mutableStateOf<EditingRecord?>(null) }
+    var editingRecordUuid by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingRecordIsPending by rememberSaveable { mutableStateOf(false) }
+    var deletingRecordUuid by rememberSaveable { mutableStateOf<String?>(null) }
+    var deletingRecordIsPending by rememberSaveable { mutableStateOf(false) }
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val editingRecord = editingRecordUuid?.let { uuid ->
+        val source = if (editingRecordIsPending) {
+            uiState.pendingMovimientos
+        } else {
+            uiState.syncedMovimientos
+        }
+        source.firstOrNull { it.idUuid == uuid }
+            ?.let { EditingRecord(it, editingRecordIsPending) }
+    }
+    val deletingRecord = deletingRecordUuid?.let { uuid ->
+        val source = if (deletingRecordIsPending) {
+            uiState.pendingMovimientos
+        } else {
+            uiState.syncedMovimientos
+        }
+        source.firstOrNull { it.idUuid == uuid }
+            ?.let { EditingRecord(it, deletingRecordIsPending) }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refresh(onRequireReauth, force = false)
@@ -114,14 +134,14 @@ fun DatosScreen(
             integrantes = uiState.integrantes,
             expenseCategories = uiState.expenseCategories,
             incomeCategories = uiState.incomeCategories,
-            onDismiss = { editingRecord = null },
+            onDismiss = { editingRecordUuid = null },
             onSave = { updated ->
                 if (target.isPending) {
                     viewModel.updatePending(updated)
                 } else {
                     viewModel.updateSynced(updated, onRequireReauth)
                 }
-                editingRecord = null
+                editingRecordUuid = null
             }
         )
     }
@@ -130,7 +150,7 @@ fun DatosScreen(
         val mov = target.movimiento
         val titleText = mov.descripcion.ifBlank { mov.categoria }
         AlertDialog(
-            onDismissRequest = { deletingRecord = null },
+            onDismissRequest = { deletingRecordUuid = null },
             title = { Text("Eliminar registro") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
@@ -155,14 +175,14 @@ fun DatosScreen(
                         } else {
                             viewModel.deleteSynced(mov, onRequireReauth)
                         }
-                        deletingRecord = null
+                        deletingRecordUuid = null
                     }
                 ) {
                     Text("Eliminar", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deletingRecord = null }) {
+                TextButton(onClick = { deletingRecordUuid = null }) {
                     Text("Cancelar")
                 }
             }
@@ -355,10 +375,12 @@ fun DatosScreen(
                                 actionsEnabled = !uiState.isSaving,
                                 onDuplicateClick = { onDuplicateMovimiento(mov) },
                                 onEditClick = {
-                                    editingRecord = EditingRecord(mov, isPending = true)
+                                    editingRecordUuid = mov.idUuid
+                                    editingRecordIsPending = true
                                 },
                                 onDeleteClick = {
-                                    deletingRecord = EditingRecord(mov, isPending = true)
+                                    deletingRecordUuid = mov.idUuid
+                                    deletingRecordIsPending = true
                                 }
                             )
                         }
@@ -440,10 +462,12 @@ fun DatosScreen(
                                 actionsEnabled = !uiState.isSaving,
                                 onDuplicateClick = { onDuplicateMovimiento(mov) },
                                 onEditClick = {
-                                    editingRecord = EditingRecord(mov, isPending = false)
+                                    editingRecordUuid = mov.idUuid
+                                    editingRecordIsPending = false
                                 },
                                 onDeleteClick = {
-                                    deletingRecord = EditingRecord(mov, isPending = false)
+                                    deletingRecordUuid = mov.idUuid
+                                    deletingRecordIsPending = false
                                 }
                             )
                         }

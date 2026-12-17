@@ -39,7 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,9 +70,9 @@ fun CategoriasScreen(
     viewModel: CategoriasViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var showAddDialog by remember { mutableStateOf(false) }
-    var editingCategory by remember { mutableStateOf<String?>(null) }
-    var deletingCategory by remember { mutableStateOf<String?>(null) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var editingCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    var deletingCategory by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.loadCategories(onRequireReauth, force = false)
@@ -384,7 +384,7 @@ internal fun CategoryEditorDialog(
     onConfirm: (String) -> Unit,
     placeholder: String = "Ej: Mascotas"
 ) {
-    var nameText by remember(initialName) { mutableStateOf(initialName) }
+    var nameText by rememberSaveable(initialName) { mutableStateOf(initialName) }
     val trimmed = nameText.trim()
     val isDuplicate = existingNames.any { it.equals(trimmed, ignoreCase = true) }
 

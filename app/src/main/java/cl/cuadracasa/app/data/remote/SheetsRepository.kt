@@ -16,6 +16,7 @@ import com.google.api.services.sheets.v4.model.BatchUpdateValuesRequest
 import com.google.api.services.sheets.v4.model.ValueRange
 import java.time.LocalDate
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.floor
@@ -34,12 +35,12 @@ data class PresupuestoLoadResult(
  */
 @Singleton
 class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExecutor) {
-    @Volatile
-    var dataVersion: Long = 0L
-        private set
+    private val _dataVersion = AtomicLong(0L)
+    val dataVersion: Long
+        get() = _dataVersion.get()
 
     private fun bumpDataVersion() {
-        dataVersion++
+        _dataVersion.incrementAndGet()
     }
 
     /** Invalida las cachés de las pestañas operativas al cambiar o reiniciar la planilla activa. */
@@ -395,10 +396,12 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
                     .setValues(listOf(listOf(newName)))
             }
             if (updates.isNotEmpty()) {
-                val batch = BatchUpdateValuesRequest()
-                    .setValueInputOption("RAW")
-                    .setData(updates)
-                sheets.spreadsheets().values().batchUpdate(spreadsheetId, batch).execute()
+                updates.chunked(500).forEach { chunk ->
+                    val batch = BatchUpdateValuesRequest()
+                        .setValueInputOption("RAW")
+                        .setData(chunk)
+                    sheets.spreadsheets().values().batchUpdate(spreadsheetId, batch).execute()
+                }
                 bumpDataVersion()
             }
         }

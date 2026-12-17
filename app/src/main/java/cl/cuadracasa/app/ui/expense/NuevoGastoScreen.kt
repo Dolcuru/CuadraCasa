@@ -62,13 +62,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -101,6 +101,7 @@ import cl.cuadracasa.app.ui.theme.semanticColors
 import java.io.File
 import java.time.LocalDate
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 private val NuevoGastoTipoOptions = listOf(
     TipoMovimiento.GASTO to "Gasto",
@@ -116,14 +117,15 @@ fun NuevoGastoScreen(
     viewModel: NuevoGastoViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
-    var showDatePicker by remember { mutableStateOf(false) }
-    var categoryExpanded by remember { mutableStateOf(false) }
-    var showAddCategoryDialog by remember { mutableStateOf(false) }
-    var showAddMemberDialog by remember { mutableStateOf(false) }
-    var showReceiptSourceSheet by remember { mutableStateOf(false) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var categoryExpanded by rememberSaveable { mutableStateOf(false) }
+    var showAddCategoryDialog by rememberSaveable { mutableStateOf(false) }
+    var showAddMemberDialog by rememberSaveable { mutableStateOf(false) }
+    var showReceiptSourceSheet by rememberSaveable { mutableStateOf(false) }
     var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
@@ -185,7 +187,13 @@ fun NuevoGastoScreen(
     LaunchedEffect(viewModel) {
         viewModel.autoPasteRequest.collect { shouldPaste ->
             if (shouldPaste && viewModel.consumeAutoPasteRequest()) {
-                val clip = clipboardManager.getText()?.text.orEmpty()
+                val clip = clipboard.getClipEntry()
+                    ?.clipData
+                    ?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)
+                    ?.coerceToText(context)
+                    ?.toString()
+                    .orEmpty()
                 viewModel.importPurchaseText(clip)
             }
         }
@@ -347,7 +355,7 @@ fun NuevoGastoScreen(
 
                 // Sugerencias de compras detectadas desde notificaciones bancarias
                 if (uiState.bankSuggestions.isNotEmpty()) {
-                    var activeIndex by remember(uiState.bankSuggestions.size) {
+                    var activeIndex by rememberSaveable(uiState.bankSuggestions.size) {
                         mutableIntStateOf(0)
                     }
                     val safeIndex = activeIndex.coerceIn(0, uiState.bankSuggestions.lastIndex)
@@ -408,8 +416,16 @@ fun NuevoGastoScreen(
                         )
                         AssistChip(
                             onClick = {
-                                val pasted = clipboardManager.getText()?.text.orEmpty()
-                                viewModel.importPurchaseText(pasted)
+                                coroutineScope.launch {
+                                    val pasted = clipboard.getClipEntry()
+                                        ?.clipData
+                                        ?.takeIf { it.itemCount > 0 }
+                                        ?.getItemAt(0)
+                                        ?.coerceToText(context)
+                                        ?.toString()
+                                        .orEmpty()
+                                    viewModel.importPurchaseText(pasted)
+                                }
                             },
                             leadingIcon = {
                                 Icon(

@@ -14,7 +14,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -29,9 +29,9 @@ fun ManualEmailDialog(
     onDismiss: () -> Unit,
     onConfirm: (email: String, name: String) -> Unit
 ) {
-    var email by remember(initialEmail) { mutableStateOf(initialEmail) }
-    var name by remember(initialName) { mutableStateOf(initialName) }
-    var showError by remember { mutableStateOf(false) }
+    var email by rememberSaveable(initialEmail) { mutableStateOf(initialEmail) }
+    var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
+    var showError by rememberSaveable { mutableStateOf(false) }
 
     val isEmailValid = ValidationUtils.isValidEmail(email)
 

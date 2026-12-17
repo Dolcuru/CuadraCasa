@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -116,14 +117,14 @@ internal fun MovimientoEditorDialog(
             }?.email.orEmpty()
     }
 
-    var tipo by remember(initial.idUuid) { mutableStateOf(initial.tipoMovimiento) }
-    var fechaIso by remember(initial.idUuid) { mutableStateOf(initial.fecha) }
-    var pagadoPor by remember(initial.idUuid) { mutableStateOf(initial.pagadoPor) }
-    var receptorEmail by remember(initial.idUuid) { mutableStateOf(initialReceptorEmail) }
-    var categoria by remember(initial.idUuid) { mutableStateOf(initial.categoria) }
-    var descripcion by remember(initial.idUuid) { mutableStateOf(initial.descripcion) }
-    var moneda by remember(initial.idUuid) { mutableStateOf(initial.moneda) }
-    var montoInput by remember(initial.idUuid) {
+    var tipo by rememberSaveable(initial.idUuid) { mutableStateOf(initial.tipoMovimiento) }
+    var fechaIso by rememberSaveable(initial.idUuid) { mutableStateOf(initial.fecha) }
+    var pagadoPor by rememberSaveable(initial.idUuid) { mutableStateOf(initial.pagadoPor) }
+    var receptorEmail by rememberSaveable(initial.idUuid) { mutableStateOf(initialReceptorEmail) }
+    var categoria by rememberSaveable(initial.idUuid) { mutableStateOf(initial.categoria) }
+    var descripcion by rememberSaveable(initial.idUuid) { mutableStateOf(initial.descripcion) }
+    var moneda by rememberSaveable(initial.idUuid) { mutableStateOf(initial.moneda) }
+    var montoInput by rememberSaveable(initial.idUuid) {
         val formatted = if (initial.moneda == Moneda.CLP) {
             initial.montoOriginal.roundToLong().toString()
         } else {
@@ -131,14 +132,14 @@ internal fun MovimientoEditorDialog(
         }
         mutableStateOf(formatted)
     }
-    var tipoCambioInput by remember(initial.idUuid) {
+    var tipoCambioInput by rememberSaveable(initial.idUuid) {
         mutableStateOf(initial.tipoCambio.toString())
     }
-    var modoReparto by remember(initial.idUuid) { mutableStateOf(initialNormalizedModo) }
+    var modoReparto by rememberSaveable(initial.idUuid) { mutableStateOf(initialNormalizedModo) }
     var porcentajesInput by remember(initial.idUuid) { mutableStateOf(initialPorcentajesMap) }
-    var saveError by remember(initial.idUuid) { mutableStateOf<String?>(null) }
-    var showDatePicker by remember { mutableStateOf(false) }
-    var categoryExpanded by remember { mutableStateOf(false) }
+    var saveError by rememberSaveable(initial.idUuid) { mutableStateOf<String?>(null) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var categoryExpanded by rememberSaveable { mutableStateOf(false) }
 
     val isTransferencia = tipo == TipoMovimiento.TRANSFERENCIA
     val isIngreso = tipo == TipoMovimiento.INGRESO

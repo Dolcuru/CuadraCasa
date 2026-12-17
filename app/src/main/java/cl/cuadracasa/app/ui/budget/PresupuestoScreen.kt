@@ -41,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,7 +88,10 @@ fun PresupuestoScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val windowSizeClass = LocalWindowSizeClass.current
     val isExpanded = windowSizeClass.widthSizeClass == WindowWidthSizeClass.Expanded
-    var editingItem by remember { mutableStateOf<PresupuestoItem?>(null) }
+    var editingItemRowNumber by rememberSaveable { mutableStateOf<Int?>(null) }
+    val editingItem = editingItemRowNumber?.let { row ->
+        uiState.items.firstOrNull { it.rowNumber == row }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.loadOrInitializeCurrentMonth(onRequireReauth, force = false)
@@ -169,13 +173,13 @@ fun PresupuestoScreen(
 
     // Diálogo de edición de monto
     editingItem?.let { item ->
-        var amountText by remember(item.rowNumber) {
+        var amountText by rememberSaveable(item.rowNumber) {
             mutableStateOf(item.presupuestoMensualClp.toString())
         }
         val parsed = amountText.trim().toLongOrNull()
 
         AlertDialog(
-            onDismissRequest = { editingItem = null },
+            onDismissRequest = { editingItemRowNumber = null },
             title = { Text("Editar presupuesto") },
             text = {
                 Column(
@@ -200,7 +204,7 @@ fun PresupuestoScreen(
                     onClick = {
                         if (parsed != null) {
                             viewModel.saveBudgetAmount(item, parsed, onRequireReauth)
-                            editingItem = null
+                            editingItemRowNumber = null
                         }
                     }
                 ) {
@@ -208,7 +212,7 @@ fun PresupuestoScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { editingItem = null }) {
+                TextButton(onClick = { editingItemRowNumber = null }) {
                     Text("Cancelar")
                 }
             }
@@ -265,7 +269,7 @@ fun PresupuestoScreen(
                                 uiState = uiState,
                                 selectedMonthLabel = selectedMonthLabel,
                                 onCategoryClick = onCategoryClick,
-                                onEditItem = { editingItem = it }
+                                onEditItem = { editingItemRowNumber = it.rowNumber }
                             )
                             item { Spacer(modifier = Modifier.height(16.dp)) }
                         }
@@ -307,7 +311,7 @@ fun PresupuestoScreen(
                                 uiState = uiState,
                                 selectedMonthLabel = selectedMonthLabel,
                                 onCategoryClick = onCategoryClick,
-                                onEditItem = { editingItem = it }
+                                onEditItem = { editingItemRowNumber = it.rowNumber }
                             )
                             item { Spacer(modifier = Modifier.height(16.dp)) }
                         }
@@ -338,7 +342,7 @@ fun PresupuestoScreen(
                                 uiState = uiState,
                                 selectedMonthLabel = selectedMonthLabel,
                                 onCategoryClick = onCategoryClick,
-                                onEditItem = { editingItem = it }
+                                onEditItem = { editingItemRowNumber = it.rowNumber }
                             )
                         }
                     }

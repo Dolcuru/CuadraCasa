@@ -8,7 +8,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class NetworkChecker @Inject constructor(@ApplicationContext private val context: Context) {
+class NetworkChecker @Inject constructor(@param:ApplicationContext private val context: Context) {
     fun isOnline(): Boolean {
         val connectivityManager =
             context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

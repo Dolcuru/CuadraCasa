@@ -34,7 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,8 +61,8 @@ internal fun MemberEditorDialog(
     onDismiss: () -> Unit,
     onConfirm: (nombre: String, email: String) -> Unit
 ) {
-    var nameText by remember(initialName) { mutableStateOf(initialName) }
-    var emailText by remember(initialEmail) { mutableStateOf(initialEmail) }
+    var nameText by rememberSaveable(initialName) { mutableStateOf(initialName) }
+    var emailText by rememberSaveable(initialEmail) { mutableStateOf(initialEmail) }
 
     val trimmedEmail = emailText.trim()
     val emailValid = ValidationUtils.isValidEmail(trimmedEmail)
@@ -351,9 +351,9 @@ internal fun LinkHouseholdDialog(
     ) -> Unit,
     onConfirm: (nombre: String, spreadsheetId: String) -> Unit
 ) {
-    var nameText by remember { mutableStateOf("") }
-    var urlText by remember { mutableStateOf("") }
-    var authorizedSpreadsheetId by remember { mutableStateOf<String?>(null) }
+    var nameText by rememberSaveable { mutableStateOf("") }
+    var urlText by rememberSaveable { mutableStateOf("") }
+    var authorizedSpreadsheetId by rememberSaveable { mutableStateOf<String?>(null) }
     val trimmedName = nameText.trim()
     val extractedId = ValidationUtils.extractSpreadsheetId(urlText)
     val isAuthorizedFromPicker = extractedId != null && extractedId == authorizedSpreadsheetId
@@ -469,7 +469,7 @@ internal fun LinkHouseholdDialog(
 
 @Composable
 internal fun CreateHouseholdDialog(onDismiss: () -> Unit, onConfirm: (nombre: String) -> Unit) {
-    var nameText by remember { mutableStateOf("") }
+    var nameText by rememberSaveable { mutableStateOf("") }
     val trimmedName = nameText.trim()
 
     AlertDialog(
@@ -529,7 +529,7 @@ internal fun RenameHouseholdDialog(
     onDismiss: () -> Unit,
     onConfirm: (newName: String) -> Unit
 ) {
-    var nameText by remember(initialName) { mutableStateOf(initialName) }
+    var nameText by rememberSaveable(initialName) { mutableStateOf(initialName) }
     val trimmedName = nameText.trim()
 
     AlertDialog(

@@ -23,6 +23,7 @@ import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -129,24 +131,25 @@ class ResumenViewModel @Inject constructor(
             selectedMonth = resumenData.currentMonth,
             selectedMonthDetail = selectedDetail
         )
-    }.onEach { state ->
-        topBarStateRepository.updateFromResumen(
-            currentMonthLabel = state.data.currentMonthLabel,
-            monthlyExpenseClp = state.data.gastosMesClp,
-            availableMonths = state.data.historial12Meses.map { m ->
-                TopBarMonthOption(
-                    mesAnio = m.mesAnio,
-                    shortLabel = m.shortLabel,
-                    fullLabel = m.fullLabel
-                )
-            },
-            selectedResumenMonth = state.selectedMonth
+    }.flowOn(Dispatchers.Default)
+        .onEach { state ->
+            topBarStateRepository.updateFromResumen(
+                currentMonthLabel = state.data.currentMonthLabel,
+                monthlyExpenseClp = state.data.gastosMesClp,
+                availableMonths = state.data.historial12Meses.map { m ->
+                    TopBarMonthOption(
+                        mesAnio = m.mesAnio,
+                        shortLabel = m.shortLabel,
+                        fullLabel = m.fullLabel
+                    )
+                },
+                selectedResumenMonth = state.selectedMonth
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = ResumenUiState()
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = ResumenUiState()
-    )
 
     init {
         viewModelScope.launch {

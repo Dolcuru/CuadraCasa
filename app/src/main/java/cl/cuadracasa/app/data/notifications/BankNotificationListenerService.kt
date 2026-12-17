@@ -98,8 +98,10 @@ class BankNotificationListenerService : NotificationListenerService() {
             detectedAt = now
         )
         serviceScope.launch {
-            bankSuggestionDao.insertIgnore(entity)
-            bankSuggestionDao.deleteOlderThan(now - RETENTION_MILLIS)
+            runCatching {
+                bankSuggestionDao.insertIgnore(entity)
+                bankSuggestionDao.deleteOlderThan(now - RETENTION_MILLIS)
+            }
         }
     }
 

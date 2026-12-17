@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -353,7 +354,7 @@ private fun MainTabsScaffold(
 
     // Fija el destino inicial al entrar a Main para que cambiar la pantalla inicial en Ajustes
     // no reinicie el NavHost mientras el usuario sigue editando preferencias.
-    val fixedStartDestination = remember { initialStartTabRoute }
+    val fixedStartDestination = rememberSaveable { initialStartTabRoute }
     val tabNavController = rememberNavController()
     val backStackEntry by tabNavController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: fixedStartDestination
@@ -363,7 +364,7 @@ private fun MainTabsScaffold(
     val layoutConfig = topBarState.layoutConfig
     val primaryTabs = layoutConfig.barTabs
     val drawerTabs = layoutConfig.drawerTabs
-    var showSignOutDialog by remember { mutableStateOf(false) }
+    var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
 
     val copyPreviousBudgetEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
 

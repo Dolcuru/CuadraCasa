@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +79,7 @@ fun ImportarCartolaScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var editingCategoryItem by remember { mutableStateOf<ParsedStatementMovement?>(null) }
-    var showSkippedDialog by remember { mutableStateOf(false) }
+    var showSkippedDialog by rememberSaveable { mutableStateOf(false) }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()

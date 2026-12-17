@@ -14,7 +14,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class SyncScheduler @Inject constructor(@ApplicationContext private val context: Context) {
+class SyncScheduler @Inject constructor(@param:ApplicationContext private val context: Context) {
     fun enqueueSync() {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
