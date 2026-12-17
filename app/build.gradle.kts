@@ -174,6 +174,10 @@ dependencies {
     }
     implementation(libs.gson)
 
+    // Lectura local de boletas: Gemini Nano (on-device) + OCR Play Services como respaldo universal
+    implementation(libs.mlkit.genai.prompt)
+    implementation(libs.play.services.mlkit.text.recognition)
+
     testImplementation(libs.junit)
 }
 

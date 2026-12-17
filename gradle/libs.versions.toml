@@ -19,6 +19,8 @@ activityCompose = "1.13.0"
 coroutines = "1.11.0"
 gson = "2.11.0"
 pdfboxAndroid = "2.0.27.0"
+mlkitGenaiPrompt = "1.0.0"
+mlkitTextRecognition = "19.0.2"
 junit = "4.13.2"
 ktlintCli = "1.8.0"
 
@@ -63,6 +65,8 @@ google-api-services-drive = { group = "com.google.apis", name = "google-api-serv
 google-http-client-gson = { group = "com.google.http-client", name = "google-http-client-gson", version.ref = "googleHttpClientGson" }
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
+mlkit-genai-prompt = { group = "com.google.mlkit", name = "genai-prompt", version.ref = "mlkitGenaiPrompt" }
+play-services-mlkit-text-recognition = { group = "com.google.android.gms", name = "play-services-mlkit-text-recognition", version.ref = "mlkitTextRecognition" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 ktlint-cli = { group = "com.pinterest.ktlint", name = "ktlint-cli", version.ref = "ktlintCli" }

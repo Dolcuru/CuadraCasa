@@ -1,0 +1,576 @@
+package cl.cuadracasa.app.domain.logic
+
+import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.domain.logic.statements.StatementCategorizer
+import cl.cuadracasa.app.domain.model.Moneda
+import cl.cuadracasa.app.domain.model.TipoMovimiento
+import java.text.Normalizer
+import java.time.LocalDate
+import java.util.Locale
+
+enum class ReceiptEngine(val label: String) {
+    GEMINI_NANO("Gemini Nano"),
+    LOCAL_OCR("OCR local")
+}
+
+data class ParsedReceipt(
+    val montoOriginal: Double,
+    val moneda: Moneda,
+    val descripcion: String,
+    val fechaIso: String?,
+    val suggestedCategory: String?,
+    val engine: ReceiptEngine
+)
+
+/**
+ * Parser puro (100% local, sin dependencias de Android) para extraer monto, moneda, comercio,
+ * fecha y categoría sugerida desde JSON generado por Gemini Nano o desde texto OCR de boletas
+ * chilenas (SII, supermercados, restaurantes y comprobantes POS).
+ */
+object ReceiptTextParser {
+
+    private const val FALLBACK_DESCRIPTION = "Compra en boleta"
+    private const val MAX_DESCRIPTION_LENGTH = 60
+    private const val MAX_CLP_AMOUNT = 50_000_000.0
+    private const val MAX_USD_AMOUNT = 50_000.0
+    private const val MIN_YEAR = 2020
+    private const val MAX_YEAR = 2035
+
+    private val COMBINING_MARKS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
+    private val RUT_REGEX = Regex("\\b\\d{1,2}[.,]\\d{3}[.,]\\d{3}-[\\dkK]\\b")
+    private val CARD_MASK_REGEX = Regex("\\*{2,}\\d{2,4}")
+    private val TIME_REGEX = Regex("\\b\\d{1,2}:\\d{2}(?::\\d{2})?\\b")
+    private val DATE_SLASH_DMY_REGEX =
+        Regex("\\b(\\d{1,2})[/\\-.](\\d{1,2})[/\\-.](\\d{2,4})\\b")
+    private val DATE_ISO_REGEX =
+        Regex("\\b(20\\d{2})[/\\-.](\\d{1,2})[/\\-.](\\d{1,2})\\b")
+    private val DATE_SPANISH_TEXT_REGEX = Regex(
+        "\\b(\\d{1,2})\\s+(?:de\\s+)?([a-záéíóúñ]{3,10})\\s+(?:de\\s+)?(20\\d{2})\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val AMOUNT_TOKEN_REGEX = Regex(
+        "(?:(US\\\$|USD|U\\\$S|CLP|\\\$)\\s*)?(\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d{1,2})?|\\d{2,8}(?:[.,]\\d{1,2})?)",
+        RegexOption.IGNORE_CASE
+    )
+    private val JSON_STRING_FIELD_REGEX = Regex(
+        "\"([a-zA-Z_]+)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\""
+    )
+    private val JSON_NUMBER_FIELD_REGEX = Regex(
+        "\"([a-zA-Z_]+)\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)"
+    )
+    private val LEGAL_SUFFIX_REGEX = Regex(
+        "(?<!\\w)(?:S\\.A\\.|S\\s+A|SPA|LTDA\\.?|LIMITADA|E\\.I\\.R\\.L\\.?|SOCIEDAD\\s+ANONIMA)(?!\\w)",
+        RegexOption.IGNORE_CASE
+    )
+    private val LETTERS_REGEX = Regex("[A-Za-zÁÉÍÓÚÑáéíóúñ]")
+    private val DIGITS_REGEX = Regex("\\d")
+
+    private val SPANISH_MONTHS = mapOf(
+        "ene" to 1,
+        "enero" to 1,
+        "feb" to 2,
+        "febrero" to 2,
+        "mar" to 3,
+        "marzo" to 3,
+        "abr" to 4,
+        "abril" to 4,
+        "may" to 5,
+        "mayo" to 5,
+        "jun" to 6,
+        "junio" to 6,
+        "jul" to 7,
+        "julio" to 7,
+        "ago" to 8,
+        "agosto" to 8,
+        "sep" to 9,
+        "sept" to 9,
+        "septiembre" to 9,
+        "oct" to 10,
+        "octubre" to 10,
+        "nov" to 11,
+        "noviembre" to 11,
+        "dic" to 12,
+        "diciembre" to 12
+    )
+
+    private val EXCLUDED_AMOUNT_LINE_KEYWORDS = listOf(
+        "SUBTOTAL",
+        "SUB-TOTAL",
+        "SUB TOTAL",
+        "NETO",
+        "EXENTO",
+        "IVA",
+        "I.V.A",
+        "VUELTO",
+        "CAMBIO",
+        "EFECTIVO",
+        "DESCUENTO",
+        "AHORRO",
+        "PUNTOS",
+        "SALDO",
+        "FOLIO",
+        "CAJA",
+        "CAJERO",
+        "AUTORIZACION",
+        "CODIGO",
+        "OPERACION",
+        "TERMINAL",
+        "CANTIDAD",
+        "UNIDADES",
+        "ARTICULOS",
+        "ITEMS",
+        "PROPINA SUGERIDA",
+        "SUGERIDO"
+    )
+
+    private val STRONG_TOTAL_KEYWORDS = listOf(
+        "TOTAL A PAGAR",
+        "TOTAL PAGAR",
+        "TOTAL CON PROPINA",
+        "TOTAL BOLETA",
+        "TOTAL COMPRA",
+        "TOTAL GENERAL",
+        "MONTO TOTAL",
+        "VALOR TOTAL",
+        "TOTAL VENTA"
+    )
+
+    private val HEADER_NOISE_KEYWORDS = listOf(
+        "BOLETA ELECTRONICA",
+        "BOLETA DE VENTAS",
+        "BOLETA AFECTA",
+        "BOLETA EXENTA",
+        "FACTURA ELECTRONICA",
+        "COMPROBANTE DE PAGO",
+        "COMPROBANTE DE VENTA",
+        "COMPROBANTE",
+        "COPIA CLIENTE",
+        "COPIA COMERCIO",
+        "COPIA EMISOR",
+        "TRANSBANK",
+        "REDCOMPRA",
+        "WEBPAY",
+        "GETNET",
+        "SUMUP",
+        "MERCADO PAGO",
+        "R.U.T",
+        "RUT:",
+        "RUT ",
+        "S.I.I",
+        "SII -",
+        "TIMBRE ELECTRONICO",
+        "RES. EX",
+        "GIRO:",
+        "GIRO ",
+        "DIRECCION",
+        "CASA MATRIZ",
+        "SUCURSAL",
+        "FONO",
+        "TEL:",
+        "TELEFONO",
+        "FECHA",
+        "HORA",
+        "FOLIO",
+        "CAJA",
+        "CAJERO",
+        "VENDEDOR",
+        "WWW.",
+        "HTTP",
+        "GRACIAS POR SU COMPRA",
+        "VENTA DEBITO",
+        "VENTA CREDITO"
+    )
+
+    fun parseGeminiJson(
+        rawResponse: String,
+        availableCategories: List<String> = Constants.DEFAULT_CATEGORIES
+    ): ParsedReceipt? {
+        val start = rawResponse.indexOf('{')
+        val end = rawResponse.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        val jsonObject = rawResponse.substring(start, end + 1)
+
+        val fields = mutableMapOf<String, String>()
+        for (match in JSON_STRING_FIELD_REGEX.findAll(jsonObject)) {
+            val key = match.groupValues[1].lowercase(Locale.ROOT)
+            val value = match.groupValues[2]
+                .replace("\\\"", "\"")
+                .replace("\\\\", "\\")
+                .trim()
+            fields[key] = value
+        }
+        for (match in JSON_NUMBER_FIELD_REGEX.findAll(jsonObject)) {
+            val key = match.groupValues[1].lowercase(Locale.ROOT)
+            if (key !in fields) {
+                fields[key] = match.groupValues[2].trim()
+            }
+        }
+
+        val monedaRaw = fields["moneda"].orEmpty().uppercase(Locale.ROOT)
+        val moneda = if (monedaRaw.contains("USD") || monedaRaw.contains("US$")) {
+            Moneda.USD
+        } else {
+            Moneda.CLP
+        }
+
+        val montoRaw = fields["monto"] ?: fields["total"] ?: return null
+        val monto = parseAmountValue(montoRaw, moneda) ?: return null
+        if (!isPlausibleAmount(monto, moneda)) return null
+
+        val rawMerchant = fields["comercio"]
+            ?: fields["descripcion"]
+            ?: fields["tienda"]
+            ?: ""
+        val descripcion = formatMerchantName(rawMerchant).ifBlank { FALLBACK_DESCRIPTION }
+
+        val fechaIso = fields["fecha"]
+            ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            ?.let(::extractDateIso)
+
+        val rawCategory = fields["categoria"].orEmpty()
+        val matchedCategory = availableCategories.firstOrNull {
+            it.equals(rawCategory, ignoreCase = true)
+        } ?: if (descripcion != FALLBACK_DESCRIPTION) {
+            StatementCategorizer.categorize(
+                description = descripcion,
+                tipo = TipoMovimiento.GASTO,
+                availableExpenseCategories = availableCategories
+            )
+        } else {
+            null
+        }
+
+        return ParsedReceipt(
+            montoOriginal = monto,
+            moneda = moneda,
+            descripcion = descripcion,
+            fechaIso = fechaIso,
+            suggestedCategory = matchedCategory,
+            engine = ReceiptEngine.GEMINI_NANO
+        )
+    }
+
+    fun parseOcrText(
+        rawText: String,
+        availableCategories: List<String> = Constants.DEFAULT_CATEGORIES
+    ): ParsedReceipt? {
+        val lines = rawText
+            .lineSequence()
+            .map { it.replace(MULTI_SPACE_REGEX, " ").trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
+        if (lines.isEmpty()) return null
+
+        val amountResult = extractTotalAmount(lines) ?: return null
+        val merchant = extractMerchantName(lines).ifBlank { FALLBACK_DESCRIPTION }
+        val fechaIso = extractDateIso(rawText)
+        val suggestedCategory = if (merchant != FALLBACK_DESCRIPTION) {
+            StatementCategorizer.categorize(
+                description = merchant,
+                tipo = TipoMovimiento.GASTO,
+                availableExpenseCategories = availableCategories
+            )
+        } else {
+            null
+        }
+
+        return ParsedReceipt(
+            montoOriginal = amountResult.amount,
+            moneda = amountResult.moneda,
+            descripcion = merchant,
+            fechaIso = fechaIso,
+            suggestedCategory = suggestedCategory,
+            engine = ReceiptEngine.LOCAL_OCR
+        )
+    }
+
+    internal fun extractDateIso(text: String): String? {
+        DATE_ISO_REGEX.find(text)?.let { match ->
+            val year = match.groupValues[1].toIntOrNull()
+            val month = match.groupValues[2].toIntOrNull()
+            val day = match.groupValues[3].toIntOrNull()
+            buildValidIsoDate(year, month, day)?.let { return it }
+        }
+
+        for (match in DATE_SLASH_DMY_REGEX.findAll(text)) {
+            val day = match.groupValues[1].toIntOrNull()
+            val month = match.groupValues[2].toIntOrNull()
+            val rawYear = match.groupValues[3].toIntOrNull()
+            val year = if (rawYear != null && rawYear < 100) 2000 + rawYear else rawYear
+            buildValidIsoDate(year, month, day)?.let { return it }
+        }
+
+        for (match in DATE_SPANISH_TEXT_REGEX.findAll(text)) {
+            val day = match.groupValues[1].toIntOrNull()
+            val monthName = normalizeUpper(match.groupValues[2]).lowercase(Locale.ROOT)
+            val month = SPANISH_MONTHS[monthName]
+            val year = match.groupValues[3].toIntOrNull()
+            buildValidIsoDate(year, month, day)?.let { return it }
+        }
+        return null
+    }
+
+    private fun buildValidIsoDate(year: Int?, month: Int?, day: Int?): String? {
+        if (year == null || month == null || day == null) return null
+        if (year !in MIN_YEAR..MAX_YEAR || month !in 1..12 || day !in 1..31) return null
+        return runCatching { LocalDate.of(year, month, day).toString() }.getOrNull()
+    }
+
+    private data class AmountCandidate(
+        val amount: Double,
+        val moneda: Moneda,
+        val priority: Int,
+        val lineIndex: Int
+    )
+
+    private fun extractTotalAmount(lines: List<String>): AmountCandidate? {
+        val candidates = mutableListOf<AmountCandidate>()
+
+        for (i in lines.indices) {
+            val normalized = normalizeUpper(lines[i])
+            val isExcluded = isExcludedAmountLine(normalized)
+            val totalPriority = totalKeywordPriority(normalized)
+
+            if (totalPriority > 0 && !isExcluded) {
+                val sameLine = extractAmountsFromLine(lines[i], allowBareSmall = false)
+                if (sameLine.isNotEmpty()) {
+                    val chosen = sameLine.last()
+                    candidates += AmountCandidate(
+                        amount = chosen.first,
+                        moneda = chosen.second,
+                        priority = totalPriority,
+                        lineIndex = i
+                    )
+                } else {
+                    // En boletas térmicas el monto suele quedar en la línea siguiente al texto TOTAL.
+                    for (offset in 1..2) {
+                        val nextIdx = i + offset
+                        if (nextIdx >= lines.size) break
+                        val nextNormalized = normalizeUpper(lines[nextIdx])
+                        if (isExcludedAmountLine(nextNormalized)) break
+                        val nextAmounts = extractAmountsFromLine(
+                            lines[nextIdx],
+                            allowBareSmall = false
+                        )
+                        if (nextAmounts.isNotEmpty()) {
+                            val chosen = nextAmounts.last()
+                            candidates += AmountCandidate(
+                                amount = chosen.first,
+                                moneda = chosen.second,
+                                priority = totalPriority - 5,
+                                lineIndex = nextIdx
+                            )
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        if (candidates.isNotEmpty()) {
+            val maxPriority = candidates.maxOf { it.priority }
+            return candidates
+                .filter { it.priority >= maxPriority - 5 }
+                .maxWithOrNull(
+                    compareBy<AmountCandidate> { it.priority }
+                        .thenBy { it.lineIndex }
+                        .thenBy { it.amount }
+                )
+        }
+
+        // Fallback: mayor monto con símbolo de moneda explícito en líneas no excluidas.
+        var fallback: AmountCandidate? = null
+        for (i in lines.indices) {
+            val normalized = normalizeUpper(lines[i])
+            if (isExcludedAmountLine(normalized)) continue
+            val marked = extractAmountsFromLine(lines[i], requireCurrencySymbol = true)
+            for ((amount, moneda) in marked) {
+                if (fallback == null || amount > fallback.amount) {
+                    fallback = AmountCandidate(
+                        amount = amount,
+                        moneda = moneda,
+                        priority = 10,
+                        lineIndex = i
+                    )
+                }
+            }
+        }
+        return fallback
+    }
+
+    private fun totalKeywordPriority(normalizedLine: String): Int {
+        if ("SUBTOTAL" in normalizedLine ||
+            "SUB-TOTAL" in normalizedLine ||
+            "SUB TOTAL" in normalizedLine
+        ) {
+            return 0
+        }
+        if (STRONG_TOTAL_KEYWORDS.any { it in normalizedLine }) return 100
+        if (Regex("\\bTOTAL\\b").containsMatchIn(normalizedLine)) return 85
+        if (Regex("\\b(MONTO|IMPORTE)\\b").containsMatchIn(normalizedLine)) return 70
+        return 0
+    }
+
+    private fun isExcludedAmountLine(normalizedLine: String): Boolean {
+        if (STRONG_TOTAL_KEYWORDS.any { it in normalizedLine }) return false
+        return EXCLUDED_AMOUNT_LINE_KEYWORDS.any { it in normalizedLine }
+    }
+
+    private fun extractAmountsFromLine(
+        line: String,
+        requireCurrencySymbol: Boolean = false,
+        allowBareSmall: Boolean = false
+    ): List<Pair<Double, Moneda>> {
+        val scrubbed = line
+            .replace(RUT_REGEX, " ")
+            .replace(DATE_ISO_REGEX, " ")
+            .replace(DATE_SLASH_DMY_REGEX, " ")
+            .replace(TIME_REGEX, " ")
+            .replace(CARD_MASK_REGEX, " ")
+
+        val lineNormalized = normalizeUpper(scrubbed)
+        val lineSuggestsUsd = "USD" in lineNormalized ||
+            "US$" in lineNormalized ||
+            "U\$S" in lineNormalized ||
+            "DOLAR" in lineNormalized
+
+        val results = mutableListOf<Pair<Double, Moneda>>()
+        for (match in AMOUNT_TOKEN_REGEX.findAll(scrubbed)) {
+            val currencyToken = match.groupValues[1].uppercase(Locale.ROOT)
+            val rawNumber = match.groupValues[2]
+            if (requireCurrencySymbol && currencyToken.isEmpty()) continue
+
+            val moneda = if (currencyToken in setOf("US$", "USD", "U\$S") || lineSuggestsUsd) {
+                Moneda.USD
+            } else {
+                Moneda.CLP
+            }
+
+            val parsed = parseAmountValue(rawNumber, moneda) ?: continue
+            if (!isPlausibleAmount(parsed, moneda)) continue
+            if (moneda == Moneda.CLP &&
+                !allowBareSmall &&
+                currencyToken.isEmpty() &&
+                parsed < 50.0
+            ) {
+                continue
+            }
+            results += parsed to moneda
+        }
+        return results
+    }
+
+    private fun parseAmountValue(raw: String, moneda: Moneda): Double? {
+        val clean = raw
+            .replace(Regex("[^0-9.,]"), "")
+            .trim('.', ',')
+        if (clean.isBlank()) return null
+
+        val normalizedNumber = if (moneda == Moneda.USD) {
+            when {
+                clean.contains('.') && clean.contains(',') -> {
+                    if (clean.lastIndexOf('.') > clean.lastIndexOf(',')) {
+                        clean.replace(",", "")
+                    } else {
+                        clean.replace(".", "").replace(",", ".")
+                    }
+                }
+
+                clean.contains(',') -> {
+                    val afterComma = clean.substringAfterLast(',')
+                    if (afterComma.length == 2) {
+                        clean.replace(",", ".")
+                    } else {
+                        clean.replace(",", "")
+                    }
+                }
+
+                else -> clean
+            }
+        } else {
+            // CLP: separadores de miles con '.' o ',', y descartamos centavos ",00" o ".00"
+            val strippedCents = when {
+                Regex("[.,]\\d{2}$").containsMatchIn(clean) &&
+                    clean.count { it == '.' || it == ',' } >= 2 ->
+                    clean.dropLast(3)
+
+                clean.endsWith(",00") || clean.endsWith(".00") ->
+                    clean.dropLast(3)
+
+                else -> clean
+            }
+            strippedCents.replace(".", "").replace(",", "")
+        }
+
+        return normalizedNumber.toDoubleOrNull()
+    }
+
+    private fun isPlausibleAmount(amount: Double, moneda: Moneda): Boolean {
+        if (!amount.isFinite() || amount <= 0.0) return false
+        return if (moneda == Moneda.USD) {
+            amount <= MAX_USD_AMOUNT
+        } else {
+            amount <= MAX_CLP_AMOUNT
+        }
+    }
+
+    private fun extractMerchantName(lines: List<String>): String {
+        val headerSlice = lines.take(10)
+        for (line in headerSlice) {
+            val normalized = normalizeUpper(line)
+            if (HEADER_NOISE_KEYWORDS.any { it in normalized }) continue
+            if (RUT_REGEX.containsMatchIn(line)) continue
+            if (DATE_SLASH_DMY_REGEX.containsMatchIn(line) ||
+                DATE_ISO_REGEX.containsMatchIn(line)
+            ) {
+                continue
+            }
+            if (totalKeywordPriority(normalized) > 0) continue
+
+            val letterCount = LETTERS_REGEX.findAll(line).count()
+            val digitCount = DIGITS_REGEX.findAll(line).count()
+            if (letterCount < 3) continue
+            if (digitCount > letterCount) continue
+
+            val formatted = formatMerchantName(line)
+            if (formatted.length >= 3) {
+                return formatted
+            }
+        }
+        return ""
+    }
+
+    private fun formatMerchantName(raw: String): String {
+        val cleaned = StatementCategorizer.cleanDescription(raw)
+            .replace(LEGAL_SUFFIX_REGEX, "")
+            .replace(Regex("[^\\p{L}\\p{N}\\s&'/.\\-]"), " ")
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim(' ', '-', '.', '/', ',')
+            .take(MAX_DESCRIPTION_LENGTH)
+        if (cleaned.isBlank()) return ""
+
+        val letters = cleaned.filter { it.isLetter() }
+        val isMostlyUpper = letters.isNotEmpty() &&
+            letters.count { it.isUpperCase() } >= (letters.length * 0.8)
+        if (!isMostlyUpper) return cleaned
+
+        return cleaned
+            .lowercase(Locale.forLanguageTag("es-CL"))
+            .split(" ")
+            .joinToString(" ") { word ->
+                word.replaceFirstChar { ch ->
+                    if (ch.isLowerCase()) {
+                        ch.titlecase(Locale.forLanguageTag("es-CL"))
+                    } else {
+                        ch.toString()
+                    }
+                }
+            }
+    }
+
+    private fun normalizeUpper(text: String): String =
+        Normalizer.normalize(text, Normalizer.Form.NFD)
+            .replace(COMBINING_MARKS_REGEX, "")
+            .uppercase(Locale.ROOT)
+}

@@ -3,6 +3,7 @@ package cl.cuadracasa.app
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -20,20 +21,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.core.app.ShareCompat
+import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
 import cl.cuadracasa.app.data.local.AppShortcutAction
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
+import cl.cuadracasa.app.data.local.SharedPurchaseImageRepository
 import cl.cuadracasa.app.data.local.SharedPurchaseTextRepository
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.ThemeMode
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
+import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
 import cl.cuadracasa.app.data.sync.SyncScheduler
 import cl.cuadracasa.app.ui.navigation.CuadraCasaAppRoot
 import cl.cuadracasa.app.ui.onboarding.AuthOnboardingViewModel
@@ -65,6 +70,12 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var sharedPurchaseTextRepository: SharedPurchaseTextRepository
+
+    @Inject
+    lateinit var sharedPurchaseImageRepository: SharedPurchaseImageRepository
+
+    @Inject
+    lateinit var receiptImageAnalyzer: ReceiptImageAnalyzer
 
     @Inject
     lateinit var crossTabNavigationRepository: CrossTabNavigationRepository
@@ -283,6 +294,7 @@ class MainActivity : ComponentActivity() {
                         pendingCount = pendingCount,
                         externalSnackbarMessages = snackbarFlow,
                         sharedPurchaseTextFlow = sharedPurchaseTextRepository.pendingText,
+                        sharedPurchaseImageFlow = sharedPurchaseImageRepository.pendingImageUri,
                         onboardingViewModel = onboardingViewModel,
                         onRequestBasicSignIn = { onAuthorized ->
                             requestGoogleAuth(AuthScopeMode.BASIC_SIGN_IN, onAuthorized)
@@ -341,12 +353,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingShareIntent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
-        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
-        val body = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
-        val combined = listOf(subject, body).filter { it.isNotBlank() }.joinToString(" ")
-        if (combined.isNotBlank()) {
-            sharedPurchaseTextRepository.submitSharedText(combined)
+        if (intent?.action != Intent.ACTION_SEND) return
+        val mimeType = intent.type.orEmpty()
+        when {
+            mimeType == "text/plain" -> {
+                val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+                val body = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+                val combined = listOf(subject, body).filter { it.isNotBlank() }.joinToString(" ")
+                if (combined.isNotBlank()) {
+                    sharedPurchaseTextRepository.submitSharedText(combined)
+                }
+            }
+
+            mimeType.startsWith("image/") -> {
+                val sharedUri = IntentCompat.getParcelableExtra(
+                    intent,
+                    Intent.EXTRA_STREAM,
+                    Uri::class.java
+                ) ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                if (sharedUri != null) {
+                    lifecycleScope.launch {
+                        val tempCopy = receiptImageAnalyzer.copySharedImageToTempFile(sharedUri)
+                        sharedPurchaseImageRepository.submitSharedImage(tempCopy ?: sharedUri)
+                    }
+                }
+            }
         }
     }
 

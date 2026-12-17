@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.ui.navigation
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -119,6 +120,7 @@ fun CuadraCasaAppRoot(
     pendingCount: Int,
     externalSnackbarMessages: Flow<String>,
     sharedPurchaseTextFlow: StateFlow<String?>,
+    sharedPurchaseImageFlow: StateFlow<Uri?>,
     onboardingViewModel: AuthOnboardingViewModel = hiltViewModel(),
     onRequestBasicSignIn: (onAuthorized: () -> Unit) -> Unit,
     onRequestGoogleAuth: (onAuthorized: () -> Unit) -> Unit,
@@ -309,6 +311,7 @@ fun CuadraCasaAppRoot(
                     syncStatus = syncStatus,
                     pendingCount = pendingCount,
                     sharedPurchaseTextFlow = sharedPurchaseTextFlow,
+                    sharedPurchaseImageFlow = sharedPurchaseImageFlow,
                     onShowSnackbar = showSnackbar,
                     onRequireReauth = onRequestGoogleAuth,
                     onPickDriveSpreadsheet = onPickDriveSpreadsheet,
@@ -332,6 +335,7 @@ private fun MainTabsScaffold(
     syncStatus: SyncStatus,
     pendingCount: Int,
     sharedPurchaseTextFlow: StateFlow<String?>,
+    sharedPurchaseImageFlow: StateFlow<Uri?>,
     onShowSnackbar: (String) -> Unit,
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onPickDriveSpreadsheet: (
@@ -393,6 +397,14 @@ private fun MainTabsScaffold(
     LaunchedEffect(sharedPurchaseTextFlow) {
         sharedPurchaseTextFlow.collect { sharedText ->
             if (!sharedText.isNullOrBlank()) {
+                navigateToTab(Routes.TAB_REGISTRAR)
+            }
+        }
+    }
+
+    LaunchedEffect(sharedPurchaseImageFlow) {
+        sharedPurchaseImageFlow.collect { sharedImage ->
+            if (sharedImage != null) {
                 navigateToTab(Routes.TAB_REGISTRAR)
             }
         }

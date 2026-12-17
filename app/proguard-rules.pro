@@ -15,3 +15,8 @@
 -dontwarn org.bouncycastle.**
 -dontwarn com.tom_roush.pdfbox.**
 -dontwarn java.awt.**
+
+# R8 full mode strips no-arg constructors of ML Kit ComponentRegistrar classes discovered reflectively
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    <init>();
+}

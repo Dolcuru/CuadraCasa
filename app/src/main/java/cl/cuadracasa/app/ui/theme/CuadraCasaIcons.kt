@@ -249,6 +249,36 @@ object CuadraCasaIcons {
         )
     }
 
+    val PhotoCamera: ImageVector by lazy {
+        materialIcon(
+            name = "PhotoCamera",
+            pathData = "M12,15.2A3.2,3.2 0,1 1,15.2 12,3.2 3.2,0 0,1 12,15.2z" +
+                "M9,2L7.17,4H4C2.9,4 2,4.9 2,6v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6" +
+                "c0,-1.1 -0.9,-2 -2,-2h-3.17L15,2H9zM12,17c-2.76,0 -5,-2.24 -5,-5" +
+                "s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5z"
+        )
+    }
+
+    val PhotoLibrary: ImageVector by lazy {
+        materialIcon(
+            name = "PhotoLibrary",
+            pathData = "M22,16V4c0,-1.1 -0.9,-2 -2,-2H8c-1.1,0 -2,0.9 -2,2v12" +
+                "c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2zM11,12l2.03,2.71L16,11l4,5H8l3,-4z" +
+                "M2,6v14c0,1.1 0.9,2 2,2h14v-2H4V6H2z"
+        )
+    }
+
+    val ReceiptLong: ImageVector by lazy {
+        materialIcon(
+            name = "ReceiptLong",
+            pathData = "M19.5,3.5L18,2l-1.5,1.5L15,2l-1.5,1.5L12,2l-1.5,1.5L9,2L7.5,3.5" +
+                "L6,2v14H3v3c0,1.66 1.34,3 3,3h12c1.66,0 3,-1.34 3,-3V2L19.5,3.5z" +
+                "M15,20H6c-0.55,0 -1,-0.45 -1,-1v-1h10V20zM19,19c0,0.55 -0.45,1 -1,1" +
+                "s-1,-0.45 -1,-1v-3H8V5h11V19zM9,7h6v2H9V7zM16,7h2v2h-2V7z" +
+                "M9,10h6v2H9V10zM16,10h2v2h-2V10z"
+        )
+    }
+
     val TableRows: ImageVector by lazy {
         materialIcon(
             name = "TableRows",

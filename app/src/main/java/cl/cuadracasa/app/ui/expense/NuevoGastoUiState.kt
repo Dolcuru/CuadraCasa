@@ -51,7 +51,9 @@ data class NuevoGastoUiState(
     val bankSuggestions: List<BankSuggestionEntity> = emptyList(),
     val appliedSuggestionId: Long? = null,
     val expenseTemplates: List<GastoPlantilla> = emptyList(),
-    val pendingDuplicateWarning: DuplicateMovementWarning? = null
+    val pendingDuplicateWarning: DuplicateMovementWarning? = null,
+    val isScanningReceipt: Boolean = false,
+    val receiptScanBadge: String? = null
 ) {
     val availableCategories: List<String>
         get() = if (tipoMovimiento == TipoMovimiento.INGRESO) {

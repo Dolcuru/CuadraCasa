@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.ui.expense
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
@@ -7,11 +8,13 @@ import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
+import cl.cuadracasa.app.data.local.SharedPurchaseImageRepository
 import cl.cuadracasa.app.data.local.SharedPurchaseTextRepository
 import cl.cuadracasa.app.data.local.db.BankSuggestionDao
 import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
+import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.MindicadorClient
 import cl.cuadracasa.app.data.remote.UnauthorizedException
@@ -56,6 +59,8 @@ class NuevoGastoViewModel @Inject constructor(
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val bankSuggestionDao: BankSuggestionDao,
     private val sharedPurchaseTextRepository: SharedPurchaseTextRepository,
+    private val sharedPurchaseImageRepository: SharedPurchaseImageRepository,
+    private val receiptImageAnalyzer: ReceiptImageAnalyzer,
     private val crossTabNavigationRepository: CrossTabNavigationRepository,
     private val syncScheduler: SyncScheduler
 ) : ViewModel() {
@@ -147,6 +152,16 @@ class NuevoGastoViewModel @Inject constructor(
                     val text = sharedPurchaseTextRepository.consumeSharedText()
                     if (!text.isNullOrBlank()) {
                         importPurchaseText(text)
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            sharedPurchaseImageRepository.pendingImageUri.collect { pendingUri ->
+                if (pendingUri != null) {
+                    val uri = sharedPurchaseImageRepository.consumeSharedImage()
+                    if (uri != null) {
+                        scanReceiptImage(uri)
                     }
                 }
             }
@@ -250,6 +265,90 @@ class NuevoGastoViewModel @Inject constructor(
             ValidationUtils.formatClp(parsed.montoOriginal.roundToLong())
         }
         emitSnackbar("Compra cargada: ${parsed.descripcion} · $displayAmount")
+    }
+
+    fun scanReceiptImage(uri: Uri) {
+        if (_uiState.value.isScanningReceipt) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isScanningReceipt = true,
+                    receiptScanBadge = null,
+                    validationError = null
+                )
+            }
+            val categories = _uiState.value.expenseCategories
+            val parsed = receiptImageAnalyzer.analyze(
+                imageUri = uri,
+                availableCategories = categories
+            )
+            if (parsed == null) {
+                _uiState.update { it.copy(isScanningReceipt = false) }
+                _snackbarMessages.emit(
+                    "No se reconoció un total claro en la boleta. " +
+                        "Prueba con mejor luz o ingrésalo manualmente."
+                )
+                return@launch
+            }
+
+            if (parsed.fechaIso != null) {
+                userPickedDate = true
+            }
+            userSelectedCategoryManually = false
+
+            val formattedAmountInput = if (parsed.moneda == Moneda.CLP) {
+                parsed.montoOriginal.roundToLong().toString().take(MAX_CLP_DIGITS)
+            } else {
+                formatDecimalUs(parsed.montoOriginal)
+            }
+
+            _uiState.update { state ->
+                val historyCategory = CategoryHistoryMatcher.suggestCategory(
+                    description = parsed.descripcion,
+                    history = categoryHistory,
+                    availableCategories = state.expenseCategories
+                )
+                val resolvedCategory = historyCategory
+                    ?: parsed.suggestedCategory?.takeIf { suggested ->
+                        state.expenseCategories.any { it.equals(suggested, ignoreCase = true) }
+                    }
+                    ?: if (state.tipoMovimiento == TipoMovimiento.GASTO &&
+                        state.expenseCategories.any {
+                            it.equals(state.categoria, ignoreCase = true)
+                        }
+                    ) {
+                        state.categoria
+                    } else {
+                        state.expenseCategories.firstOrNull()
+                            ?: Constants.DEFAULT_CATEGORIES.first()
+                    }
+                state.copy(
+                    tipoMovimiento = TipoMovimiento.GASTO,
+                    categoria = resolvedCategory,
+                    fechaIso = parsed.fechaIso ?: state.fechaIso,
+                    descripcion = parsed.descripcion,
+                    montoInput = formattedAmountInput,
+                    appliedSuggestionId = null,
+                    isScanningReceipt = false,
+                    receiptScanBadge = "Boleta leída con ${parsed.engine.label} · " +
+                        "Revisa antes de guardar",
+                    validationError = null
+                )
+            }
+            onMonedaSelected(parsed.moneda)
+            val displayAmount = if (parsed.moneda == Moneda.USD) {
+                "US$${formatDecimalUs(parsed.montoOriginal)}"
+            } else {
+                ValidationUtils.formatClp(parsed.montoOriginal.roundToLong())
+            }
+            _snackbarMessages.emit(
+                "Boleta detectada: ${parsed.descripcion} · $displayAmount"
+            )
+        }
+    }
+
+    fun dismissReceiptScanBadge() {
+        _uiState.update { it.copy(receiptScanBadge = null) }
     }
 
     fun saveCurrentAsTemplate() {
@@ -1241,6 +1340,7 @@ class NuevoGastoViewModel @Inject constructor(
                         montoInput = "",
                         appliedSuggestionId = null,
                         pendingDuplicateWarning = null,
+                        receiptScanBadge = null,
                         validationError = null
                     )
                 }
