@@ -1,11 +1,10 @@
 package cl.cuadracasa.app
 
-import androidx.compose.ui.text.AnnotatedString
 import cl.cuadracasa.app.domain.logic.SettlementShareFormatter
 import cl.cuadracasa.app.domain.model.LiquidacionData
 import cl.cuadracasa.app.domain.model.SaldoIntegrante
 import cl.cuadracasa.app.domain.model.TransferenciaSugerida
-import cl.cuadracasa.app.ui.common.ClpAmountVisualTransformation
+import cl.cuadracasa.app.ui.common.ClpAmountOutputTransformation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,7 +12,7 @@ import org.junit.Test
 class QuickImprovementsTest {
 
     @Test
-    fun clpVisualTransformationFormatsDigitsAndKeepsCursorOffsetsValid() {
+    fun clpOutputTransformationFormatsDigitsWithValidInsertionIndices() {
         val cases = mapOf(
             "" to "",
             "5" to "5",
@@ -25,31 +24,12 @@ class QuickImprovementsTest {
         )
 
         cases.forEach { (raw, expected) ->
-            val transformed = ClpAmountVisualTransformation.filter(AnnotatedString(raw))
-            assertEquals("Formatted text for '$raw'", expected, transformed.text.text)
-
-            for (offset in 0..raw.length) {
-                val mapped = transformed.offsetMapping.originalToTransformed(offset)
-                assertTrue(
-                    "originalToTransformed($offset) out of bounds for '$raw' -> '$expected'",
-                    mapped in 0..expected.length
-                )
-            }
-            for (offset in 0..expected.length) {
-                val mappedBack = transformed.offsetMapping.transformedToOriginal(offset)
-                assertTrue(
-                    "transformedToOriginal($offset) out of bounds for '$raw' -> '$expected'",
-                    mappedBack in 0..raw.length
-                )
-            }
-            assertEquals(
-                expected.length,
-                transformed.offsetMapping.originalToTransformed(raw.length)
-            )
-            assertEquals(
-                raw.length,
-                transformed.offsetMapping.transformedToOriginal(expected.length)
-            )
+            val formatted = ClpAmountOutputTransformation.formatExpressionWithDots(raw)
+            assertEquals("Formatted text for '$raw'", expected, formatted)
+            val indices = mutableListOf<Int>()
+            ClpAmountOutputTransformation.applyDotInsertions(raw) { indices.add(it) }
+            assertEquals(expected.count { it == '.' }, indices.size)
+            assertTrue(indices.zipWithNext().all { (a, b) -> a < b })
         }
     }
 

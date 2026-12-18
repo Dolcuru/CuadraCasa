@@ -47,4 +47,20 @@
                 android:value="saldos" />
         </intent>
     </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_boleta"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_boleta"
+        android:shortcutShortLabel="@string/shortcut_boleta_short"
+        android:shortcutLongLabel="@string/shortcut_boleta_long">
+        <intent
+            android:action="cl.cuadracasa.app.ACTION_SHORTCUT"
+            android:targetPackage="cl.cuadracasa.app"
+            android:targetClass="cl.cuadracasa.app.MainActivity">
+            <extra
+                android:name="shortcut_target"
+                android:value="escanear_boleta" />
+        </intent>
+    </shortcut>
 </shortcuts>

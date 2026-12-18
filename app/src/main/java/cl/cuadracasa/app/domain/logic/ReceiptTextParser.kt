@@ -157,8 +157,11 @@ object ReceiptTextParser {
         "R.U.T",
         "RUT:",
         "RUT ",
+        "NUMERO OP",
+        "N° OP",
         "S.I.I",
         "SII -",
+        "SII ",
         "TIMBRE ELECTRONICO",
         "RES. EX",
         "GIRO:",
@@ -285,30 +288,72 @@ object ReceiptTextParser {
         )
     }
 
+    private val LOW_PRIORITY_DATE_KEYWORDS = listOf(
+        "PUNTOS",
+        "SALDO",
+        "VENCIMIENTO",
+        "VENCE",
+        "CADUCA",
+        "VALIDO HASTA",
+        "RESOLUCION",
+        "RES."
+    )
+
+    private data class DateCandidate(val iso: String, val priority: Int, val order: Int)
+
     internal fun extractDateIso(text: String): String? {
-        DATE_ISO_REGEX.find(text)?.let { match ->
+        val lines = text.lineSequence().toList()
+        val candidates = mutableListOf<DateCandidate>()
+        var order = 0
+
+        for (i in lines.indices) {
+            val line = lines[i]
+            val lineDates = extractDatesFromLine(line)
+            if (lineDates.isEmpty()) continue
+
+            val normalized = normalizeUpper(line)
+            val prevNormalized = lines.getOrNull(i - 1)?.let(::normalizeUpper).orEmpty()
+            val priority = when {
+                LOW_PRIORITY_DATE_KEYWORDS.any { it in normalized } -> 10
+                "FECHA" in normalized || "EMISION" in normalized || "EMITIDA" in normalized -> 100
+                "FECHA" in prevNormalized || "EMISION" in prevNormalized -> 95
+                TIME_REGEX.containsMatchIn(line) -> 80
+                else -> 50
+            }
+
+            for (iso in lineDates) {
+                candidates += DateCandidate(iso = iso, priority = priority, order = order++)
+            }
+        }
+
+        return candidates
+            .maxWithOrNull(compareBy<DateCandidate> { it.priority }.thenByDescending { it.order })
+            ?.iso
+    }
+
+    private fun extractDatesFromLine(line: String): List<String> {
+        val found = mutableListOf<String>()
+        for (match in DATE_ISO_REGEX.findAll(line)) {
             val year = match.groupValues[1].toIntOrNull()
             val month = match.groupValues[2].toIntOrNull()
             val day = match.groupValues[3].toIntOrNull()
-            buildValidIsoDate(year, month, day)?.let { return it }
+            buildValidIsoDate(year, month, day)?.let { found += it }
         }
-
-        for (match in DATE_SLASH_DMY_REGEX.findAll(text)) {
+        for (match in DATE_SLASH_DMY_REGEX.findAll(line)) {
             val day = match.groupValues[1].toIntOrNull()
             val month = match.groupValues[2].toIntOrNull()
             val rawYear = match.groupValues[3].toIntOrNull()
             val year = if (rawYear != null && rawYear < 100) 2000 + rawYear else rawYear
-            buildValidIsoDate(year, month, day)?.let { return it }
+            buildValidIsoDate(year, month, day)?.let { found += it }
         }
-
-        for (match in DATE_SPANISH_TEXT_REGEX.findAll(text)) {
+        for (match in DATE_SPANISH_TEXT_REGEX.findAll(line)) {
             val day = match.groupValues[1].toIntOrNull()
             val monthName = normalizeUpper(match.groupValues[2]).lowercase(Locale.ROOT)
             val month = SPANISH_MONTHS[monthName]
             val year = match.groupValues[3].toIntOrNull()
-            buildValidIsoDate(year, month, day)?.let { return it }
+            buildValidIsoDate(year, month, day)?.let { found += it }
         }
-        return null
+        return found
     }
 
     private fun buildValidIsoDate(year: Int?, month: Int?, day: Int?): String? {

@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 
 data class ConfiguracionUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = false,
+    val dynamicColor: Boolean = true,
     val layoutConfig: AppLayoutConfig = AppLayoutConfig.Default,
     val enabledBankIds: Set<String> = emptySet(),
     val currentUserEmail: String = "",

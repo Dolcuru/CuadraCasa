@@ -3,9 +3,15 @@ package cl.cuadracasa.app.data.receipt
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import cl.cuadracasa.app.domain.logic.ParsedReceipt
 import cl.cuadracasa.app.domain.logic.ReceiptTextParser
 import com.google.mlkit.genai.common.FeatureStatus
@@ -24,7 +30,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -33,10 +41,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Analiza fotos de boletas 100% en el dispositivo:
- * 1) Intenta Gemini Nano local (ML Kit GenAI Prompt API) si el dispositivo lo tiene disponible.
- * 2) Si no está disponible o falla, usa automáticamente ML Kit Text Recognition (Play Services)
- *    + [ReceiptTextParser] como respaldo universal.
+ * Analiza fotos y archivos PDF de boletas 100% en el dispositivo:
+ * - En imágenes: intenta Gemini Nano local (ML Kit GenAI Prompt API) y usa ML Kit Text Recognition
+ *   + [ReceiptTextParser] como respaldo universal.
+ * - En PDF: renderiza las páginas localmente con [PdfRenderer] en alta nitidez, ejecuta OCR local
+ *   + [ReceiptTextParser] y, si no detecta un total claro, intenta Gemini Nano sobre la página 1.
  */
 @Singleton
 class ReceiptImageAnalyzer @Inject constructor(
@@ -45,29 +54,163 @@ class ReceiptImageAnalyzer @Inject constructor(
 
     suspend fun analyze(imageUri: Uri, availableCategories: List<String>): ParsedReceipt? =
         withContext(Dispatchers.IO) {
-            val bitmap = decodeScaledBitmap(imageUri) ?: return@withContext null
             try {
-                val geminiResult = tryGeminiNano(bitmap, availableCategories)
-                if (geminiResult != null) return@withContext geminiResult
-
-                tryLocalOcr(bitmap, availableCategories)
-            } finally {
-                if (!bitmap.isRecycled) {
-                    bitmap.recycle()
+                if (isPdfUri(imageUri)) {
+                    analyzePdf(imageUri, availableCategories)
+                } else {
+                    analyzeImage(imageUri, availableCategories)
                 }
+            } finally {
                 cleanupReceiptCacheIfTemp(imageUri)
             }
         }
 
     /**
-     * Copia una imagen recibida vía ACTION_SEND a cache/receipts/ para que el permiso temporal
-     * del Intent no expire antes de terminar la lectura en la pestaña Registrar.
+     * Copia una imagen o PDF recibido vía ACTION_SEND a cache/receipts/ para que el permiso
+     * temporal del Intent no expire antes de terminar la lectura en la pestaña Registrar.
      */
     suspend fun copySharedImageToTempFile(sourceUri: Uri): Uri? = withContext(Dispatchers.IO) {
-        runCatching {
+        val extension = if (isPdfUri(sourceUri)) ".pdf" else ".img"
+        copyUriToTempFile(sourceUri, prefix = "shared_", extension = extension)?.let(Uri::fromFile)
+    }
+
+    private suspend fun analyzeImage(
+        imageUri: Uri,
+        availableCategories: List<String>
+    ): ParsedReceipt? {
+        val bitmap = decodeScaledBitmap(imageUri) ?: return null
+        return try {
+            val geminiResult = tryGeminiNano(bitmap, availableCategories)
+            if (geminiResult != null) return geminiResult
+
+            tryLocalOcr(bitmap, availableCategories)
+        } finally {
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    private suspend fun analyzePdf(pdfUri: Uri, availableCategories: List<String>): ParsedReceipt? {
+        var tempPdfFile: File? = null
+        var pfd: ParcelFileDescriptor? = null
+        var renderer: PdfRenderer? = null
+        try {
+            val directPfd = runCatching {
+                context.contentResolver.openFileDescriptor(pdfUri, "r")
+            }.getOrNull()
+            if (directPfd != null) {
+                val directRenderer = runCatching { PdfRenderer(directPfd) }.getOrNull()
+                if (directRenderer != null) {
+                    pfd = directPfd
+                    renderer = directRenderer
+                } else {
+                    runCatching { directPfd.close() }
+                }
+            }
+
+            if (renderer == null) {
+                tempPdfFile = copyUriToTempFile(pdfUri, prefix = "pdf_work_", extension = ".pdf")
+                    ?: return null
+                pfd = runCatching {
+                    ParcelFileDescriptor.open(tempPdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                }.getOrNull() ?: return null
+                renderer = runCatching { PdfRenderer(pfd) }.getOrNull() ?: return null
+            }
+
+            val pageCount = min(renderer.pageCount, MAX_PDF_PAGES)
+            if (pageCount <= 0) return null
+
+            val extractedPages = mutableListOf<String>()
+            var firstPageFallbackBitmap: Bitmap? = null
+            try {
+                for (pageIndex in 0 until pageCount) {
+                    val bitmap = renderPdfPage(renderer, pageIndex) ?: continue
+                    try {
+                        val pageText = recognizeBitmapText(bitmap)
+                        if (!pageText.isNullOrBlank()) {
+                            extractedPages += pageText
+                        }
+                        if (pageIndex == 0) {
+                            firstPageFallbackBitmap = scaleBitmapForGemini(bitmap)
+                        }
+                    } finally {
+                        if (!bitmap.isRecycled) {
+                            bitmap.recycle()
+                        }
+                    }
+                }
+
+                val combinedText = extractedPages.joinToString("\n")
+                if (combinedText.isNotBlank()) {
+                    val ocrParsed = ReceiptTextParser.parseOcrText(
+                        combinedText,
+                        availableCategories
+                    )
+                    if (ocrParsed != null) return ocrParsed
+                }
+
+                val fallbackBitmap = firstPageFallbackBitmap
+                if (fallbackBitmap != null) {
+                    return tryGeminiNano(fallbackBitmap, availableCategories)
+                }
+                return null
+            } finally {
+                if (firstPageFallbackBitmap != null && !firstPageFallbackBitmap.isRecycled) {
+                    firstPageFallbackBitmap.recycle()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        } finally {
+            runCatching { renderer?.close() }
+            runCatching { pfd?.close() }
+            runCatching { tempPdfFile?.delete() }
+        }
+    }
+
+    private fun renderPdfPage(renderer: PdfRenderer, pageIndex: Int): Bitmap? = runCatching {
+        renderer.openPage(pageIndex).use { page ->
+            val (targetWidth, targetHeight) = computePdfRenderSize(page.width, page.height)
+            val bitmap = createBitmap(targetWidth, targetHeight)
+            Canvas(bitmap).drawColor(Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bitmap
+        }
+    }.getOrNull()
+
+    private fun scaleBitmapForGemini(source: Bitmap): Bitmap? = runCatching {
+        val maxSide = max(source.width, source.height)
+        if (maxSide <= MAX_IMAGE_DIMENSION) {
+            source.copy(Bitmap.Config.ARGB_8888, false)
+        } else {
+            val ratio = MAX_IMAGE_DIMENSION.toFloat() / maxSide.toFloat()
+            val targetW = (source.width * ratio).roundToInt().coerceAtLeast(1)
+            val targetH = (source.height * ratio).roundToInt().coerceAtLeast(1)
+            source.scale(targetW, targetH)
+        }
+    }.getOrNull()
+
+    private fun isPdfUri(uri: Uri): Boolean {
+        val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+        if (mimeType.equals(PDF_MIME_TYPE, ignoreCase = true)) return true
+        if (uri.path?.endsWith(".pdf", ignoreCase = true) == true) return true
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val header = ByteArray(PDF_MAGIC_HEADER.length)
+                val read = stream.read(header)
+                read == header.size && header.decodeToString() == PDF_MAGIC_HEADER
+            } ?: false
+        }.getOrDefault(false)
+    }
+
+    private fun copyUriToTempFile(sourceUri: Uri, prefix: String, extension: String): File? {
+        return runCatching {
             val dir = File(context.cacheDir, RECEIPTS_CACHE_DIR).apply { mkdirs() }
             cleanupStaleTempFiles(dir)
-            val dest = File(dir, "shared_${System.currentTimeMillis()}.img")
+            val dest = File(dir, "$prefix${System.currentTimeMillis()}$extension")
             val copied = context.contentResolver.openInputStream(sourceUri)?.use { input ->
                 FileOutputStream(dest).use { output ->
                     val buffer = ByteArray(8_192)
@@ -88,7 +231,7 @@ class ReceiptImageAnalyzer @Inject constructor(
                 dest.delete()
                 return@runCatching null
             }
-            Uri.fromFile(dest)
+            dest
         }.getOrNull()
     }
 
@@ -140,6 +283,11 @@ class ReceiptImageAnalyzer @Inject constructor(
         bitmap: Bitmap,
         availableCategories: List<String>
     ): ParsedReceipt? {
+        val orderedText = recognizeBitmapText(bitmap) ?: return null
+        return ReceiptTextParser.parseOcrText(orderedText, availableCategories)
+    }
+
+    private suspend fun recognizeBitmapText(bitmap: Bitmap): String? {
         val recognizer = runCatching {
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         }.getOrNull() ?: return null
@@ -149,8 +297,7 @@ class ReceiptImageAnalyzer @Inject constructor(
                 recognizer.process(inputImage).await()
             } ?: return null
 
-            val orderedText = reconstructVisualLines(visionText).ifBlank { visionText.text }
-            ReceiptTextParser.parseOcrText(orderedText, availableCategories)
+            reconstructVisualLines(visionText).ifBlank { visionText.text }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -271,11 +418,40 @@ class ReceiptImageAnalyzer @Inject constructor(
 
     companion object {
         const val RECEIPTS_CACHE_DIR = "receipts"
+        const val PDF_MIME_TYPE = "application/pdf"
+        private const val PDF_MAGIC_HEADER = "%PDF-"
         private const val MAX_IMAGE_DIMENSION = 1600
+        private const val MAX_PDF_PAGES = 3
+        private const val MAX_PDF_BITMAP_DIMENSION = 4096
+        private const val MAX_PDF_BITMAP_PIXELS = 8_000_000L
         private const val MAX_SHARED_IMAGE_BYTES = 25L * 1024L * 1024L
         private const val STALE_TEMP_FILE_TTL_MS = 60L * 60L * 1000L
         private val STATUS_CHECK_TIMEOUT = 3.seconds
         private val GEMINI_INFERENCE_TIMEOUT = 12.seconds
         private val OCR_TIMEOUT = 10.seconds
+
+        /**
+         * Calcula un tamaño de renderizado nítido para PDFs (incluyendo boletas térmicas
+         * angostas y largas como 296x1155pt) respetando límites seguros de memoria.
+         */
+        internal fun computePdfRenderSize(pageWidthPt: Int, pageHeightPt: Int): Pair<Int, Int> {
+            val safeW = pageWidthPt.coerceAtLeast(1)
+            val safeH = pageHeightPt.coerceAtLeast(1)
+            val desiredScale = if (min(safeW, safeH) < 400) 3.0f else 2.5f
+            val maxSide = max(safeW, safeH).toFloat()
+            var scale = min(desiredScale, MAX_PDF_BITMAP_DIMENSION.toFloat() / maxSide)
+
+            val projectedPixels = safeW.toDouble() * safeH.toDouble() * scale * scale
+            if (projectedPixels > MAX_PDF_BITMAP_PIXELS) {
+                val pixelScale = sqrt(
+                    MAX_PDF_BITMAP_PIXELS.toDouble() / (safeW.toDouble() * safeH.toDouble())
+                ).toFloat()
+                scale = min(scale, pixelScale)
+            }
+
+            val width = (safeW * scale).roundToInt().coerceIn(1, MAX_PDF_BITMAP_DIMENSION)
+            val height = (safeH * scale).roundToInt().coerceIn(1, MAX_PDF_BITMAP_DIMENSION)
+            return width to height
+        }
     }
 }

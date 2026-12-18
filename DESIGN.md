@@ -49,8 +49,9 @@ Nunca codificar colores de estado a mano (`Color(0xFF...)`) dentro de pantallas.
 > **Regla de oro del color:** El color nunca puede ser la única señal de estado. Todo monto negativo/positivo se acompaña de signo (`+` / `-`) o etiqueta explícita (`Excedido`, `Sobre ritmo`, `Pagado`, `Pendiente`).
 
 ### 2.3 Dynamic Color (Material You)
-- Desactivado por defecto (`dynamicColor = false`) para preservar la identidad Teal + semántica financiera predecible.
-- Disponible como preferencia opcional en **Ajustes → Apariencia** en Android 12+ (`API 31+`), manteniendo siempre `SemanticColors` intactos para que verde/ámbar/rojo financiero nunca pierdan significado.
+- Activado por defecto (`dynamicColor = true`) en Android 12+ (`API 31+`) para adaptarse nativamente al fondo de pantalla en modo claro y oscuro, incluyendo el widget de inicio Glance.
+- En Android 8–11 (`API 26–30`) o cuando el usuario desactiva **Colores dinámicos** en **Ajustes → Apariencia**, se usa la paleta Teal *calm fintech* (`LightColorScheme` / `DarkColorScheme`).
+- `SemanticColors` se mantiene fijo en ambos casos para que verde/ámbar/rojo financiero nunca pierdan significado.
 
 ---
 
@@ -132,12 +133,15 @@ CuadraCasa usa **elevación tonal sin sombras** (`defaultElevation = 0.dp`) y ev
 ## 6. Navegación, TopBar e Iconografía
 
 ### 6.1 Arquitectura de Navegación
-- **4 destinos primarios** (Bottom Navigation en compacto / Navigation Rail en mediano-expandido):
+- **Barra inferior personalizable (2 a 5 destinos)** (Bottom Navigation en compacto / Navigation Rail en mediano-expandido, configurable en **Ajustes → Personalizar pestañas**). Por defecto:
   1. **Resumen** (`Insights`)
   2. **Registrar** (`AddCard`)
   3. **Presupuesto** (`PieChart`)
   4. **Saldos** (`AccountBalanceWallet`)
-- **Destinos secundarios** (en Drawer lateral / Rail): **Balance personal**, **Categorías**, **Datos**, **Importar**, **Ajustes**.
+- **Destinos restantes** (en Drawer lateral / Rail): **Balance personal**, **Categorías**, **Datos**, **Importar**, **Ajustes** (cualquier destino no anclado en la barra inferior queda accesible desde el Drawer).
+- **Atajos de lanzador y Widget de inicio (Jetpack Glance):**
+  - 4 atajos estáticos (`shortcuts.xml`): **Registrar**, **Escanear boleta**, **Pegar compra** y **Saldos**.
+  - Widget de inicio (`CuadraCasaWidget`, Android 17 / `SizeMode.Exact`, 0 bitmaps, fallback textual): muestra **Tu saldo**, **Gasto del mes** y accesos directos a **Registrar** y **Boleta** respetando la paleta claro/oscuro de CuadraCasa.
 
 ### 6.2 Reglas de la Barra Superior (`MainTopBar`)
 - Mostrar siempre el **título real de la pantalla actual** (`Resumen`, `Registrar`, `Presupuesto`, `Saldos`, `Balance personal`, `Categorías`, `Datos`, `Importar`, `Ajustes`), nunca saludos genéricos (`"Hola, ..."`).
@@ -155,15 +159,19 @@ CuadraCasa usa **elevación tonal sin sombras** (`defaultElevation = 0.dp`) y ev
 ## 7. Patrones de Interacción, Estados y Formularios
 
 ### 7.1 Formularios (`Registrar` y diálogos)
+- Mantener las acciones rápidas de cabecera en **una sola fila** (`Escanear boleta` + `Pegar compra`). Guardar un gasto frecuente aparece como botón de ícono discreto en la barra inferior junto a `Guardar gasto` solo cuando el formulario ya tiene descripción y monto.
 - Emparejar controles lógicamente relacionados en la misma banda horizontal cuando el ancho y la escala de fuente lo permitan:
   - `Pagado por` + pill compacto de `Fecha`.
   - `Monto` + toggle compacto `CLP / USD` (apilándose automáticamente debajo del campo cuando `fontScale >= 1.35f` para no comprimir el monto).
-- En campos CLP, aplicar `ClpAmountVisualTransformation` (puntos de miles en vivo) y soportar suma inline (`+`) con vista previa inmediata.
+- En campos CLP, usar `AmountOutlinedTextField` con `ClpAmountOutputTransformation` (Compose `TextFieldState` + `OutputTransformation` con puntos de miles en vivo) y soportar suma inline (`+`) con vista previa inmediata.
 - Confirmar siempre las acciones destructivas o difícilmente reversibles (`Eliminar gasto frecuente`, `Eliminar registro`, `Saldar transferencia`, `Reiniciar aplicación` con doble paso).
+- **Feedback táctil y reversibilidad:** emitir `HapticFeedbackType.Confirm` al guardar movimientos o saldar transferencias, y ofrecer acción **Deshacer** en el snackbar al descartar sugerencias bancarias o eliminar registros en `Datos`.
 
-### 7.2 Filtros y Búsqueda (`Datos`)
+### 7.2 Filtros, Drill-down y Agrupación (`Resumen` y `Datos`)
+- En `Resumen`, no duplicar el título de la TopBar dentro del cuerpo; las tarjetas KPI (`Ingresos` y `Gastos`) son clickeables con chevrón sutil para ir directo a `Datos` filtrado por periodo y tipo.
 - Mantener la barra de búsqueda siempre accesible en la parte superior con placeholder conciso en una línea (`"Buscar movimientos…"`).
 - Colapsar filtros multidimensionales (Tipo, Año, Mes, Persona, Orden) detrás de un chip `Filtros` / `Filtros (N)` con `AnimatedVisibility`, mostrando afuera únicamente los chips de filtros activos para poder quitarlos en un toque.
+- Al ordenar por fecha (`Más recientes`), agrupar los movimientos sincronizados por día con cabecera liviana sin tarjeta extra (`Hoy`, `Ayer`, `15 dic`, `20 dic 2025`) y subtotal diario alineado a la derecha. Al ordenar por monto, mostrar lista plana.
 
 ### 7.3 Estados de Carga, Vacío y Error
 - **Carga inicial (`isLoading && lista.isEmpty()`):** mostrar estado centrado con `CircularProgressIndicator` y mensaje breve específico de la pantalla (`"Cargando saldos y movimientos…"`). Evitar pantallas en blanco o falsos estados vacíos durante la primera lectura.

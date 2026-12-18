@@ -1,6 +1,5 @@
 package cl.cuadracasa.app
 
-import androidx.compose.ui.text.AnnotatedString
 import cl.cuadracasa.app.data.local.AppShortcutAction
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.domain.logic.AmountExpressionEvaluator
@@ -11,10 +10,16 @@ import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
-import cl.cuadracasa.app.ui.common.ClpAmountVisualTransformation
+import cl.cuadracasa.app.ui.common.ClpAmountOutputTransformation
 import cl.cuadracasa.app.ui.data.DatosSortOrder
 import cl.cuadracasa.app.ui.data.DatosUiState
+import cl.cuadracasa.app.ui.data.formatDailySubtotal
+import cl.cuadracasa.app.ui.data.formatDayGroupLabel
+import cl.cuadracasa.app.ui.data.groupMovimientosByDay
 import cl.cuadracasa.app.ui.expense.NuevoGastoViewModel
+import cl.cuadracasa.app.widget.formatWidgetBalance
+import cl.cuadracasa.app.widget.formatWidgetBalanceCaption
+import cl.cuadracasa.app.widget.formatWidgetExpense
 import java.time.LocalDate
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -40,38 +45,19 @@ class RoundThreeImprovementsTest {
     }
 
     @Test
-    fun clpVisualTransformationFormatsInlineAdditionAndMapsOffsets() {
+    fun clpOutputTransformationFormatsInlineAdditionWithValidInsertionIndices() {
         val cases = mapOf(
             "12500+8900" to "12.500+8.900",
             "12500+" to "12.500+",
             "1250000+500+32000" to "1.250.000+500+32.000"
         )
         cases.forEach { (raw, expected) ->
-            val transformed = ClpAmountVisualTransformation.filter(AnnotatedString(raw))
-            assertEquals("Formatted text for '$raw'", expected, transformed.text.text)
-
-            for (offset in 0..raw.length) {
-                val mapped = transformed.offsetMapping.originalToTransformed(offset)
-                assertTrue(
-                    "originalToTransformed($offset) out of bounds for '$raw'",
-                    mapped in 0..expected.length
-                )
-            }
-            for (offset in 0..expected.length) {
-                val mappedBack = transformed.offsetMapping.transformedToOriginal(offset)
-                assertTrue(
-                    "transformedToOriginal($offset) out of bounds for '$raw'",
-                    mappedBack in 0..raw.length
-                )
-            }
-            assertEquals(
-                expected.length,
-                transformed.offsetMapping.originalToTransformed(raw.length)
-            )
-            assertEquals(
-                raw.length,
-                transformed.offsetMapping.transformedToOriginal(expected.length)
-            )
+            val formatted = ClpAmountOutputTransformation.formatExpressionWithDots(raw)
+            assertEquals("Formatted text for '$raw'", expected, formatted)
+            val indices = mutableListOf<Int>()
+            ClpAmountOutputTransformation.applyDotInsertions(raw) { indices.add(it) }
+            assertEquals(expected.count { it == '.' }, indices.size)
+            assertTrue(indices.zipWithNext().all { (a, b) -> a < b })
         }
     }
 
@@ -171,6 +157,10 @@ class RoundThreeImprovementsTest {
     fun appShortcutActionParsesKnownTargets() {
         assertEquals(AppShortcutAction.REGISTRAR, AppShortcutAction.fromExtra("registrar"))
         assertEquals(AppShortcutAction.PEGAR_COMPRA, AppShortcutAction.fromExtra("pegar_compra"))
+        assertEquals(
+            AppShortcutAction.ESCANEAR_BOLETA,
+            AppShortcutAction.fromExtra("escanear_boleta")
+        )
         assertEquals(AppShortcutAction.SALDOS, AppShortcutAction.fromExtra("SALDOS"))
         assertNull(AppShortcutAction.fromExtra("desconocido"))
         assertNull(AppShortcutAction.fromExtra(null))
@@ -194,6 +184,48 @@ class RoundThreeImprovementsTest {
         } finally {
             Locale.setDefault(previous)
         }
+    }
+
+    @Test
+    fun groupMovimientosByDayLabelsTodayYesterdaySameYearAndPriorYearWithSubtotals() {
+        val today = LocalDate.of(2026, 12, 18)
+        assertEquals("Hoy", formatDayGroupLabel("2026-12-18", today))
+        assertEquals("Ayer", formatDayGroupLabel("2026-12-17", today))
+        assertEquals("5 nov", formatDayGroupLabel("2026-11-05", today))
+        assertEquals("20 dic 2025", formatDayGroupLabel("2025-12-20", today))
+
+        val list = listOf(
+            sampleMovimiento("1", "2026-12-18", "a@test.cl", "Supermercado", "Lider", 25_000L),
+            sampleMovimiento("2", "2026-12-18", "a@test.cl", "Sueldo", "Bono", 100_000L)
+                .copy(tipoMovimiento = TipoMovimiento.INGRESO),
+            sampleMovimiento("3", "2026-12-17", "b@test.cl", "Café", "Café", 4_500L),
+            sampleMovimiento("4", "2026-12-17", "b@test.cl", "Pan", "Panadería", 3_500L)
+        )
+        val groups = groupMovimientosByDay(list, listOf("k1", "k2", "k3", "k4"), today)
+        assertEquals(2, groups.size)
+        assertEquals("Hoy", groups[0].label)
+        assertEquals(25_000L, groups[0].gastosClp)
+        assertEquals(100_000L, groups[0].ingresosClp)
+        assertEquals("\$25.000 · +\$100.000", formatDailySubtotal(groups[0]))
+
+        assertEquals("Ayer", groups[1].label)
+        assertEquals(8_000L, groups[1].gastosClp)
+        assertEquals("\$8.000", formatDailySubtotal(groups[1]))
+    }
+
+    @Test
+    fun widgetFormattersRenderPositiveNegativeSettledAndEmptyStates() {
+        assertEquals("—", formatWidgetBalance(null))
+        assertEquals("Tu saldo", formatWidgetBalanceCaption(null))
+        assertEquals("Al día", formatWidgetBalance(0L))
+        assertEquals("Sin deudas", formatWidgetBalanceCaption(0L))
+        assertEquals("+\$45.000", formatWidgetBalance(45_000L))
+        assertEquals("A favor", formatWidgetBalanceCaption(45_000L))
+        assertEquals("-\$12.500", formatWidgetBalance(-12_500L))
+        assertEquals("Por pagar", formatWidgetBalanceCaption(-12_500L))
+
+        assertEquals("—", formatWidgetExpense(null))
+        assertEquals("\$320.000", formatWidgetExpense(320_000L))
     }
 
     private fun sampleMovimiento(

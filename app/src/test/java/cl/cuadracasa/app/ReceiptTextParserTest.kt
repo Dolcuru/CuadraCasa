@@ -1,11 +1,13 @@
 package cl.cuadracasa.app
 
+import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
 import cl.cuadracasa.app.domain.logic.ReceiptEngine
 import cl.cuadracasa.app.domain.logic.ReceiptTextParser
 import cl.cuadracasa.app.domain.model.Moneda
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReceiptTextParserTest {
@@ -182,5 +184,75 @@ class ReceiptTextParserTest {
                 """.trimIndent()
             )
         )
+    }
+
+    @Test
+    fun parseOcrText_electronicPdfWithLoyaltyDateAndDiscounts_picksPurchaseDateAndTotal() {
+        val ocr = """
+            JUMBO.CL
+            NUMERO OP: 9988776655
+            RUT 76000000-K
+            BOLETA ELECTRONICA Nº1234567890
+            SII VALPARAISO
+            - - - - - - - - - - - - - - - - - - - -
+            EMPRESA RETAIL S.A.
+            AV EJEMPLO 1234
+            123456 PAN INTEGRAL 2.500
+            654321 QUESO LAMINADO 12.990
+            SUB TOTAL $ 15.490
+            DESCUENTOS $ 2.000
+            TOTAL $ 13.490
+            NETO $ 11.336
+            TOTAL IVA 19,00% $ 2.154
+            T. CREDITO $ 13.490
+            VUELTO $ 0
+            Timbre Electronico SII Res. 36 de 2005
+            SALDO DE PUNTOS al 14-12-2026: 12000
+            FECHA HORA LOCAL CA TRX ID
+            16/12/26 10:16 1408 300 7796 750
+        """.trimIndent()
+
+        val result = ReceiptTextParser.parseOcrText(ocr)
+
+        assertNotNull(result)
+        assertEquals(13490.0, result!!.montoOriginal, 0.001)
+        assertEquals(Moneda.CLP, result.moneda)
+        assertEquals("Jumbo.cl", result.descripcion)
+        assertEquals("2026-12-16", result.fechaIso)
+        assertEquals("Supermercado", result.suggestedCategory)
+    }
+
+    @Test
+    fun parseOcrText_skipsNumeroOpAndSiiRegionHeadersWhenPickingMerchant() {
+        val ocr = """
+            NUMERO OP: 123456789
+            BOLETA ELECTRONICA Nº998877
+            SII VALPARAISO
+            SANTA ISABEL S.A.
+            FECHA: 10/11/2026
+            TOTAL $ 8.990
+        """.trimIndent()
+
+        val result = ReceiptTextParser.parseOcrText(ocr)
+
+        assertNotNull(result)
+        assertEquals("Santa Isabel", result!!.descripcion)
+        assertEquals(8990.0, result.montoOriginal, 0.001)
+        assertEquals("2026-11-10", result.fechaIso)
+    }
+
+    @Test
+    fun computePdfRenderSize_preservesSharpWidthOnNarrowThermalReceiptAndCapsLargePages() {
+        val (thermalW, thermalH) = ReceiptImageAnalyzer.computePdfRenderSize(296, 1155)
+        assertEquals(888, thermalW)
+        assertEquals(3465, thermalH)
+
+        val (a4W, a4H) = ReceiptImageAnalyzer.computePdfRenderSize(595, 842)
+        assertEquals(1488, a4W)
+        assertEquals(2105, a4H)
+
+        val (hugeW, hugeH) = ReceiptImageAnalyzer.computePdfRenderSize(4000, 4000)
+        assertTrue(hugeW <= 4096 && hugeH <= 4096)
+        assertTrue(hugeW.toLong() * hugeH.toLong() <= 8_000_000L)
     }
 }

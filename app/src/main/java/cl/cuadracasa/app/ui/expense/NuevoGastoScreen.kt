@@ -37,6 +37,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -51,12 +52,13 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,15 +70,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -91,7 +94,7 @@ import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.categories.CategoryEditorDialog
-import cl.cuadracasa.app.ui.common.ClpAmountVisualTransformation
+import cl.cuadracasa.app.ui.common.AmountOutlinedTextField
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.ManualEmailDialog
 import cl.cuadracasa.app.ui.settings.MemberEditorDialog
@@ -109,16 +112,19 @@ private val NuevoGastoTipoOptions = listOf(
     TipoMovimiento.TRANSFERENCIA to "Transferencia"
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NuevoGastoScreen(
     onShowSnackbar: (String) -> Unit,
+    onShowActionSnackbar: (String, String, () -> Unit) -> Unit = { msg, _, _ ->
+        onShowSnackbar(msg)
+    },
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     viewModel: NuevoGastoViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
 
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
@@ -140,6 +146,14 @@ fun NuevoGastoScreen(
 
     val pickPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.scanReceiptImage(uri)
+        }
+    }
+
+    val pickPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             viewModel.scanReceiptImage(uri)
@@ -171,6 +185,14 @@ fun NuevoGastoScreen(
         }
     }
 
+    val launchReceiptPdf: () -> Unit = {
+        try {
+            pickPdfLauncher.launch(arrayOf(ReceiptImageAnalyzer.PDF_MIME_TYPE))
+        } catch (_: ActivityNotFoundException) {
+            onShowSnackbar("No se encontró un selector de archivos disponible.")
+        }
+    }
+
     val isIngreso = uiState.tipoMovimiento == TipoMovimiento.INGRESO
     val isTransferencia = uiState.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
 
@@ -181,6 +203,12 @@ fun NuevoGastoScreen(
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { message ->
             onShowSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.saveCompletedEvents.collect {
+            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
         }
     }
 
@@ -195,6 +223,17 @@ fun NuevoGastoScreen(
                     ?.toString()
                     .orEmpty()
                 viewModel.importPurchaseText(clip)
+            }
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.openReceiptScannerRequest.collect { shouldOpen ->
+            if (shouldOpen && viewModel.consumeOpenReceiptScannerRequest()) {
+                if (uiState.tipoMovimiento != TipoMovimiento.GASTO) {
+                    viewModel.onTipoMovimientoSelected(TipoMovimiento.GASTO)
+                }
+                showReceiptSourceSheet = true
             }
         }
     }
@@ -278,6 +317,10 @@ fun NuevoGastoScreen(
             onPickFromGallery = {
                 showReceiptSourceSheet = false
                 launchReceiptGallery()
+            },
+            onPickPdf = {
+                showReceiptSourceSheet = false
+                launchReceiptPdf()
             }
         )
     }
@@ -369,7 +412,12 @@ fun NuevoGastoScreen(
                             activeIndex = (safeIndex + 1) % uiState.bankSuggestions.size
                         },
                         onApply = { viewModel.applyBankSuggestion(suggestion) },
-                        onDismiss = { viewModel.dismissBankSuggestion(suggestion.id) }
+                        onDismiss = {
+                            viewModel.dismissBankSuggestion(suggestion.id)
+                            onShowActionSnackbar("Sugerencia descartada.", "Deshacer") {
+                                viewModel.restoreBankSuggestion(suggestion)
+                            }
+                        }
                     )
                 }
 
@@ -396,7 +444,7 @@ fun NuevoGastoScreen(
                     }
                 }
 
-                // Atajos rápidos en Gasto: escanear boleta, pegar compra y plantillas frecuentes
+                // Atajos rápidos en Gasto: escanear boleta y pegar compra en una sola fila
                 if (!isIngreso && !isTransferencia) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -435,19 +483,6 @@ fun NuevoGastoScreen(
                                 )
                             },
                             label = { Text("Pegar compra") }
-                        )
-                        AssistChip(
-                            onClick = viewModel::saveCurrentAsTemplate,
-                            enabled = uiState.descripcion.isNotBlank() &&
-                                uiState.montoOriginalParsed > 0.0,
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = CuadraCasaIcons.BookmarkAdd,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            label = { Text("Guardar frecuente") }
                         )
                     }
 
@@ -781,12 +816,8 @@ fun NuevoGastoScreen(
                 )
 
                 // Monto + Moneda emparejados en la misma sección
-                val amountVisualTransformation = if (uiState.moneda == Moneda.CLP) {
-                    ClpAmountVisualTransformation
-                } else {
-                    VisualTransformation.None
-                }
-                val amountKeyboardType = if (uiState.moneda == Moneda.CLP) {
+                val isClp = uiState.moneda == Moneda.CLP
+                val amountKeyboardType = if (isClp) {
                     KeyboardType.Number
                 } else {
                     KeyboardType.Decimal
@@ -813,21 +844,25 @@ fun NuevoGastoScreen(
                         moneda = uiState.moneda,
                         recipients = uiState.selectedTransferRecipients,
                         amountsByEmail = uiState.transferRecipientAmounts,
-                        visualTransformation = amountVisualTransformation,
                         keyboardType = amountKeyboardType,
                         onAmountChanged = viewModel::onTransferRecipientAmountChanged
                     )
                 } else {
-                    val hasInlineSum = uiState.moneda == Moneda.CLP &&
+                    val hasInlineSum = isClp &&
                         AmountExpressionEvaluator.hasAddition(uiState.montoInput)
                     val stackCurrencyChips = LocalDensity.current.fontScale >= 1.35f
                     val amountField: @Composable (Modifier) -> Unit = { mod ->
-                        OutlinedTextField(
+                        AmountOutlinedTextField(
                             value = uiState.montoInput,
                             onValueChange = viewModel::onAmountChanged,
-                            label = { Text("Monto (${uiState.moneda.code})") },
-                            visualTransformation = amountVisualTransformation,
-                            trailingIcon = if (uiState.moneda == Moneda.CLP) {
+                            label = "Monto (${uiState.moneda.code})",
+                            formatClp = isClp,
+                            inputFilter = if (isClp) {
+                                AmountExpressionEvaluator::sanitizeClpExpression
+                            } else {
+                                null
+                            },
+                            trailingIcon = if (isClp) {
                                 {
                                     IconButton(
                                         onClick = viewModel::appendPlusToAmount,
@@ -864,7 +899,6 @@ fun NuevoGastoScreen(
                                     ImeAction.Done
                                 }
                             ),
-                            singleLine = true,
                             modifier = mod
                         )
                     }
@@ -1063,6 +1097,21 @@ fun NuevoGastoScreen(
                                 color = totalTextColor
                             )
                         }
+                        if (!isIngreso && !isTransferencia &&
+                            uiState.descripcion.isNotBlank() &&
+                            uiState.montoOriginalParsed > 0.0
+                        ) {
+                            IconButton(
+                                onClick = viewModel::saveCurrentAsTemplate,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = CuadraCasaIcons.BookmarkAdd,
+                                    contentDescription = "Guardar gasto frecuente",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                         Button(
                             onClick = viewModel::guardarGasto,
                             enabled = !uiState.isSaving && uiState.userEmail.isNotBlank(),
@@ -1112,9 +1161,13 @@ private fun CurrencyToggleRow(selected: Moneda, onSelected: (Moneda) -> Unit) {
 private fun ReceiptSourceBottomSheet(
     onDismiss: () -> Unit,
     onTakePhoto: () -> Unit,
-    onPickFromGallery: () -> Unit
+    onPickFromGallery: () -> Unit,
+    onPickPdf: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
@@ -1133,8 +1186,8 @@ private fun ReceiptSourceBottomSheet(
                 modifier = Modifier.semantics { heading() }
             )
             Text(
-                text = "La imagen se analiza 100% en tu teléfono para sugerir comercio, monto " +
-                    "y fecha. Nada se guarda sin tu confirmación.",
+                text = "La imagen o PDF se analiza 100% en tu teléfono para sugerir comercio, " +
+                    "monto y fecha. Nada se guarda sin tu confirmación.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1149,6 +1202,12 @@ private fun ReceiptSourceBottomSheet(
                 title = "Elegir foto de galería",
                 subtitle = "Selecciona una foto o captura de pantalla guardada",
                 onClick = onPickFromGallery
+            )
+            ReceiptSourceOptionCard(
+                icon = CuadraCasaIcons.PictureAsPdf,
+                title = "Elegir archivo PDF",
+                subtitle = "Selecciona una boleta electrónica en formato PDF",
+                onClick = onPickPdf
             )
         }
     }

@@ -3,10 +3,12 @@ package cl.cuadracasa.app.ui.data
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
+import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
@@ -22,6 +24,7 @@ import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import cl.cuadracasa.app.ui.common.runCatchingNonFatal
 import cl.cuadracasa.app.ui.components.buildStableMovimientoKeys
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -41,6 +44,88 @@ enum class DatosSortOrder(val label: String) {
     RECIENTES("Más recientes"),
     MAYOR_MONTO("Mayor monto"),
     MENOR_MONTO("Menor monto")
+}
+
+data class DailyMovimientoEntry(val key: String, val movimiento: Movimiento)
+
+data class DailyMovimientosGroup(
+    val fechaIso: String,
+    val label: String,
+    val gastosClp: Long,
+    val ingresosClp: Long,
+    val transferenciasClp: Long,
+    val entries: List<DailyMovimientoEntry>
+)
+
+private val SHORT_SPANISH_MONTHS = arrayOf(
+    "ene", "feb", "mar", "abr", "may", "jun",
+    "jul", "ago", "sep", "oct", "nov", "dic"
+)
+
+internal fun formatDayGroupLabel(fechaIso: String, today: LocalDate = LocalDate.now()): String {
+    val clean = fechaIso.trim().take(10)
+    val parsed = runCatching { LocalDate.parse(clean) }.getOrNull()
+        ?: return fechaIso.trim().ifBlank { "Sin fecha" }
+    return when (parsed) {
+        today -> "Hoy"
+
+        today.minusDays(1) -> "Ayer"
+
+        else -> {
+            val monthName = SHORT_SPANISH_MONTHS[parsed.monthValue - 1]
+            if (parsed.year == today.year) {
+                "${parsed.dayOfMonth} $monthName"
+            } else {
+                "${parsed.dayOfMonth} $monthName ${parsed.year}"
+            }
+        }
+    }
+}
+
+internal fun formatDailySubtotal(group: DailyMovimientosGroup): String {
+    val parts = buildList {
+        if (group.gastosClp > 0L) add(ValidationUtils.formatClp(group.gastosClp))
+        if (group.ingresosClp > 0L) add("+${ValidationUtils.formatClp(group.ingresosClp)}")
+        if (group.transferenciasClp > 0L) {
+            add("Transf. ${ValidationUtils.formatClp(group.transferenciasClp)}")
+        }
+    }
+    return parts.joinToString(" · ").ifBlank { "\$0" }
+}
+
+internal fun groupMovimientosByDay(
+    movimientos: List<Movimiento>,
+    keys: List<String>,
+    today: LocalDate = LocalDate.now()
+): List<DailyMovimientosGroup> {
+    if (movimientos.isEmpty()) return emptyList()
+    val grouped = LinkedHashMap<String, MutableList<DailyMovimientoEntry>>()
+    movimientos.forEachIndexed { index, mov ->
+        val dateKey = mov.fecha.trim().take(10).ifBlank { "sin_fecha" }
+        val itemKey = keys.getOrElse(index) { "synced_${mov.idUuid}_$index" }
+        grouped.getOrPut(dateKey) { mutableListOf() }.add(DailyMovimientoEntry(itemKey, mov))
+    }
+    return grouped.map { (dateKey, entries) ->
+        var gastos = 0L
+        var ingresos = 0L
+        var transferencias = 0L
+        entries.forEach { entry ->
+            when (entry.movimiento.tipoMovimiento) {
+                TipoMovimiento.GASTO -> gastos += entry.movimiento.montoClp
+                TipoMovimiento.INGRESO -> ingresos += entry.movimiento.montoClp
+                TipoMovimiento.TRANSFERENCIA -> transferencias += entry.movimiento.montoClp
+            }
+        }
+        val rawDate = if (dateKey == "sin_fecha") "" else dateKey
+        DailyMovimientosGroup(
+            fechaIso = dateKey,
+            label = formatDayGroupLabel(rawDate, today),
+            gastosClp = gastos,
+            ingresosClp = ingresos,
+            transferenciasClp = transferencias,
+            entries = entries
+        )
+    }
 }
 
 data class DatosUiState(
@@ -150,6 +235,14 @@ data class DatosUiState(
         buildStableMovimientoKeys(filteredSynced, prefix = "synced_")
     }
 
+    val groupedSyncedByDay: List<DailyMovimientosGroup> by lazy {
+        if (sortOrder == DatosSortOrder.RECIENTES) {
+            groupMovimientosByDay(filteredSynced, filteredSyncedKeys)
+        } else {
+            emptyList()
+        }
+    }
+
     val filteredAll: List<Movimiento> by lazy { filteredPending + filteredSynced }
 
     val filteredCount: Int
@@ -255,6 +348,9 @@ class DatosViewModel @Inject constructor(
 
     private val _snackbarMessages = MutableSharedFlow<String>()
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+
+    private val _undoableDeletes = MutableSharedFlow<Movimiento>(extraBufferCapacity = 1)
+    val undoableDeletes: SharedFlow<Movimiento> = _undoableDeletes.asSharedFlow()
 
     private val refreshGate = RefreshGate()
 
@@ -471,10 +567,18 @@ class DatosViewModel @Inject constructor(
         }
     }
 
-    fun deletePending(idUuid: String) {
+    fun deletePending(movimiento: Movimiento) {
         viewModelScope.launch {
-            pendingMovimientoDao.deleteByUuid(idUuid)
-            _snackbarMessages.emit("Registro pendiente eliminado.")
+            pendingMovimientoDao.deleteByUuid(movimiento.idUuid)
+            _undoableDeletes.tryEmit(movimiento)
+        }
+    }
+
+    fun restoreDeletedMovimiento(movimiento: Movimiento) {
+        viewModelScope.launch {
+            pendingMovimientoDao.insert(PendingMovimientoEntity.fromDomain(movimiento))
+            syncScheduler.enqueueSync()
+            _snackbarMessages.emit("Registro restaurado. Sincronización encolada.")
         }
     }
 
@@ -554,7 +658,7 @@ class DatosViewModel @Inject constructor(
                         errorMessage = null
                     )
                 }
-                _snackbarMessages.emit("Registro eliminado de Google Sheets.")
+                _undoableDeletes.tryEmit(movimiento)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnauthorizedException) {

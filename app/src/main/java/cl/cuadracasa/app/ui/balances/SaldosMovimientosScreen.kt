@@ -33,7 +33,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -42,7 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +50,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -70,7 +70,7 @@ import cl.cuadracasa.app.domain.model.TransferenciaSugerida
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.MovimientoCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
-import cl.cuadracasa.app.ui.theme.LocalWindowSizeClass
+import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
 import cl.cuadracasa.app.ui.theme.semanticColors
 
 private sealed interface SettlementConfirmation {
@@ -78,7 +78,6 @@ private sealed interface SettlementConfirmation {
     data class All(val transferencias: List<TransferenciaSugerida>) : SettlementConfirmation
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SaldosMovimientosScreen(
     onShowSnackbar: (String) -> Unit,
@@ -90,8 +89,8 @@ fun SaldosMovimientosScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val windowSizeClass = LocalWindowSizeClass.current
-    val isExpanded = windowSizeClass.widthSizeClass == WindowWidthSizeClass.Expanded
+    val haptic = LocalHapticFeedback.current
+    val isExpanded = rememberIsExpandedWidth()
     var pendingConfirm by remember { mutableStateOf<SettlementConfirmation?>(null) }
     var showEqualSplitConfirm by rememberSaveable { mutableStateOf(false) }
 
@@ -146,6 +145,7 @@ fun SaldosMovimientosScreen(
                     confirmButton = {
                         TextButton(
                             onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                 viewModel.settleTransfer(t)
                                 pendingConfirm = null
                             }
@@ -195,6 +195,7 @@ fun SaldosMovimientosScreen(
                     confirmButton = {
                         TextButton(
                             onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                 viewModel.settleAllTransfers()
                                 pendingConfirm = null
                             }

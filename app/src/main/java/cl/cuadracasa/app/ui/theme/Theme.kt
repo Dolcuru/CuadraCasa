@@ -62,7 +62,7 @@ val MaterialTheme.semanticColors: SemanticColors
     @ReadOnlyComposable
     get() = LocalSemanticColors.current
 
-private val LightColorScheme = lightColorScheme(
+internal val LightColorScheme = lightColorScheme(
     primary = TealPrimary,
     onPrimary = TealOnPrimary,
     primaryContainer = TealPrimaryContainer,
@@ -94,7 +94,7 @@ private val LightColorScheme = lightColorScheme(
     onErrorContainer = LightOnErrorContainer
 )
 
-private val DarkColorScheme = darkColorScheme(
+internal val DarkColorScheme = darkColorScheme(
     primary = DarkPrimary,
     onPrimary = DarkOnPrimary,
     primaryContainer = DarkPrimaryContainer,
@@ -137,7 +137,7 @@ private val CuadraCasaShapes = Shapes(
 @Composable
 fun CuadraCasaTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
+    dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {

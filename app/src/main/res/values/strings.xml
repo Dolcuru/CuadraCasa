@@ -7,4 +7,8 @@
     <string name="shortcut_pegar_long">Pegar compra del banco</string>
     <string name="shortcut_saldos_short">Saldos</string>
     <string name="shortcut_saldos_long">Ver saldos del hogar</string>
+    <string name="shortcut_boleta_short">Escanear boleta</string>
+    <string name="shortcut_boleta_long">Escanear boleta</string>
+    <string name="widget_description">Tu saldo, gasto del mes y accesos rápidos para registrar o escanear boletas.</string>
+    <string name="widget_fallback_message">Toca para abrir CuadraCasa</string>
 </resources>

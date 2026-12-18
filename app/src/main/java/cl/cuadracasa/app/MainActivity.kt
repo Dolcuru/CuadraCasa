@@ -13,9 +13,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
-import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -43,7 +40,6 @@ import cl.cuadracasa.app.data.sync.SyncScheduler
 import cl.cuadracasa.app.ui.navigation.CuadraCasaAppRoot
 import cl.cuadracasa.app.ui.onboarding.AuthOnboardingViewModel
 import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
-import cl.cuadracasa.app.ui.theme.LocalWindowSizeClass
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -80,7 +76,6 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var crossTabNavigationRepository: CrossTabNavigationRepository
 
-    @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -89,11 +84,10 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val windowSizeClass = calculateWindowSizeClass(this@MainActivity)
             val themeMode by preferencesRepository.themeModeFlow
                 .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
             val dynamicColor by preferencesRepository.dynamicColorFlow
-                .collectAsStateWithLifecycle(initialValue = false)
+                .collectAsStateWithLifecycle(initialValue = true)
             val systemDark = isSystemInDarkTheme()
             val darkTheme = when (themeMode) {
                 ThemeMode.SYSTEM -> systemDark
@@ -114,224 +108,222 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
 
-            CompositionLocalProvider(LocalWindowSizeClass provides windowSizeClass) {
-                CuadraCasaTheme(darkTheme = darkTheme, dynamicColor = dynamicColor) {
-                    val onboardingViewModel: AuthOnboardingViewModel = hiltViewModel()
-                    val syncStatus by syncStatusRepository.syncStatus
-                        .collectAsStateWithLifecycle(initialValue = SyncStatus.INACTIVO)
-                    val pendingCount by pendingMovimientoDao.observePendingCount()
-                        .collectAsStateWithLifecycle(initialValue = 0)
-                    val coroutineScope = rememberCoroutineScope()
-                    val snackbarFlow =
-                        remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
+            CuadraCasaTheme(darkTheme = darkTheme, dynamicColor = dynamicColor) {
+                val onboardingViewModel: AuthOnboardingViewModel = hiltViewModel()
+                val syncStatus by syncStatusRepository.syncStatus
+                    .collectAsStateWithLifecycle(initialValue = SyncStatus.INACTIVO)
+                val pendingCount by pendingMovimientoDao.observePendingCount()
+                    .collectAsStateWithLifecycle(initialValue = 0)
+                val coroutineScope = rememberCoroutineScope()
+                val snackbarFlow =
+                    remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
 
-                    val authResolutionLauncher = rememberLauncherForActivityResult(
-                        contract = ActivityResultContracts.StartIntentSenderForResult()
-                    ) { activityResult ->
-                        if (activityResult.resultCode != RESULT_OK) {
-                            onboardingViewModel.clearPendingAuthCallbacks()
-                            snackbarFlow.tryEmit("Autorización cancelada. Operación detenida.")
-                            return@rememberLauncherForActivityResult
-                        }
-
-                        try {
-                            val mode = onboardingViewModel.activeAuthScopeMode
-                            val authResult = googleAuthManager.getAuthorizationResultFromIntent(
-                                this@MainActivity,
-                                activityResult.data
-                            )
-                            onboardingViewModel.handleAuthorizationSuccess(authResult, mode)
-                            if (googleAuthManager.findMissingScopes(
-                                    authResult.grantedScopes,
-                                    mode
-                                ).isEmpty() &&
-                                !authResult.accessToken.isNullOrBlank()
-                            ) {
-                                onboardingViewModel.consumeAndRunPendingAuthCallbacks()
-                            } else {
-                                onboardingViewModel.clearPendingAuthCallbacks()
-                            }
-                        } catch (e: Exception) {
-                            onboardingViewModel.clearPendingAuthCallbacks()
-                            snackbarFlow.tryEmit("Error al procesar autorización: ${e.message}")
-                        }
+                val authResolutionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartIntentSenderForResult()
+                ) { activityResult ->
+                    if (activityResult.resultCode != RESULT_OK) {
+                        onboardingViewModel.clearPendingAuthCallbacks()
+                        snackbarFlow.tryEmit("Autorización cancelada. Operación detenida.")
+                        return@rememberLauncherForActivityResult
                     }
 
-                    val requestGoogleAuth: (
-                        mode: AuthScopeMode,
-                        onAuthorized: () -> Unit
-                    ) -> Unit = { mode, onAuthorized ->
-                        if (onboardingViewModel.isAuthResolutionInFlight) {
-                            onboardingViewModel.enqueuePendingAuthCallback(onAuthorized)
+                    try {
+                        val mode = onboardingViewModel.activeAuthScopeMode
+                        val authResult = googleAuthManager.getAuthorizationResultFromIntent(
+                            this@MainActivity,
+                            activityResult.data
+                        )
+                        onboardingViewModel.handleAuthorizationSuccess(authResult, mode)
+                        if (googleAuthManager.findMissingScopes(
+                                authResult.grantedScopes,
+                                mode
+                            ).isEmpty() &&
+                            !authResult.accessToken.isNullOrBlank()
+                        ) {
+                            onboardingViewModel.consumeAndRunPendingAuthCallbacks()
                         } else {
-                            coroutineScope.launch {
-                                try {
-                                    val result = googleAuthManager.requestAuthorization(
-                                        context = this@MainActivity,
-                                        mode = mode
-                                    )
-                                    val pendingIntent = result.pendingIntent
-                                    if (result.hasResolution() && pendingIntent != null) {
-                                        if (onboardingViewModel.beginAuthResolutionIfIdle(
-                                                mode = mode,
-                                                callback = onAuthorized
-                                            )
-                                        ) {
-                                            val intentSenderRequest = IntentSenderRequest.Builder(
-                                                pendingIntent.intentSender
-                                            ).build()
-                                            try {
-                                                authResolutionLauncher.launch(intentSenderRequest)
-                                            } catch (launchError: Exception) {
-                                                onboardingViewModel.clearPendingAuthCallbacks()
-                                                throw launchError
-                                            }
-                                        }
-                                    } else {
-                                        onboardingViewModel.handleAuthorizationSuccess(result, mode)
-                                        if (googleAuthManager.findMissingScopes(
-                                                result.grantedScopes,
-                                                mode
-                                            ).isEmpty() &&
-                                            !result.accessToken.isNullOrBlank()
-                                        ) {
-                                            onAuthorized()
-                                        }
-                                    }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    snackbarFlow.tryEmit(
-                                        "Error al iniciar autorización con Google: ${e.message}"
-                                    )
-                                }
-                            }
+                            onboardingViewModel.clearPendingAuthCallbacks()
                         }
+                    } catch (e: Exception) {
+                        onboardingViewModel.clearPendingAuthCallbacks()
+                        snackbarFlow.tryEmit("Error al procesar autorización: ${e.message}")
                     }
+                }
 
-                    val drivePickerLauncher = rememberLauncherForActivityResult(
-                        contract = ActivityResultContracts.StartIntentSenderForResult()
-                    ) { activityResult ->
-                        if (activityResult.resultCode != RESULT_OK) {
-                            onboardingViewModel.clearDrivePickerCallback()
-                            snackbarFlow.tryEmit("Selección de planilla cancelada.")
-                            return@rememberLauncherForActivityResult
-                        }
-
-                        try {
-                            val authResult = googleAuthManager.getAuthorizationResultFromIntent(
-                                this@MainActivity,
-                                activityResult.data
-                            )
-                            onboardingViewModel.applyDrivePickerToken(authResult.accessToken)
-                            val pickedId = googleAuthManager.extractPickedFileId(authResult)
-                            if (pickedId != null) {
-                                onboardingViewModel.consumeDrivePickerResult(pickedId)
-                            } else {
-                                onboardingViewModel.clearDrivePickerCallback()
-                                snackbarFlow.tryEmit(
-                                    "No se seleccionó ninguna planilla de Google Sheets."
-                                )
-                            }
-                        } catch (e: Exception) {
-                            onboardingViewModel.clearDrivePickerCallback()
-                            snackbarFlow.tryEmit(
-                                "Error al recibir la planilla desde Google Drive: ${e.message}"
-                            )
-                        }
-                    }
-
-                    val requestDriveFilePicker: (
-                        preselectedFileId: String?,
-                        onPicked: (spreadsheetId: String) -> Unit
-                    ) -> Unit = picker@{ preselectedFileId, onPicked ->
-                        if (!onboardingViewModel.beginDrivePickerIfIdle(onPicked)) {
-                            return@picker
-                        }
+                val requestGoogleAuth: (
+                    mode: AuthScopeMode,
+                    onAuthorized: () -> Unit
+                ) -> Unit = { mode, onAuthorized ->
+                    if (onboardingViewModel.isAuthResolutionInFlight) {
+                        onboardingViewModel.enqueuePendingAuthCallback(onAuthorized)
+                    } else {
                         coroutineScope.launch {
                             try {
-                                val result = googleAuthManager.requestDriveFilePicker(
+                                val result = googleAuthManager.requestAuthorization(
                                     context = this@MainActivity,
-                                    preselectedFileId = preselectedFileId
+                                    mode = mode
                                 )
                                 val pendingIntent = result.pendingIntent
                                 if (result.hasResolution() && pendingIntent != null) {
-                                    val intentSenderRequest = IntentSenderRequest.Builder(
-                                        pendingIntent.intentSender
-                                    ).build()
-                                    try {
-                                        drivePickerLauncher.launch(intentSenderRequest)
-                                    } catch (launchError: Exception) {
-                                        onboardingViewModel.clearDrivePickerCallback()
-                                        throw launchError
+                                    if (onboardingViewModel.beginAuthResolutionIfIdle(
+                                            mode = mode,
+                                            callback = onAuthorized
+                                        )
+                                    ) {
+                                        val intentSenderRequest = IntentSenderRequest.Builder(
+                                            pendingIntent.intentSender
+                                        ).build()
+                                        try {
+                                            authResolutionLauncher.launch(intentSenderRequest)
+                                        } catch (launchError: Exception) {
+                                            onboardingViewModel.clearPendingAuthCallbacks()
+                                            throw launchError
+                                        }
                                     }
                                 } else {
-                                    onboardingViewModel.applyDrivePickerToken(
-                                        result.accessToken
-                                    )
-                                    val pickedId = googleAuthManager.extractPickedFileId(result)
-                                    if (pickedId != null) {
-                                        onboardingViewModel.consumeDrivePickerResult(pickedId)
-                                    } else {
-                                        onboardingViewModel.clearDrivePickerCallback()
-                                        snackbarFlow.tryEmit(
-                                            "No se pudo abrir el selector de Google Drive."
-                                        )
+                                    onboardingViewModel.handleAuthorizationSuccess(result, mode)
+                                    if (googleAuthManager.findMissingScopes(
+                                            result.grantedScopes,
+                                            mode
+                                        ).isEmpty() &&
+                                        !result.accessToken.isNullOrBlank()
+                                    ) {
+                                        onAuthorized()
                                     }
                                 }
                             } catch (e: CancellationException) {
-                                onboardingViewModel.clearDrivePickerCallback()
                                 throw e
                             } catch (e: Exception) {
-                                onboardingViewModel.clearDrivePickerCallback()
                                 snackbarFlow.tryEmit(
-                                    "Error al abrir Google Drive: ${e.message}"
+                                    "Error al iniciar autorización con Google: ${e.message}"
                                 )
                             }
                         }
                     }
-
-                    CuadraCasaAppRoot(
-                        syncStatus = syncStatus,
-                        pendingCount = pendingCount,
-                        externalSnackbarMessages = snackbarFlow,
-                        sharedPurchaseTextFlow = sharedPurchaseTextRepository.pendingText,
-                        sharedPurchaseImageFlow = sharedPurchaseImageRepository.pendingImageUri,
-                        onboardingViewModel = onboardingViewModel,
-                        onRequestBasicSignIn = { onAuthorized ->
-                            requestGoogleAuth(AuthScopeMode.BASIC_SIGN_IN, onAuthorized)
-                        },
-                        onRequestGoogleAuth = { onAuthorized ->
-                            requestGoogleAuth(AuthScopeMode.DRIVE_FILE, onAuthorized)
-                        },
-                        onPickDriveSpreadsheet = requestDriveFilePicker,
-                        onRetryManualSync = { syncScheduler.enqueueSync() },
-                        onOpenSpreadsheet = { spreadsheetId ->
-                            val canonicalUrl = ValidationUtils.canonicalSpreadsheetUrl(
-                                spreadsheetId
-                            )
-                            val intent = Intent(Intent.ACTION_VIEW, canonicalUrl.toUri())
-                            try {
-                                startActivity(intent)
-                            } catch (_: ActivityNotFoundException) {
-                                snackbarFlow.tryEmit(
-                                    "No se encontró una app para abrir Google Sheets."
-                                )
-                            }
-                        },
-                        onShareSpreadsheet = { spreadsheetId ->
-                            // URL canónica construida siempre desde el spreadsheetId persistido en DataStore
-                            val canonicalUrl = ValidationUtils.canonicalSpreadsheetUrl(
-                                spreadsheetId
-                            )
-                            ShareCompat.IntentBuilder(this@MainActivity)
-                                .setType("text/plain")
-                                .setSubject("CuadraCasa - Gastos del hogar")
-                                .setText(canonicalUrl)
-                                .startChooser()
-                        }
-                    )
                 }
+
+                val drivePickerLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartIntentSenderForResult()
+                ) { activityResult ->
+                    if (activityResult.resultCode != RESULT_OK) {
+                        onboardingViewModel.clearDrivePickerCallback()
+                        snackbarFlow.tryEmit("Selección de planilla cancelada.")
+                        return@rememberLauncherForActivityResult
+                    }
+
+                    try {
+                        val authResult = googleAuthManager.getAuthorizationResultFromIntent(
+                            this@MainActivity,
+                            activityResult.data
+                        )
+                        onboardingViewModel.applyDrivePickerToken(authResult.accessToken)
+                        val pickedId = googleAuthManager.extractPickedFileId(authResult)
+                        if (pickedId != null) {
+                            onboardingViewModel.consumeDrivePickerResult(pickedId)
+                        } else {
+                            onboardingViewModel.clearDrivePickerCallback()
+                            snackbarFlow.tryEmit(
+                                "No se seleccionó ninguna planilla de Google Sheets."
+                            )
+                        }
+                    } catch (e: Exception) {
+                        onboardingViewModel.clearDrivePickerCallback()
+                        snackbarFlow.tryEmit(
+                            "Error al recibir la planilla desde Google Drive: ${e.message}"
+                        )
+                    }
+                }
+
+                val requestDriveFilePicker: (
+                    preselectedFileId: String?,
+                    onPicked: (spreadsheetId: String) -> Unit
+                ) -> Unit = picker@{ preselectedFileId, onPicked ->
+                    if (!onboardingViewModel.beginDrivePickerIfIdle(onPicked)) {
+                        return@picker
+                    }
+                    coroutineScope.launch {
+                        try {
+                            val result = googleAuthManager.requestDriveFilePicker(
+                                context = this@MainActivity,
+                                preselectedFileId = preselectedFileId
+                            )
+                            val pendingIntent = result.pendingIntent
+                            if (result.hasResolution() && pendingIntent != null) {
+                                val intentSenderRequest = IntentSenderRequest.Builder(
+                                    pendingIntent.intentSender
+                                ).build()
+                                try {
+                                    drivePickerLauncher.launch(intentSenderRequest)
+                                } catch (launchError: Exception) {
+                                    onboardingViewModel.clearDrivePickerCallback()
+                                    throw launchError
+                                }
+                            } else {
+                                onboardingViewModel.applyDrivePickerToken(
+                                    result.accessToken
+                                )
+                                val pickedId = googleAuthManager.extractPickedFileId(result)
+                                if (pickedId != null) {
+                                    onboardingViewModel.consumeDrivePickerResult(pickedId)
+                                } else {
+                                    onboardingViewModel.clearDrivePickerCallback()
+                                    snackbarFlow.tryEmit(
+                                        "No se pudo abrir el selector de Google Drive."
+                                    )
+                                }
+                            }
+                        } catch (e: CancellationException) {
+                            onboardingViewModel.clearDrivePickerCallback()
+                            throw e
+                        } catch (e: Exception) {
+                            onboardingViewModel.clearDrivePickerCallback()
+                            snackbarFlow.tryEmit(
+                                "Error al abrir Google Drive: ${e.message}"
+                            )
+                        }
+                    }
+                }
+
+                CuadraCasaAppRoot(
+                    syncStatus = syncStatus,
+                    pendingCount = pendingCount,
+                    externalSnackbarMessages = snackbarFlow,
+                    sharedPurchaseTextFlow = sharedPurchaseTextRepository.pendingText,
+                    sharedPurchaseImageFlow = sharedPurchaseImageRepository.pendingImageUri,
+                    onboardingViewModel = onboardingViewModel,
+                    onRequestBasicSignIn = { onAuthorized ->
+                        requestGoogleAuth(AuthScopeMode.BASIC_SIGN_IN, onAuthorized)
+                    },
+                    onRequestGoogleAuth = { onAuthorized ->
+                        requestGoogleAuth(AuthScopeMode.DRIVE_FILE, onAuthorized)
+                    },
+                    onPickDriveSpreadsheet = requestDriveFilePicker,
+                    onRetryManualSync = { syncScheduler.enqueueSync() },
+                    onOpenSpreadsheet = { spreadsheetId ->
+                        val canonicalUrl = ValidationUtils.canonicalSpreadsheetUrl(
+                            spreadsheetId
+                        )
+                        val intent = Intent(Intent.ACTION_VIEW, canonicalUrl.toUri())
+                        try {
+                            startActivity(intent)
+                        } catch (_: ActivityNotFoundException) {
+                            snackbarFlow.tryEmit(
+                                "No se encontró una app para abrir Google Sheets."
+                            )
+                        }
+                    },
+                    onShareSpreadsheet = { spreadsheetId ->
+                        // URL canónica construida siempre desde el spreadsheetId persistido en DataStore
+                        val canonicalUrl = ValidationUtils.canonicalSpreadsheetUrl(
+                            spreadsheetId
+                        )
+                        ShareCompat.IntentBuilder(this@MainActivity)
+                            .setType("text/plain")
+                            .setSubject("CuadraCasa - Gastos del hogar")
+                            .setText(canonicalUrl)
+                            .startChooser()
+                    }
+                )
             }
         }
     }
@@ -367,7 +359,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            mimeType.startsWith("image/") -> {
+            mimeType.startsWith("image/") || mimeType == "application/pdf" -> {
                 val sharedUri = IntentCompat.getParcelableExtra(
                     intent,
                     Intent.EXTRA_STREAM,
@@ -384,7 +376,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val ACTION_SHORTCUT = "cl.cuadracasa.app.ACTION_SHORTCUT"
-        private const val EXTRA_SHORTCUT_TARGET = "shortcut_target"
+        internal const val ACTION_SHORTCUT = "cl.cuadracasa.app.ACTION_SHORTCUT"
+        internal const val EXTRA_SHORTCUT_TARGET = "shortcut_target"
     }
 }

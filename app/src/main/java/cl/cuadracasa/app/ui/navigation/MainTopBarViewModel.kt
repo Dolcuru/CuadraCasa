@@ -13,6 +13,8 @@ import cl.cuadracasa.app.domain.model.AppLayoutConfig
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.ui.balances.MovimientoFilter
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
+import cl.cuadracasa.app.widget.CuadraCasaWidgetSnapshot
+import cl.cuadracasa.app.widget.CuadraCasaWidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.math.roundToLong
@@ -45,6 +47,7 @@ class MainTopBarViewModel @Inject constructor(
     private val mindicadorClient: MindicadorClient,
     private val sheetsRepository: SheetsRepository,
     private val preferencesRepository: PreferencesRepository,
+    private val widgetUpdater: CuadraCasaWidgetUpdater,
     syncStatusRepository: SyncStatusRepository
 ) : ViewModel() {
 
@@ -91,6 +94,25 @@ class MainTopBarViewModel @Inject constructor(
                 .collect { spreadsheetId ->
                     if (!spreadsheetId.isNullOrBlank()) {
                         refreshUserBalanceSilently()
+                    }
+                }
+        }
+        viewModelScope.launch {
+            combine(
+                topBarStateRepository.metrics,
+                preferencesRepository.activeHouseholdFlow
+            ) { metrics, activeHousehold ->
+                CuadraCasaWidgetSnapshot(
+                    userBalanceClp = metrics.userNetBalanceClp,
+                    monthlyExpenseClp = metrics.monthlyExpenseClp,
+                    monthLabel = metrics.currentMonthLabel,
+                    householdName = activeHousehold?.nombre.orEmpty()
+                )
+            }
+                .distinctUntilChanged()
+                .collect { snapshot ->
+                    if (snapshot.userBalanceClp != null || snapshot.monthlyExpenseClp != null) {
+                        widgetUpdater.updateSnapshot(snapshot)
                     }
                 }
         }
@@ -164,6 +186,14 @@ class MainTopBarViewModel @Inject constructor(
         )
     }
 
+    fun requestDatosTypeFilter(filter: MovimientoFilter, month: String?) {
+        crossTabNavigationRepository.requestDatosFilter(
+            searchQuery = "",
+            month = month,
+            filter = filter
+        )
+    }
+
     fun requestPersonalBalanceMember(memberEmail: String) {
         crossTabNavigationRepository.requestPersonalBalanceMember(memberEmail)
     }
@@ -176,6 +206,10 @@ class MainTopBarViewModel @Inject constructor(
 
     fun requestAutoPasteFromClipboard() {
         crossTabNavigationRepository.requestAutoPasteFromClipboard()
+    }
+
+    fun requestOpenReceiptScanner() {
+        crossTabNavigationRepository.requestOpenReceiptScanner()
     }
 
     fun requestDuplicateMovimiento(movimiento: Movimiento) {

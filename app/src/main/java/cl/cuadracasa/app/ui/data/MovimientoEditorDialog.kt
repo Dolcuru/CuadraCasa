@@ -16,7 +16,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -39,7 +39,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cl.cuadracasa.app.core.Constants
@@ -51,7 +50,7 @@ import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
-import cl.cuadracasa.app.ui.common.ClpAmountVisualTransformation
+import cl.cuadracasa.app.ui.common.AmountOutlinedTextField
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
@@ -63,7 +62,6 @@ private val EditorTipoOptions = listOf(
     TipoMovimiento.TRANSFERENCIA to "Transferencia"
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MovimientoEditorDialog(
     initial: Movimiento,
@@ -433,16 +431,16 @@ internal fun MovimientoEditorDialog(
                     }
                 }
 
-                OutlinedTextField(
+                AmountOutlinedTextField(
                     value = montoInput,
-                    onValueChange = { raw ->
-                        montoInput = if (moneda == Moneda.CLP) {
-                            raw.filter { it.isDigit() }.take(12)
-                        } else {
-                            raw
-                        }
+                    onValueChange = { montoInput = it },
+                    label = "Monto (${moneda.code})",
+                    formatClp = moneda == Moneda.CLP,
+                    inputFilter = if (moneda == Moneda.CLP) {
+                        { raw -> raw.filter { it.isDigit() }.take(12) }
+                    } else {
+                        null
                     },
-                    label = { Text("Monto (${moneda.code})") },
                     keyboardOptions = KeyboardOptions(
                         keyboardType = if (moneda == Moneda.CLP) {
                             KeyboardType.Number
@@ -450,12 +448,6 @@ internal fun MovimientoEditorDialog(
                             KeyboardType.Decimal
                         }
                     ),
-                    visualTransformation = if (moneda == Moneda.CLP) {
-                        ClpAmountVisualTransformation
-                    } else {
-                        VisualTransformation.None
-                    },
-                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 

@@ -16,24 +16,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -45,25 +44,25 @@ import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.ResumenFamiliarData
 import cl.cuadracasa.app.domain.model.ResumenSection
 import cl.cuadracasa.app.domain.model.SectionLayout
+import cl.cuadracasa.app.ui.balances.MovimientoFilter
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
-import cl.cuadracasa.app.ui.theme.LocalWindowSizeClass
+import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
 import cl.cuadracasa.app.ui.theme.semanticColors
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ResumenScreen(
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onNavigateToRegistrar: () -> Unit,
     onCategoryClick: (category: String, month: String) -> Unit = { _, _ -> },
+    onKpiClick: (filter: MovimientoFilter, period: String) -> Unit = { _, _ -> },
     onMemberClick: (email: String) -> Unit = {},
     sectionLayout: SectionLayout<ResumenSection> = SectionLayout(ResumenSection.entries),
     viewModel: ResumenViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val windowSizeClass = LocalWindowSizeClass.current
-    val isExpanded = windowSizeClass.widthSizeClass == WindowWidthSizeClass.Expanded
+    val isExpanded = rememberIsExpandedWidth()
 
     LaunchedEffect(Unit) {
         viewModel.refresh(onRequireReauth, force = false)
@@ -82,58 +81,40 @@ fun ResumenScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                item {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "Resumen familiar",
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.semantics { heading() }
-                            )
-                            Text(
-                                text = data.currentMonthLabel,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        if (data.availableYears.isNotEmpty()) {
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                item(key = "period_last_12m") {
-                                    FilterChip(
-                                        selected = data.selectedYear == null,
-                                        onClick = viewModel::onSelectLast12Months,
-                                        label = {
-                                            Text(
-                                                text = "Últimos 12 meses",
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    )
-                                }
-                                items(
-                                    items = data.availableYears,
-                                    key = { "period_year_$it" }
-                                ) { year ->
-                                    FilterChip(
-                                        selected = data.selectedYear == year,
-                                        onClick = { viewModel.onSelectYear(year) },
-                                        label = {
-                                            Text(
-                                                text = year.toString(),
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    )
-                                }
+                if (data.availableYears.isNotEmpty()) {
+                    item(key = "resumen_period_chips") {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            item(key = "period_last_12m") {
+                                FilterChip(
+                                    selected = data.selectedYear == null,
+                                    onClick = viewModel::onSelectLast12Months,
+                                    label = {
+                                        Text(
+                                            text = "Últimos 12 meses",
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                )
+                            }
+                            items(
+                                items = data.availableYears,
+                                key = { "period_year_$it" }
+                            ) { year ->
+                                FilterChip(
+                                    selected = data.selectedYear == year,
+                                    onClick = { viewModel.onSelectYear(year) },
+                                    label = {
+                                        Text(
+                                            text = year.toString(),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                )
                             }
                         }
                     }
@@ -152,7 +133,8 @@ fun ResumenScreen(
                         when (section) {
                             ResumenSection.KPI_MES -> CurrentMonthKpiSection(
                                 data = data,
-                                isExpanded = isExpanded
+                                isExpanded = isExpanded,
+                                onKpiClick = onKpiClick
                             )
 
                             ResumenSection.HISTORIAL_12M -> TwelveMonthHistoryCard(
@@ -287,10 +269,22 @@ private fun EmptyResumenCard(onNavigateToRegistrar: () -> Unit) {
 }
 
 @Composable
-private fun CurrentMonthKpiSection(data: ResumenFamiliarData, isExpanded: Boolean) {
+private fun CurrentMonthKpiSection(
+    data: ResumenFamiliarData,
+    isExpanded: Boolean,
+    onKpiClick: (MovimientoFilter, String) -> Unit
+) {
+    val activePeriod = if (data.isWholeYear && data.selectedYear != null) {
+        data.selectedYear.toString()
+    } else {
+        data.currentMonth
+    }
     val incomeCard: @Composable (Modifier) -> Unit = { mod ->
         Card(
-            modifier = mod.semantics(mergeDescendants = true) {},
+            onClick = { onKpiClick(MovimientoFilter.INGRESOS, activePeriod) },
+            modifier = mod
+                .heightIn(min = 48.dp)
+                .semantics(mergeDescendants = true) {},
             shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -301,11 +295,23 @@ private fun CurrentMonthKpiSection(data: ResumenFamiliarData, isExpanded: Boolea
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = "Ingresos",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Ingresos",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
                 Text(
                     text = ValidationUtils.formatClp(data.ingresosMesClp),
                     style = MaterialTheme.typography.titleLarge,
@@ -320,7 +326,10 @@ private fun CurrentMonthKpiSection(data: ResumenFamiliarData, isExpanded: Boolea
 
     val expenseCard: @Composable (Modifier) -> Unit = { mod ->
         Card(
-            modifier = mod.semantics(mergeDescendants = true) {},
+            onClick = { onKpiClick(MovimientoFilter.GASTOS, activePeriod) },
+            modifier = mod
+                .heightIn(min = 48.dp)
+                .semantics(mergeDescendants = true) {},
             shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -331,11 +340,23 @@ private fun CurrentMonthKpiSection(data: ResumenFamiliarData, isExpanded: Boolea
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = "Gastos",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Gastos",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
                 Text(
                     text = ValidationUtils.formatClp(data.gastosMesClp),
                     style = MaterialTheme.typography.titleLarge,

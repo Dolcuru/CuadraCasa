@@ -25,17 +25,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,18 +61,17 @@ import cl.cuadracasa.app.domain.logic.ResumenCalculator
 import cl.cuadracasa.app.domain.model.PresupuestoItem
 import cl.cuadracasa.app.domain.model.PresupuestoSection
 import cl.cuadracasa.app.domain.model.SectionLayout
-import cl.cuadracasa.app.ui.common.ClpAmountVisualTransformation
+import cl.cuadracasa.app.ui.common.AmountOutlinedTextField
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
-import cl.cuadracasa.app.ui.theme.LocalWindowSizeClass
+import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PresupuestoScreen(
     onShowSnackbar: (String) -> Unit,
@@ -86,8 +82,7 @@ fun PresupuestoScreen(
     viewModel: PresupuestoViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val windowSizeClass = LocalWindowSizeClass.current
-    val isExpanded = windowSizeClass.widthSizeClass == WindowWidthSizeClass.Expanded
+    val isExpanded = rememberIsExpandedWidth()
     var editingItemRowNumber by rememberSaveable { mutableStateOf<Int?>(null) }
     val editingItem = editingItemRowNumber?.let { row ->
         uiState.items.firstOrNull { it.rowNumber == row }
@@ -187,13 +182,13 @@ fun PresupuestoScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(item.categoria, style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(
+                    AmountOutlinedTextField(
                         value = amountText,
-                        onValueChange = { amountText = it.filter { ch -> ch.isDigit() }.take(12) },
-                        label = { Text("Presupuesto mensual (CLP)") },
+                        onValueChange = { amountText = it },
+                        label = "Presupuesto mensual (CLP)",
+                        formatClp = true,
+                        inputFilter = { raw -> raw.filter { ch -> ch.isDigit() }.take(12) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        visualTransformation = ClpAmountVisualTransformation,
-                        singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

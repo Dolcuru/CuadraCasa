@@ -20,3 +20,8 @@
 -keep class * implements com.google.firebase.components.ComponentRegistrar {
     <init>();
 }
+
+# Glance AppWidget ActionCallback constructors (defensive keep for R8 full mode)
+-keep class * implements androidx.glance.appwidget.action.ActionCallback {
+    public <init>();
+}

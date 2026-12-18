@@ -74,7 +74,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
     val themeModeFlow: Flow<ThemeMode> = dataStore.data.map {
         ThemeMode.fromStorageValue(it[Keys.THEME_MODE])
     }
-    val dynamicColorFlow: Flow<Boolean> = dataStore.data.map { it[Keys.DYNAMIC_COLOR] ?: false }
+    val dynamicColorFlow: Flow<Boolean> = dataStore.data.map { it[Keys.DYNAMIC_COLOR] ?: true }
     val enabledBankNotificationIdsFlow: Flow<Set<String>> = dataStore.data.map {
         it[Keys.ENABLED_BANK_NOTIFICATION_IDS] ?: emptySet()
     }

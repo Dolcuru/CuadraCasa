@@ -18,7 +18,8 @@ data class DatosFilterRequest(
 enum class AppShortcutAction(val targetExtraValue: String) {
     REGISTRAR("registrar"),
     PEGAR_COMPRA("pegar_compra"),
-    SALDOS("saldos");
+    SALDOS("saldos"),
+    ESCANEAR_BOLETA("escanear_boleta");
 
     companion object {
         fun fromExtra(value: String?): AppShortcutAction? =
@@ -49,6 +50,9 @@ class CrossTabNavigationRepository @Inject constructor() {
 
     private val _autoPasteRequest = MutableStateFlow(false)
     val autoPasteRequest: StateFlow<Boolean> = _autoPasteRequest.asStateFlow()
+
+    private val _openReceiptScannerRequest = MutableStateFlow(false)
+    val openReceiptScannerRequest: StateFlow<Boolean> = _openReceiptScannerRequest.asStateFlow()
 
     fun requestDatosFilter(
         searchQuery: String,
@@ -119,6 +123,18 @@ class CrossTabNavigationRepository @Inject constructor() {
         val current = _autoPasteRequest.value
         if (current) {
             _autoPasteRequest.value = false
+        }
+        return current
+    }
+
+    fun requestOpenReceiptScanner() {
+        _openReceiptScannerRequest.value = true
+    }
+
+    fun consumeOpenReceiptScanner(): Boolean {
+        val current = _openReceiptScannerRequest.value
+        if (current) {
+            _openReceiptScannerRequest.value = false
         }
         return current
     }

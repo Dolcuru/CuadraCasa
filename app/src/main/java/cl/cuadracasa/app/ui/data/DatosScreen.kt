@@ -30,7 +30,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -81,10 +80,12 @@ import kotlinx.coroutines.withContext
 
 private data class EditingRecord(val movimiento: Movimiento, val isPending: Boolean)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DatosScreen(
     onShowSnackbar: (String) -> Unit,
+    onShowActionSnackbar: (String, String, () -> Unit) -> Unit = { msg, _, _ ->
+        onShowSnackbar(msg)
+    },
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onDuplicateMovimiento: (Movimiento) -> Unit = {},
     onNavigateToRegistrar: () -> Unit = {},
@@ -125,6 +126,15 @@ fun DatosScreen(
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { message ->
             onShowSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.undoableDeletes.collect { deleted ->
+            val label = deleted.descripcion.ifBlank { deleted.categoria }
+            onShowActionSnackbar("Eliminado: $label", "Deshacer") {
+                viewModel.restoreDeletedMovimiento(deleted)
+            }
         }
     }
 
@@ -171,7 +181,7 @@ fun DatosScreen(
                 TextButton(
                     onClick = {
                         if (target.isPending) {
-                            viewModel.deletePending(mov.idUuid)
+                            viewModel.deletePending(mov)
                         } else {
                             viewModel.deleteSynced(mov, onRequireReauth)
                         }
@@ -445,6 +455,42 @@ fun DatosScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+                    } else if (uiState.sortOrder == DatosSortOrder.RECIENTES) {
+                        uiState.groupedSyncedByDay.forEachIndexed { groupIndex, group ->
+                            item(
+                                key = "day_header_${group.fechaIso}_$groupIndex",
+                                contentType = "day_header"
+                            ) {
+                                DailyGroupHeader(
+                                    label = group.label,
+                                    subtotal = formatDailySubtotal(group),
+                                    isFirst = groupIndex == 0
+                                )
+                            }
+                            items(
+                                items = group.entries,
+                                key = { entry -> entry.key },
+                                contentType = { "movimiento_card" }
+                            ) { entry ->
+                                val mov = entry.movimiento
+                                MovimientoCard(
+                                    movimiento = mov,
+                                    payerDisplayName = uiState.displayNameFor(mov.pagadoPor),
+                                    recipientDisplayName = uiState.recipientDisplayNameFor(mov),
+                                    isPending = false,
+                                    actionsEnabled = !uiState.isSaving,
+                                    onDuplicateClick = { onDuplicateMovimiento(mov) },
+                                    onEditClick = {
+                                        editingRecordUuid = mov.idUuid
+                                        editingRecordIsPending = false
+                                    },
+                                    onDeleteClick = {
+                                        deletingRecordUuid = mov.idUuid
+                                        deletingRecordIsPending = false
+                                    }
+                                )
                             }
                         }
                     } else {
@@ -762,6 +808,33 @@ private fun DatosFilteredSubtotalStrip(uiState: DatosUiState, onClearFilters: ()
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DailyGroupHeader(label: String, subtotal: String, isFirst: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = if (isFirst) 2.dp else 8.dp, bottom = 0.dp)
+            .semantics(mergeDescendants = true) { heading() },
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = subtotal,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

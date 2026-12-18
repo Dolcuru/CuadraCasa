@@ -37,12 +37,16 @@ val hasReleaseSigning = releaseStoreFilePath.isNotEmpty() &&
 
 android {
     namespace = "cl.cuadracasa.app"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "cl.cuadracasa.app"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 13
         versionName = "2.0.0"
 
@@ -102,6 +106,10 @@ android {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 configurations.all {
     // Aplicar guava:31.1-android al classpath de la app sin afectar a los procesadores
     // KSP/AnnotationProcessor de Hilt (que requieren com.google.common.collect.Streams de Guava JRE).
@@ -128,7 +136,8 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material.icons.core)
     implementation(libs.androidx.material3)
-    implementation(libs.androidx.material3.windowsizeclass)
+    implementation(libs.androidx.material3.adaptive)
+    implementation(libs.androidx.navigationevent.compose)
     implementation(libs.pdfbox.android)
     debugImplementation(libs.androidx.ui.tooling)
 
@@ -178,6 +187,10 @@ dependencies {
     implementation(libs.mlkit.genai.prompt)
     implementation(libs.play.services.mlkit.text.recognition)
 
+    // Widget de inicio con Jetpack Glance
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
+
     testImplementation(libs.junit)
 }
 
@@ -198,7 +211,7 @@ tasks.register<JavaExec>("ktlintCheck") {
     mainClass.set("com.pinterest.ktlint.Main")
     args(
         "--editorconfig=${rootProject.file(".editorconfig").absolutePath}",
-        "src/**/*.kt",
+        "src",
         "!**/*.kts"
     )
 }
@@ -212,7 +225,7 @@ tasks.register<JavaExec>("ktlintFormat") {
     args(
         "-F",
         "--editorconfig=${rootProject.file(".editorconfig").absolutePath}",
-        "src/**/*.kt",
+        "src",
         "!**/*.kts"
     )
 }

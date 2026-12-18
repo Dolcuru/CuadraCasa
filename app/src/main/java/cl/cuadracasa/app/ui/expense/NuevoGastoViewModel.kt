@@ -71,10 +71,19 @@ class NuevoGastoViewModel @Inject constructor(
     private val _snackbarMessages = MutableSharedFlow<String>()
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
+    private val _saveCompletedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val saveCompletedEvents: SharedFlow<Unit> = _saveCompletedEvents.asSharedFlow()
+
     val autoPasteRequest: StateFlow<Boolean> = crossTabNavigationRepository.autoPasteRequest
 
     fun consumeAutoPasteRequest(): Boolean =
         crossTabNavigationRepository.consumeAutoPasteFromClipboard()
+
+    val openReceiptScannerRequest: StateFlow<Boolean> =
+        crossTabNavigationRepository.openReceiptScannerRequest
+
+    fun consumeOpenReceiptScannerRequest(): Boolean =
+        crossTabNavigationRepository.consumeOpenReceiptScanner()
 
     private val refreshGate = RefreshGate()
     private var userPickedDate: Boolean = false
@@ -546,6 +555,12 @@ class NuevoGastoViewModel @Inject constructor(
                     state
                 }
             }
+        }
+    }
+
+    fun restoreBankSuggestion(suggestion: BankSuggestionEntity) {
+        viewModelScope.launch {
+            bankSuggestionDao.insertIgnore(suggestion.copy(id = 0L))
         }
     }
 
@@ -1349,6 +1364,7 @@ class NuevoGastoViewModel @Inject constructor(
                 } else {
                     "Gasto guardado. Sincronización encolada."
                 }
+                _saveCompletedEvents.tryEmit(Unit)
                 _snackbarMessages.emit(message)
             } catch (e: CancellationException) {
                 throw e
@@ -1488,6 +1504,7 @@ class NuevoGastoViewModel @Inject constructor(
                 } else {
                     "${entities.size} transferencias guardadas. Sincronización encolada."
                 }
+                _saveCompletedEvents.tryEmit(Unit)
                 _snackbarMessages.emit(message)
             } catch (e: CancellationException) {
                 throw e

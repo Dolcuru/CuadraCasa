@@ -22,12 +22,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,14 +37,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
+import cl.cuadracasa.app.domain.logic.AmountExpressionEvaluator
 import cl.cuadracasa.app.domain.model.GastoPlantilla
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.Moneda
+import cl.cuadracasa.app.ui.common.AmountOutlinedTextField
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -140,10 +141,10 @@ internal fun MultiRecipientTransferCard(
     moneda: Moneda,
     recipients: List<Integrante>,
     amountsByEmail: Map<String, String>,
-    visualTransformation: VisualTransformation,
     keyboardType: KeyboardType,
     onAmountChanged: (email: String, value: String) -> Unit
 ) {
+    val isClp = moneda == Moneda.CLP
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
@@ -163,22 +164,28 @@ internal fun MultiRecipientTransferCard(
             )
             recipients.forEachIndexed { index, recipient ->
                 val isLast = index == recipients.lastIndex
-                OutlinedTextField(
-                    value = amountsByEmail[recipient.email].orEmpty(),
-                    onValueChange = { onAmountChanged(recipient.email, it) },
-                    label = { Text("Para ${recipient.displayName} (${moneda.code})") },
-                    visualTransformation = visualTransformation,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = keyboardType,
-                        imeAction = if (isLast && moneda == Moneda.CLP) {
-                            ImeAction.Done
+                key(recipient.email) {
+                    AmountOutlinedTextField(
+                        value = amountsByEmail[recipient.email].orEmpty(),
+                        onValueChange = { onAmountChanged(recipient.email, it) },
+                        label = "Para ${recipient.displayName} (${moneda.code})",
+                        formatClp = isClp,
+                        inputFilter = if (isClp) {
+                            AmountExpressionEvaluator::sanitizeClpExpression
                         } else {
-                            ImeAction.Next
-                        }
-                    ),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                            null
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = keyboardType,
+                            imeAction = if (isLast && isClp) {
+                                ImeAction.Done
+                            } else {
+                                ImeAction.Next
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
     }

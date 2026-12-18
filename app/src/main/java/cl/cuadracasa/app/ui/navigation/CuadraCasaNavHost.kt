@@ -1,7 +1,6 @@
 package cl.cuadracasa.app.ui.navigation
 
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +27,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,13 +41,13 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailDefaults
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.windowsizeclass.WindowHeightSizeClass
-import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +70,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.local.AppShortcutAction
 import cl.cuadracasa.app.data.local.SyncStatus
@@ -93,7 +94,8 @@ import cl.cuadracasa.app.ui.personal.BalancePersonalScreen
 import cl.cuadracasa.app.ui.settings.ConfiguracionScreen
 import cl.cuadracasa.app.ui.summary.ResumenScreen
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
-import cl.cuadracasa.app.ui.theme.LocalWindowSizeClass
+import cl.cuadracasa.app.ui.theme.rememberIsCompactHeight
+import cl.cuadracasa.app.ui.theme.rememberUseNavigationRail
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -137,6 +139,20 @@ fun CuadraCasaAppRoot(
     val showSnackbar: (String) -> Unit = { msg ->
         coroutineScope.launch {
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val showActionSnackbar: (String, String, () -> Unit) -> Unit = { msg, actionLabel, onAction ->
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = msg,
+                actionLabel = actionLabel,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                onAction()
+            }
         }
     }
 
@@ -311,6 +327,7 @@ fun CuadraCasaAppRoot(
                     sharedPurchaseTextFlow = sharedPurchaseTextFlow,
                     sharedPurchaseImageFlow = sharedPurchaseImageFlow,
                     onShowSnackbar = showSnackbar,
+                    onShowActionSnackbar = showActionSnackbar,
                     onRequireReauth = onRequestGoogleAuth,
                     onPickDriveSpreadsheet = onPickDriveSpreadsheet,
                     onRetryManualSync = onRetryManualSync,
@@ -324,7 +341,6 @@ fun CuadraCasaAppRoot(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainTabsScaffold(
     spreadsheetId: String?,
@@ -336,6 +352,7 @@ private fun MainTabsScaffold(
     sharedPurchaseTextFlow: StateFlow<String?>,
     sharedPurchaseImageFlow: StateFlow<Uri?>,
     onShowSnackbar: (String) -> Unit,
+    onShowActionSnackbar: (String, String, () -> Unit) -> Unit,
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onPickDriveSpreadsheet: (
         preselectedFileId: String?,
@@ -348,9 +365,8 @@ private fun MainTabsScaffold(
     onCompleteAppReset: () -> Unit,
     topBarViewModel: MainTopBarViewModel = hiltViewModel()
 ) {
-    val windowSizeClass = LocalWindowSizeClass.current
-    val useNavigationRail = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
-    val isCompactHeight = windowSizeClass.heightSizeClass == WindowHeightSizeClass.Compact
+    val useNavigationRail = rememberUseNavigationRail()
+    val isCompactHeight = rememberIsCompactHeight()
 
     // Fija el destino inicial al entrar a Main para que cambiar la pantalla inicial en Ajustes
     // no reinicie el NavHost mientras el usuario sigue editando preferencias.
@@ -385,9 +401,14 @@ private fun MainTabsScaffold(
         }
     }
 
-    BackHandler(enabled = drawerState.isOpen) {
-        coroutineScope.launch { drawerState.close() }
-    }
+    val drawerBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = drawerBackState,
+        isBackEnabled = drawerState.isOpen,
+        onBackCompleted = {
+            coroutineScope.launch { drawerState.close() }
+        }
+    )
 
     val navigateToTab: (String) -> Unit = { route ->
         tabNavController.navigate(route) {
@@ -423,6 +444,11 @@ private fun MainTabsScaffold(
 
                     AppShortcutAction.PEGAR_COMPRA -> {
                         topBarViewModel.requestAutoPasteFromClipboard()
+                        navigateToTab(Routes.TAB_REGISTRAR)
+                    }
+
+                    AppShortcutAction.ESCANEAR_BOLETA -> {
+                        topBarViewModel.requestOpenReceiptScanner()
                         navigateToTab(Routes.TAB_REGISTRAR)
                     }
 
@@ -684,6 +710,10 @@ private fun MainTabsScaffold(
                                 topBarViewModel.requestDatosCategoryFilter(category, month)
                                 navigateToTab(Routes.TAB_DATOS)
                             },
+                            onKpiClick = { filter, period ->
+                                topBarViewModel.requestDatosTypeFilter(filter, period)
+                                navigateToTab(Routes.TAB_DATOS)
+                            },
                             onMemberClick = { memberEmail ->
                                 topBarViewModel.requestPersonalBalanceMember(memberEmail)
                                 navigateToTab(Routes.TAB_BALANCE_PERSONAL)
@@ -694,6 +724,7 @@ private fun MainTabsScaffold(
                     composable(Routes.TAB_REGISTRAR) {
                         NuevoGastoScreen(
                             onShowSnackbar = onShowSnackbar,
+                            onShowActionSnackbar = onShowActionSnackbar,
                             onRequireReauth = onRequireReauth
                         )
                     }
@@ -745,6 +776,7 @@ private fun MainTabsScaffold(
                     composable(Routes.TAB_DATOS) {
                         DatosScreen(
                             onShowSnackbar = onShowSnackbar,
+                            onShowActionSnackbar = onShowActionSnackbar,
                             onRequireReauth = onRequireReauth,
                             onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
                             onDuplicateMovimiento = { mov ->

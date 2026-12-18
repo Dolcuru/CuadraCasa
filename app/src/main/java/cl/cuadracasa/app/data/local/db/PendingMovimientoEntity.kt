@@ -41,4 +41,23 @@ data class PendingMovimientoEntity(
         registradoPor = registradoPor,
         tipoMovimiento = TipoMovimiento.fromSheetValue(tipoMovimiento)
     )
+
+    companion object {
+        fun fromDomain(movimiento: Movimiento): PendingMovimientoEntity = PendingMovimientoEntity(
+            idUuid = movimiento.idUuid,
+            fecha = movimiento.fecha,
+            mesAnio = movimiento.mesAnio,
+            pagadoPor = movimiento.pagadoPor,
+            categoria = movimiento.categoria,
+            descripcion = movimiento.descripcion,
+            moneda = movimiento.moneda.code,
+            montoOriginal = movimiento.montoOriginal,
+            tipoCambio = movimiento.tipoCambio,
+            montoClp = movimiento.montoClp,
+            modoReparto = movimiento.modoReparto.sheetValue,
+            detalleRepartoJson = movimiento.detalleRepartoJson,
+            registradoPor = movimiento.registradoPor,
+            tipoMovimiento = movimiento.tipoMovimiento.sheetValue
+        )
+    }
 }

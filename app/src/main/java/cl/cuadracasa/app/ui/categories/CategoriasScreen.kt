@@ -21,7 +21,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,7 +61,6 @@ private val CategoriasTipoOptions = listOf(
     TipoMovimiento.INGRESO to "Ingresos"
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoriasScreen(
     onShowSnackbar: (String) -> Unit,

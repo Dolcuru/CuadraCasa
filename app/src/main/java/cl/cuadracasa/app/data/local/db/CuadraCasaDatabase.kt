@@ -8,7 +8,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [PendingMovimientoEntity::class, BankSuggestionEntity::class],
     version = 4,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class CuadraCasaDatabase : RoomDatabase() {
     abstract fun pendingMovimientoDao(): PendingMovimientoDao
