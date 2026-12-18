@@ -23,8 +23,14 @@ En Windows PowerShell 5.1 (con `JAVA_HOME = C:\Program Files\Android\Android Stu
 - Instalar `app-direct-release.apk` en emulador activo (`adb install -r`), verificar `versionCode`/`versionName`/`targetSdk` con `dumpsys package cl.cuadracasa.app`, probar pantalla principal + rotación y revisar `logcat` (0 crashes / 0 errores R8).
 
 ## 5. Notas de versión
-- Entregar bloque `<es-419>...</es-419>` (<= 500 caracteres) listo para pegar en Play Console.
+- Preparar texto plano (<= 500 caracteres) para `es-419` (y bloque `<es-419>...</es-419>` si se pega manual).
 
-## 6. Commit, tag y GitHub Release (solo cuando el usuario confirme)
-- Excluir `.idea/*` y archivos locales.
-- Crear tag anotado `vX.Y.Z`, subir `main` y tag, y publicar con `gh release create vX.Y.Z "app\build\outputs\apk\direct\release\app-direct-release.apk#CuadraCasa-vX.Y.Z.apk"`.
+## 6. Commit, tag, GitHub Release y Google Play (solo cuando el usuario confirme)
+- Excluir `.idea/*` y archivos locales (`local.properties`, keystores, JSON de cuenta de servicio).
+- Crear tag anotado `vX.Y.Z`, subir `main` y tag.
+- Publicar APK directo en GitHub Releases:
+  `gh release create vX.Y.Z "app\build\outputs\apk\direct\release\app-direct-release.apk#CuadraCasa-vX.Y.Z.apk"`
+- Publicar AAB en Google Play Console (vía `PLAY_SERVICE_ACCOUNT_JSON` en `local.properties`):
+  - Verificar conexión: `python scripts/publish_play.py --check`
+  - Subir a prueba cerrada (`alpha`, o `production` / `--status draft` según indique el usuario):
+    `python scripts/publish_play.py --aab app/build/outputs/bundle/playRelease/app-play-release.aab --track alpha --release-name "X.Y.Z" --notes "..." --status completed`
