@@ -87,6 +87,7 @@ import cl.cuadracasa.app.ui.expense.NuevoGastoScreen
 import cl.cuadracasa.app.ui.imports.ImportarCartolaScreen
 import cl.cuadracasa.app.ui.onboarding.AuthOnboardingViewModel
 import cl.cuadracasa.app.ui.onboarding.CreateSpreadsheetScreen
+import cl.cuadracasa.app.ui.onboarding.DemoModeScreen
 import cl.cuadracasa.app.ui.onboarding.LinkSpreadsheetScreen
 import cl.cuadracasa.app.ui.onboarding.LoginScreen
 import cl.cuadracasa.app.ui.onboarding.OnboardingEvent
@@ -248,6 +249,11 @@ fun CuadraCasaAppRoot(
                 LoginScreen(
                     uiState = uiState,
                     onSignInClick = { onRequestBasicSignIn {} },
+                    onExploreDemoClick = {
+                        navController.navigate(Routes.DEMO) {
+                            launchSingleTop = true
+                        }
+                    },
                     onRetryMissingScopes = {
                         if (uiState.missingScopesMode == AuthScopeMode.DRIVE_FILE) {
                             onRequestGoogleAuth {}
@@ -277,6 +283,16 @@ fun CuadraCasaAppRoot(
                                 }
                             }
                         }
+                    }
+                )
+            }
+
+            composable(Routes.DEMO) {
+                DemoModeScreen(
+                    onBackToWelcome = { navController.popBackStack() },
+                    onConnectGoogleSheets = {
+                        navController.popBackStack(Routes.LOGIN, inclusive = false)
+                        onRequestBasicSignIn {}
                     }
                 )
             }

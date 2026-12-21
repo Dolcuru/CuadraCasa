@@ -310,8 +310,8 @@ fun CreateSpreadsheetScreen(
                 } else {
                     if (!uiState.hasDriveAccess) {
                         Text(
-                            text = "Al crear la planilla, Google te pedirá permiso para guardar " +
-                                "y actualizar solo los archivos de CuadraCasa en tu Drive.",
+                            text = "CuadraCasa solo ve las planillas creadas o elegidas con " +
+                                "Google Drive Picker, nunca otros archivos de tu Drive.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

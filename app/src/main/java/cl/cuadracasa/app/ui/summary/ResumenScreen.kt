@@ -269,7 +269,7 @@ private fun EmptyResumenCard(onNavigateToRegistrar: () -> Unit) {
 }
 
 @Composable
-private fun CurrentMonthKpiSection(
+internal fun CurrentMonthKpiSection(
     data: ResumenFamiliarData,
     isExpanded: Boolean,
     onKpiClick: (MovimientoFilter, String) -> Unit

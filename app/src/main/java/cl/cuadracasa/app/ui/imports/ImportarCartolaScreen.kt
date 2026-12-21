@@ -32,15 +32,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,7 +67,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.statements.ParsedStatementMovement
 import cl.cuadracasa.app.domain.logic.statements.SkippedStatementLine
-import cl.cuadracasa.app.domain.logic.statements.StatementParserRegistry
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
@@ -80,6 +83,7 @@ fun ImportarCartolaScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var editingCategoryItem by remember { mutableStateOf<ParsedStatementMovement?>(null) }
     var showSkippedDialog by rememberSaveable { mutableStateOf(false) }
+    var showCsvHelpSheet by rememberSaveable { mutableStateOf(false) }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -124,6 +128,12 @@ fun ImportarCartolaScreen(
         )
     }
 
+    if (showCsvHelpSheet) {
+        CsvExportHelpBottomSheet(
+            onDismiss = { showCsvHelpSheet = false }
+        )
+    }
+
     val selectedCount = uiState.selectedItems.size
     val busy = uiState.isReadingFiles || uiState.isImporting
 
@@ -156,10 +166,12 @@ fun ImportarCartolaScreen(
                                 modifier = Modifier.semantics { heading() }
                             )
                             Text(
-                                text = "Sube uno o varios archivos a la vez. Soporta " +
-                                    "${StatementParserRegistry.supportedBanksSummary}. " +
-                                    "Los pagos de tarjeta, traspasos propios y registros ya " +
-                                    "existentes se omiten automáticamente.",
+                                text = "PDF nativo disponible actualmente para Banco Itaú (el " +
+                                    "soporte PDF para otros bancos está en desarrollo). Mientras " +
+                                    "tanto, para BCI, Santander, Banco de Chile, BancoEstado, " +
+                                    "Falabella, Scotiabank y más, exporta tu cartola en CSV y " +
+                                    "súbela aquí. Los pagos de tarjeta, traspasos propios y " +
+                                    "duplicados se omiten automáticamente.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -219,6 +231,20 @@ fun ImportarCartolaScreen(
                                         )
                                     }
                                 }
+                            }
+                            TextButton(
+                                onClick = { showCsvHelpSheet = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Info,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text("¿Cómo exportar mi cartola en CSV?")
                             }
                             if (uiState.isReadingFiles) {
                                 LinearProgressIndicator(
@@ -776,4 +802,118 @@ private fun SkippedLinesDialog(skipped: List<SkippedStatementLine>, onDismiss: (
             }
         }
     )
+}
+
+internal data class CsvBankExportGuide(val bankName: String, val steps: String)
+
+internal object CsvBankExportGuides {
+    val all: List<CsvBankExportGuide> = listOf(
+        CsvBankExportGuide(
+            bankName = "BCI",
+            steps = "Ingresa a bci.cl → Cuentas o Tarjetas → Movimientos → Descargar (CSV o " +
+                "Excel y guarda como .csv)."
+        ),
+        CsvBankExportGuide(
+            bankName = "Santander",
+            steps = "Ingresa a santander.cl → Cuenta o Tarjeta de Crédito → Movimientos → " +
+                "Exportar a Excel/CSV (si baja .xlsx, guárdalo como .csv)."
+        ),
+        CsvBankExportGuide(
+            bankName = "Banco de Chile",
+            steps = "Ingresa a bancochile.cl → Mi Cuenta / Tarjetas → Saldos y Movimientos → " +
+                "Descargar cartola en Excel y guárdala como .csv."
+        ),
+        CsvBankExportGuide(
+            bankName = "BancoEstado",
+            steps = "Ingresa a bancoestado.cl → CuentaRUT o Cuenta Corriente → Cartola de " +
+                "movimientos → Descargar en Excel/CSV."
+        ),
+        CsvBankExportGuide(
+            bankName = "Falabella",
+            steps = "Ingresa a bancofalabella.cl → Cuenta o CMR → Últimos movimientos → " +
+                "Exportar planilla y guárdala como .csv."
+        ),
+        CsvBankExportGuide(
+            bankName = "Scotiabank",
+            steps = "Ingresa a scotiabankchile.cl → Cuentas o Tarjetas → Movimientos → " +
+                "Descargar en formato CSV o Excel (.csv)."
+        )
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CsvExportHelpBottomSheet(onDismiss: () -> Unit) {
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Cómo exportar tu cartola en CSV",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                text = "El archivo se lee 100% en tu teléfono (nunca se sube a servidores " +
+                    "externos). Si tu banco descarga Excel (.xlsx), ábrelo en Google Sheets o " +
+                    "Excel y usa Archivo → Descargar / Guardar como CSV (.csv).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Banco Itaú: puedes subir directamente el PDF sin convertir a CSV. " +
+                        "El soporte de PDF nativo para otros bancos está en desarrollo y se " +
+                        "incluirá próximamente.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+            CsvBankExportGuides.all.forEachIndexed { index, guide ->
+                if (index > 0) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = guide.bankName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = guide.steps,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+                onClick = onDismiss,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Text("Entendido")
+            }
+        }
+    }
 }

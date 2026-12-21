@@ -349,30 +349,36 @@ fun ConfiguracionScreen(
     }
 
     if (showNotificationDisclosureDialog) {
+        val supportedBankNames = remember {
+            SupportedBank.entries.joinToString(", ") { it.displayName }
+        }
         AlertDialog(
             onDismissRequest = { showNotificationDisclosureDialog = false },
             title = { Text("Acceso opcional a notificaciones bancarias") },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "CuadraCasa lee en segundo plano únicamente las notificaciones " +
-                            "de las apps bancarias chilenas que tú selecciones (monto, " +
-                            "comercio y fecha) para sugerirte rellenar un gasto en Registrar.",
+                        text = "• 100% local en tu teléfono, sin servidores propios ni claves " +
+                            "bancarias.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "Cualquier otra notificación (mensajes, correos, claves OTP o " +
-                            "apps no seleccionadas) se descarta al instante sin leerse.",
+                        text = "• Solo lee alertas de los bancos que tú marques " +
+                            "($supportedBankNames). Cualquier otra notificación (mensajes, " +
+                            "correos o claves OTP) se descarta al instante.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "Todo se procesa 100% de forma local en tu dispositivo, las " +
-                            "sugerencias se eliminan automáticamente a los 14 días y nada se " +
-                            "envía a tu Google Sheets ni a servidores externos sin tu " +
-                            "confirmación.",
+                        text = "• Apagado por defecto; puedes desactivarlo cuando quieras " +
+                            "desde aquí o en los ajustes de Android.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "Las sugerencias se eliminan automáticamente a los 14 días y " +
+                            "nada se guarda en tu Google Sheets sin tu confirmación.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -629,10 +635,10 @@ fun ConfiguracionScreen(
                                     modifier = Modifier.semantics { heading() }
                                 )
                                 Text(
-                                    text = "Lee solo notificaciones de los bancos que elijas " +
-                                        "para sugerirte rellenar un gasto al abrir la app. Todo " +
-                                        "se procesa localmente y nada se envía sin tu " +
-                                        "confirmación.",
+                                    text = "Opcional y apagado por defecto. 100% local en tu " +
+                                        "teléfono, sin servidores propios ni claves bancarias: " +
+                                        "solo lee alertas de los bancos que tú marques para " +
+                                        "sugerirte rellenar un gasto.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

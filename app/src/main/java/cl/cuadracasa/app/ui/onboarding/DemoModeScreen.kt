@@ -1,0 +1,753 @@
+package cl.cuadracasa.app.ui.onboarding
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailDefaults
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.domain.logic.BudgetPaceCalculator
+import cl.cuadracasa.app.domain.logic.ResumenCalculator
+import cl.cuadracasa.app.domain.logic.ResumenMensual
+import cl.cuadracasa.app.domain.model.TipoMovimiento
+import cl.cuadracasa.app.ui.balances.MovimientoFilter
+import cl.cuadracasa.app.ui.components.MovimientoCard
+import cl.cuadracasa.app.ui.summary.BudgetIndicatorsCard
+import cl.cuadracasa.app.ui.summary.CurrentMonthKpiSection
+import cl.cuadracasa.app.ui.summary.MemberIncomesCard
+import cl.cuadracasa.app.ui.summary.TwelveMonthHistoryCard
+import cl.cuadracasa.app.ui.summary.formatSignedClp
+import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
+import cl.cuadracasa.app.ui.theme.rememberUseNavigationRail
+import cl.cuadracasa.app.ui.theme.semanticColors
+import kotlin.math.roundToInt
+
+private enum class DemoTab(val label: String) {
+    RESUMEN("Resumen"),
+    SALDOS("Saldos"),
+    PRESUPUESTO("Presupuesto"),
+    MOVIMIENTOS("Datos")
+}
+
+private fun demoTabIcon(tab: DemoTab): ImageVector = when (tab) {
+    DemoTab.RESUMEN -> CuadraCasaIcons.Insights
+    DemoTab.SALDOS -> CuadraCasaIcons.AccountBalanceWallet
+    DemoTab.PRESUPUESTO -> CuadraCasaIcons.PieChart
+    DemoTab.MOVIMIENTOS -> CuadraCasaIcons.TableRows
+}
+
+@Composable
+fun DemoModeScreen(
+    onBackToWelcome: () -> Unit,
+    onConnectGoogleSheets: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val snapshot = remember { DemoHouseholdData.create() }
+    val useNavigationRail = rememberUseNavigationRail()
+    val isExpanded = rememberIsExpandedWidth()
+
+    var selectedTabName by rememberSaveable { mutableStateOf(DemoTab.RESUMEN.name) }
+    val selectedTab = DemoTab.entries.firstOrNull { it.name == selectedTabName } ?: DemoTab.RESUMEN
+    var selectedMonth by rememberSaveable { mutableStateOf(snapshot.referenceMonth) }
+    var selectedFilterName by rememberSaveable { mutableStateOf(MovimientoFilter.TODOS.name) }
+    val selectedFilter = MovimientoFilter.entries.firstOrNull { it.name == selectedFilterName }
+        ?: MovimientoFilter.TODOS
+
+    val backState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = backState,
+        isBackEnabled = selectedTab != DemoTab.RESUMEN,
+        onBackCompleted = { selectedTabName = DemoTab.RESUMEN.name }
+    )
+
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            Column {
+                TopAppBar(
+                    title = {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = selectedTab.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${snapshot.householdName} · " +
+                                    ResumenCalculator.formatMonthLabel(selectedMonth),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBackToWelcome) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Volver a la bienvenida"
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    )
+                )
+                DemoModeBanner(onConnectGoogleSheets = onConnectGoogleSheets)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        },
+        bottomBar = {
+            if (!useNavigationRail) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    DemoTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTabName = tab.name },
+                            icon = {
+                                Icon(
+                                    imageVector = demoTabIcon(tab),
+                                    contentDescription = tab.label
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+        ) {
+            if (useNavigationRail) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    windowInsets = NavigationRailDefaults.windowInsets.only(
+                        WindowInsetsSides.Start + WindowInsetsSides.Vertical
+                    )
+                ) {
+                    DemoTab.entries.forEach { tab ->
+                        NavigationRailItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTabName = tab.name },
+                            icon = {
+                                Icon(
+                                    imageVector = demoTabIcon(tab),
+                                    contentDescription = tab.label
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
+                }
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+
+            Box(modifier = Modifier.weight(1f)) {
+                when (selectedTab) {
+                    DemoTab.RESUMEN -> DemoResumenTab(
+                        snapshot = snapshot,
+                        selectedMonth = selectedMonth,
+                        isExpanded = isExpanded,
+                        onMonthSelected = { selectedMonth = it },
+                        onKpiClick = { filter ->
+                            selectedFilterName = filter.name
+                            selectedTabName = DemoTab.MOVIMIENTOS.name
+                        },
+                        onCategoryClick = {
+                            selectedFilterName = MovimientoFilter.GASTOS.name
+                            selectedTabName = DemoTab.MOVIMIENTOS.name
+                        },
+                        onMemberClick = { selectedTabName = DemoTab.SALDOS.name }
+                    )
+
+                    DemoTab.SALDOS -> DemoSaldosTab(snapshot = snapshot)
+
+                    DemoTab.PRESUPUESTO -> DemoPresupuestoTab(
+                        snapshot = snapshot,
+                        onCategoryClick = {
+                            selectedFilterName = MovimientoFilter.GASTOS.name
+                            selectedTabName = DemoTab.MOVIMIENTOS.name
+                        }
+                    )
+
+                    DemoTab.MOVIMIENTOS -> DemoMovimientosTab(
+                        snapshot = snapshot,
+                        selectedMonth = selectedMonth,
+                        selectedFilter = selectedFilter,
+                        onSelectFilter = { selectedFilterName = it.name }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DemoModeBanner(onConnectGoogleSheets: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = "Vista de ejemplo local",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Datos ficticios · Sin conexión a tu Drive",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            FilledTonalButton(
+                onClick = onConnectGoogleSheets,
+                shape = MaterialTheme.shapes.medium,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = "Conectar mi Google Sheets",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DemoResumenTab(
+    snapshot: DemoSnapshot,
+    selectedMonth: String,
+    isExpanded: Boolean,
+    onMonthSelected: (String) -> Unit,
+    onKpiClick: (MovimientoFilter) -> Unit,
+    onCategoryClick: () -> Unit,
+    onMemberClick: () -> Unit
+) {
+    val data = remember(snapshot, selectedMonth) {
+        snapshot.resumenForMonth(selectedMonth)
+    }
+    val selectedMonthDetail = remember(data, selectedMonth) {
+        data.historial12Meses.firstOrNull { it.mesAnio == selectedMonth }
+            ?: ResumenMensual(
+                mesAnio = data.currentMonth,
+                shortLabel = "",
+                fullLabel = data.currentMonthLabel,
+                ingresosClp = data.ingresosMesClp,
+                gastosClp = data.gastosMesClp
+            )
+    }
+
+    AdaptiveContentContainer(maxWidth = if (isExpanded) 1200.dp else 840.dp) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item(key = "demo_kpi") {
+                CurrentMonthKpiSection(
+                    data = data,
+                    isExpanded = isExpanded,
+                    onKpiClick = { filter, _ -> onKpiClick(filter) }
+                )
+            }
+            item(key = "demo_12m") {
+                TwelveMonthHistoryCard(
+                    historial = data.historial12Meses,
+                    selectedYear = null,
+                    isWholeYear = false,
+                    selectedMonth = selectedMonth,
+                    selectedMonthDetail = selectedMonthDetail,
+                    onSelectWholeYear = {},
+                    onMonthSelected = onMonthSelected
+                )
+            }
+            item(key = "demo_budget") {
+                BudgetIndicatorsCard(
+                    data = data,
+                    onCategoryClick = { _, _ -> onCategoryClick() }
+                )
+            }
+            item(key = "demo_members") {
+                MemberIncomesCard(
+                    currentMonthLabel = data.currentMonthLabel,
+                    aportes = data.aportesPorIntegrante,
+                    onMemberClick = { onMemberClick() }
+                )
+            }
+            item { Spacer(modifier = Modifier.height(12.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun DemoSaldosTab(snapshot: DemoSnapshot) {
+    val liquidacion = snapshot.liquidacion
+    AdaptiveContentContainer(maxWidth = 840.dp) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "demo_transfers") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Transferencias sugeridas",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        if (liquidacion.transferencias.isEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null
+                                )
+                                Text(
+                                    text = "Todas las cuentas del hogar están al día.",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        } else {
+                            liquidacion.transferencias.forEach { tx ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = snapshot.displayNameFor(tx.deudor),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                            contentDescription = "paga a",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = snapshot.displayNameFor(tx.acreedor),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Text(
+                                        text = ValidationUtils.formatClp(tx.montoClp),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = "Calculado automáticamente desde las hojas Movimientos y " +
+                                "Liquidacion.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+            }
+
+            item(key = "demo_saldos_heading") {
+                Text(
+                    text = "Balance por integrante",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() }
+                )
+            }
+
+            items(items = liquidacion.saldos, key = { it.integrante }) { saldo ->
+                val semanticColors = MaterialTheme.semanticColors
+                val saldoColor = when {
+                    saldo.saldoNetoClp > 0L -> semanticColors.positive
+                    saldo.saldoNetoClp < 0L -> semanticColors.negative
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+                val saldoTag = when {
+                    saldo.saldoNetoClp > 0L -> "A favor"
+                    saldo.saldoNetoClp < 0L -> "Debe"
+                    else -> "Al día"
+                }
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {},
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = snapshot.displayNameFor(saldo.integrante),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "$saldoTag · ${formatSignedClp(saldo.saldoNetoClp)}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = saldoColor
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Pagado: ${ValidationUtils.formatClp(saldo.pagadoClp)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Corresponde: " +
+                                    ValidationUtils.formatClp(saldo.correspondeClp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DemoPresupuestoTab(snapshot: DemoSnapshot, onCategoryClick: () -> Unit) {
+    val pace = remember(snapshot.referenceMonth) {
+        BudgetPaceCalculator.paceForMonth(snapshot.referenceMonth)
+    }
+    val totalBudget = snapshot.presupuestosMesActual.sumOf { it.presupuestoMensualClp }
+    val totalSpent = snapshot.presupuestosMesActual.sumOf { it.gastadoMesClp }
+    val totalAvailable = totalBudget - totalSpent
+
+    AdaptiveContentContainer(maxWidth = 840.dp) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "demo_budget_header") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Disponible del mes",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Text(
+                            text = ValidationUtils.formatClp(totalAvailable),
+                            style = MaterialTheme.typography.displaySmall
+                        )
+                        Text(
+                            text = "Gastado ${ValidationUtils.formatClp(totalSpent)} de " +
+                                ValidationUtils.formatClp(totalBudget),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+            }
+
+            items(items = snapshot.presupuestosMesActual, key = { it.categoria }) { item ->
+                val semanticColors = MaterialTheme.semanticColors
+                val isExceeded = item.gastadoMesClp > item.presupuestoMensualClp
+                val isOverPace = BudgetPaceCalculator.isOverPace(
+                    spentClp = item.gastadoMesClp,
+                    budgetClp = item.presupuestoMensualClp,
+                    pace = pace
+                )
+                val barColor = when {
+                    isExceeded -> semanticColors.negative
+                    item.porcentajeUso >= 80.0 || isOverPace -> semanticColors.warning
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                val statusLabel = when {
+                    isExceeded -> "Excedido"
+                    isOverPace -> "Sobre ritmo"
+                    item.porcentajeUso >= 80.0 -> "Cerca del límite"
+                    else -> "En rango"
+                }
+                Card(
+                    onClick = onCategoryClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .semantics(mergeDescendants = true) {},
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = item.categoria,
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "$statusLabel · ${item.porcentajeUso.roundToInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = barColor
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = {
+                                (item.porcentajeUso / 100.0).toFloat().coerceIn(0f, 1f)
+                            },
+                            color = barColor,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Gastado: ${ValidationUtils.formatClp(item.gastadoMesClp)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Tope: " +
+                                    ValidationUtils.formatClp(item.presupuestoMensualClp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DemoMovimientosTab(
+    snapshot: DemoSnapshot,
+    selectedMonth: String,
+    selectedFilter: MovimientoFilter,
+    onSelectFilter: (MovimientoFilter) -> Unit
+) {
+    val filteredMovimientos = remember(snapshot, selectedMonth, selectedFilter) {
+        snapshot.movimientos
+            .filter { it.mesAnio == selectedMonth }
+            .filter { mov ->
+                when (selectedFilter) {
+                    MovimientoFilter.TODOS -> true
+
+                    MovimientoFilter.GASTOS -> mov.tipoMovimiento == TipoMovimiento.GASTO
+
+                    MovimientoFilter.INGRESOS -> mov.tipoMovimiento == TipoMovimiento.INGRESO
+
+                    MovimientoFilter.TRANSFERENCIAS ->
+                        mov.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
+                }
+            }
+            .sortedByDescending { it.fecha }
+    }
+
+    AdaptiveContentContainer(maxWidth = 840.dp) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item(key = "demo_mov_filters") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        MovimientoFilter.TODOS to "Todos",
+                        MovimientoFilter.GASTOS to "Gastos",
+                        MovimientoFilter.INGRESOS to "Ingresos"
+                    ).forEach { (filter, label) ->
+                        FilterChip(
+                            selected = selectedFilter == filter,
+                            onClick = { onSelectFilter(filter) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+
+            item(key = "demo_mov_note") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Text(
+                        text =
+                            "En tu planilla real también puedes escanear boletas (foto o PDF), " +
+                                "importar cartolas y recibir sugerencias locales de compras bancarias.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+
+            items(items = filteredMovimientos, key = { it.idUuid }) { mov ->
+                MovimientoCard(
+                    movimiento = mov,
+                    payerDisplayName = snapshot.displayNameFor(mov.pagadoPor)
+                )
+            }
+        }
+    }
+}

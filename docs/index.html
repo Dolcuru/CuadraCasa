@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es-CL">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
   <meta name="google-site-verification" content="_TLBb-u-nuWjgINjDlkqkWLk5vK85LEmOJnr0bxedgQ" />
-  <title>CuadraCasa — Finanzas del hogar en Google Sheets</title>
-  <meta name="description" content="CuadraCasa es una aplicación Android para registrar gastos, ingresos, presupuestos, escanear boletas (foto o PDF), importar cartolas y liquidar saldos de uno o más hogares sincronizados con Google Sheets.">
+  <title>CuadraCasa — Presupuesto familiar y gastos compartidos en tu Google Sheets</title>
+  <meta name="description" content="Tu presupuesto familiar y gastos compartidos en un toque. Sin claves bancarias: tus datos viven en tu propio Google Sheets. Escaneo local de boletas, alertas opcionales de 9 bancos chilenos, cartolas PDF/CSV y modo offline.">
   <link rel="icon" type="image/svg+xml" href="logo.svg">
   <link rel="alternate icon" type="image/png" href="logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -24,102 +24,142 @@
       </a>
       <nav aria-label="Navegación principal">
         <a href="index.html" aria-current="page">Inicio</a>
+        <a href="#privacidad-faq">Privacidad y FAQ</a>
         <a href="privacidad.html">Política de Privacidad</a>
-        <a href="terminos.html">Condiciones del Servicio</a>
+        <a href="terminos.html">Condiciones</a>
       </nav>
     </header>
 
     <main id="contenido">
-      <span class="badge">v2.1 · Prueba abierta (Open Beta)</span>
-      <h1>Gastos, presupuesto y saldos del hogar sincronizados con tu Google Sheets</h1>
+      <span class="badge">v2.1 · Prueba abierta gratuita en Android</span>
+      <h1>Tu presupuesto familiar y gastos compartidos en un toque.</h1>
       <p class="lead">
-        CuadraCasa es una aplicación móvil para Android pensada para parejas, familias y compañeros de casa que quieren llevar sus cuentas compartidas con total transparencia y control de sus propios datos.
+        <strong>Sin claves bancarias: tus datos viven en tu propio Google Sheets.</strong>
+        Diseñada para parejas, familias y roomies en Chile y Latam que quieren dejar atrás las planillas incómodas en el celular y las apps que solo dividen cuentas pero no ordenan el presupuesto del mes.
       </p>
 
       <div class="actions">
-        <a class="btn btn-primary" href="https://github.com/Dolcuru/CuadraCasa/releases" target="_blank" rel="noopener noreferrer">
+        <a class="btn btn-primary" href="https://play.google.com/apps/testing/cl.cuadracasa.app" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="6 3 20 12 6 21 6 3"/>
+          </svg>
+          <span>Probar en Google Play</span>
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/Dolcuru/CuadraCasa/releases" target="_blank" rel="noopener noreferrer">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 3v12"/>
             <path d="m7 10 5 5 5-5"/>
             <path d="M5 21h14"/>
           </svg>
-          <span>Ver versiones en GitHub</span>
-        </a>
-        <a class="btn btn-secondary" href="https://play.google.com/apps/testing/cl.cuadracasa.app" target="_blank" rel="noopener noreferrer">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="6 3 20 12 6 21 6 3"/>
-          </svg>
-          <span>Google Play (verificadores)</span>
+          <span>Descargar APK en GitHub</span>
         </a>
       </div>
 
       <div class="card card-tint">
-        <strong class="card-title">Cómo probar CuadraCasa en Google Play (2 pasos)</strong>
-        <ol style="margin: 8px 0 8px; padding-left: 20px; max-width: 68ch;">
-          <li style="margin-bottom: 6px;">Únete al grupo de prueba con 1 clic: <a href="https://groups.google.com/g/cuadracasa-beta" target="_blank" rel="noopener noreferrer">groups.google.com/g/cuadracasa-beta</a>.</li>
-          <li style="margin-bottom: 6px;">Acepta ser verificador e instala la app desde <a href="https://play.google.com/apps/testing/cl.cuadracasa.app" target="_blank" rel="noopener noreferrer">Google Play</a>.</li>
+        <strong class="card-title">Cómo sumarte a la prueba abierta en Google Play (2 pasos)</strong>
+        <ol class="steps-list">
+          <li>Únete al grupo de prueba con 1 clic: <a href="https://groups.google.com/g/cuadracasa-beta" target="_blank" rel="noopener noreferrer">groups.google.com/g/cuadracasa-beta</a>.</li>
+          <li>Acepta ser verificador e instala la app desde <a href="https://play.google.com/apps/testing/cl.cuadracasa.app" target="_blank" rel="noopener noreferrer">Google Play</a>.</li>
         </ol>
         <p>
-          También puedes instalar el APK directamente desde GitHub Releases. Algunas funciones pueden evolucionar con los comentarios de quienes la prueban.
+          ¿Prefieres mirarla primero? Puedes abrir el <strong>modo de ejemplo local</strong> dentro de la app sin iniciar sesión ni conectar tu Google Drive. También puedes instalar el APK directo desde GitHub Releases.
         </p>
       </div>
 
-      <h2>Qué puedes hacer con CuadraCasa</h2>
-      <div class="grid">
-        <div class="feature">
-          <h3>Registro ágil y plantillas</h3>
-          <p>Registra gastos, ingresos y transferencias en CLP o USD, incluso sin conexión, con plantillas frecuentes, deshacer rápido y agrupación diaria.</p>
+      <h2>¿Por qué no usar solo Excel o Splitwise?</h2>
+      <div class="comparison-grid">
+        <div class="comparison-item">
+          <h3>Más rápido que editar una planilla en el celular</h3>
+          <p>En vez de hacer zoom en celdas y arriesgar fórmulas rotas, registras un gasto en segundos (o escaneando la boleta) y CuadraCasa escribe todo ordenado en tus 4 hojas: <code>Movimientos</code>, <code>Presupuesto</code>, <code>Liquidacion</code> y <code>Configuracion</code>.</p>
         </div>
-        <div class="feature">
-          <h3>Escaneo de boletas (foto y PDF)</h3>
-          <p>Escanea boletas desde la cámara, galería o archivo PDF 100% en tu teléfono (Gemini Nano + OCR local) para prellenar comercio, monto y fecha.</p>
+        <div class="comparison-item">
+          <h3>Mucho más que dividir cuentas</h3>
+          <p>Splitwise sirve para un viaje, pero no lleva el presupuesto mensual del hogar, el ritmo de gasto por categoría ni la evolución de 12 meses. CuadraCasa une el presupuesto familiar y la liquidación en una sola app.</p>
         </div>
-        <div class="feature">
-          <h3>Liquidación del hogar</h3>
-          <p>Calcula automáticamente cuánto pagó cada persona, cuánto le corresponde y qué transferencias saldan las diferencias.</p>
-        </div>
-        <div class="feature">
-          <h3>Presupuesto y resumen</h3>
-          <p>Define presupuestos mensuales por categoría y revisa tu balance, evolución de 12 meses y aportes por integrante con acceso directo al detalle.</p>
-        </div>
-        <div class="feature">
-          <h3>Widget y personalización</h3>
-          <p>Agrega el widget en tu pantalla de inicio, personaliza pestañas y orden de bloques, y adapta la paleta con Material You en modo claro u oscuro.</p>
-        </div>
-        <div class="feature">
-          <h3>Importar cartolas PDF y CSV</h3>
-          <p>Extrae movimientos de tus cartolas bancarias directamente en tu dispositivo, revísalos y elige cuáles subir a tu planilla.</p>
-        </div>
-        <div class="feature">
-          <h3>Múltiples hogares</h3>
-          <p>Administra más de una casa o proyecto compartido con hasta 11 integrantes por planilla, cambiando de hogar con un toque.</p>
-        </div>
-        <div class="feature">
-          <h3>Tus datos en tu Drive</h3>
-          <p>Sin servidores intermedios: toda la información se guarda directamente en tus propias hojas de Google Sheets compartidas con tu hogar.</p>
+        <div class="comparison-item">
+          <h3>Tus números siguen siendo 100% tuyos</h3>
+          <p>Sin servidores propios ni datos encerrados en una plataforma cerrada. Si un día dejas la app, tu planilla completa sigue intacta en tu Google Drive.</p>
         </div>
       </div>
 
-      <h2>Uso de tu cuenta de Google</h2>
+      <h2>Ya disponible en CuadraCasa v2.1</h2>
+      <div class="grid">
+        <div class="feature">
+          <h3>Escaneo local de boletas (foto y PDF)</h3>
+          <p>Toma una foto, elige una imagen o comparte un PDF hacia la app: se analiza 100% en tu teléfono con IA local (Gemini Nano) + OCR para prellenar comercio, monto y fecha.</p>
+        </div>
+        <div class="feature">
+          <h3>Alertas locales de 9 bancos chilenos</h3>
+          <p>Opcional y apagado por defecto (versión Google Play): captura avisos de compra de Itaú, BCI, Banco de Chile, Santander, BancoEstado, Falabella, Scotiabank, MACH y Tenpo sin entregar claves bancarias.</p>
+        </div>
+        <div class="feature">
+          <h3>Importación de cartolas PDF y CSV</h3>
+          <p>Soporta PDF nativo para Banco Itaú y archivos CSV para el resto de bancos chilenos (con guía rápida integrada), omitiendo pagos de tarjeta, traspasos propios y duplicados. El soporte de PDF nativo para otros bancos está en desarrollo y se incluirá próximamente.</p>
+        </div>
+        <div class="feature">
+          <h3>Liquidación multi-hogar (hasta 11 integrantes)</h3>
+          <p>Calcula automáticamente cuánto pagó cada persona, cuánto le corresponde (partes iguales, porcentaje o individual) y qué transferencias saldan el mes. Cambia entre varias casas en un toque.</p>
+        </div>
+        <div class="feature">
+          <h3>Presupuesto y evolución de 12 meses</h3>
+          <p>Define topes mensuales por categoría con alertas de ritmo de gasto, revisa tu balance familiar y personal, y toca cualquier cifra para ir directo al detalle de movimientos.</p>
+        </div>
+        <div class="feature">
+          <h3>Modo offline-first + Widget + Material You</h3>
+          <p>Registra gastos incluso sin señal (en el metro o supermercado) y sincroniza automáticamente al volver internet. Incluye widget de inicio, CLP/USD automático y colores dinámicos.</p>
+        </div>
+      </div>
+
+      <h2 id="privacidad-faq">Privacidad y preguntas frecuentes</h2>
+      <p class="section-intro">
+        Explicado en simple, sin letra chica ni tecnicismos:
+      </p>
+
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>¿Por qué no piden claves bancarias?</summary>
+          <p>
+            Porque no las necesitamos y creemos que nunca deberías entregar tus contraseñas del banco a una app de presupuesto. CuadraCasa nunca se conecta a tu banco ni hace <em>scraping</em> de tus cuentas: puedes registrar a mano, escanear boletas en tu teléfono, importar tus cartolas descargadas o activar las alertas locales de compra.
+          </p>
+        </details>
+
+        <details class="faq-item">
+          <summary>¿Qué es el permiso <code>drive.file</code>?</summary>
+          <p>
+            Es el permiso más acotado que ofrece Google Drive. Con <code>drive.file</code>, CuadraCasa <strong>solo puede ver y actualizar las planillas que creas desde la app o que eliges explícitamente con Google Drive Picker</strong>. Nunca puede leer tus fotos, documentos personales ni otras planillas de tu Drive, y no existen servidores propios donde se copien tus datos.
+          </p>
+        </details>
+
+        <details class="faq-item">
+          <summary>¿Por qué es opcional el acceso a notificaciones?</summary>
+          <p>
+            La lectura de notificaciones bancarias viene <strong>apagada por defecto</strong> y nunca se pide al abrir la app ni al iniciar sesión. Si decides activarla en <em>Ajustes</em> (versión Google Play), funciona 100% local en tu teléfono, solo procesa los bancos que tú marques de los 9 soportados y descarta al instante cualquier mensaje, correo o clave OTP. Puedes apagarla cuando quieras y usar el resto de la app sin límites.
+          </p>
+        </details>
+
+        <details class="faq-item">
+          <summary>¿Qué pasa si mi pareja o familia usa iPhone?</summary>
+          <p>
+            Con total honestidad: hoy CuadraCasa es una app <strong>nativa para Android</strong> (no existe versión iOS por ahora). La ventaja de guardar todo en tu propio Google Sheets es que quien use iPhone, iPad o computador puede abrir, revisar y editar la <strong>misma planilla compartida</strong> directo desde la app de Google Sheets o el navegador, y los cambios se ven reflejados en CuadraCasa.
+          </p>
+        </details>
+      </div>
+
       <div class="card">
-        <p>CuadraCasa solicita acceso mediante Google OAuth únicamente para:</p>
-        <ul>
-          <li>Identificar tu nombre y correo electrónico al registrar movimientos y calcular los saldos del hogar.</li>
-          <li>Crear, vincular y actualizar exclusivamente las hojas de cálculo de CuadraCasa que creas o seleccionas en tu Google Drive (permiso mínimo <code>drive.file</code> y selector de Google Drive).</li>
-        </ul>
+        <strong class="card-title">Transparencia y verificación de Google</strong>
         <p>
-          La aplicación nunca lee otros archivos de tu Google Drive ni envía tus datos financieros a servidores de terceros. Puedes consultar todos los detalles en nuestra <a href="privacidad.html">Política de Privacidad</a>.
+          CuadraCasa cumple con la Política de Datos de Usuario de los Servicios API de Google (incluido <strong>Uso Limitado / Limited Use</strong>): no vendemos datos, no mostramos publicidad y no entrenamos modelos de IA con tu información financiera. Revisa los detalles en nuestra <a href="privacidad.html">Política de Privacidad</a>.
         </p>
       </div>
 
       <h2>Contacto y soporte</h2>
       <p>
-        Si estás participando en la prueba abierta y tienes dudas, sugerencias o deseas reportar un problema, escríbenos a <a href="mailto:dolcuru@gmail.com">dolcuru@gmail.com</a> o abre un reporte en el <a href="https://github.com/Dolcuru/CuadraCasa">repositorio de GitHub</a>.
+        ¿Tienes dudas, sugerencias o encontraste un detalle durante la prueba abierta? Escríbenos a <a href="mailto:dolcuru@gmail.com">dolcuru@gmail.com</a> o abre un reporte en el <a href="https://github.com/Dolcuru/CuadraCasa">repositorio de GitHub</a>.
       </p>
     </main>
 
     <footer>
-      <span>CuadraCasa · Prueba abierta</span>
+      <span>CuadraCasa · v2.1 Prueba abierta</span>
       <nav aria-label="Enlaces legales">
         <a href="https://github.com/Dolcuru/CuadraCasa/releases" target="_blank" rel="noopener noreferrer">Versiones</a>
         <a href="privacidad.html">Política de Privacidad</a>

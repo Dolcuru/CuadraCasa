@@ -103,8 +103,8 @@ fun LinkSpreadsheetScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Elige la planilla compartida de tu hogar desde Google Drive para " +
-                        "autorizar el acceso solo a ese archivo.",
+                    text = "CuadraCasa solo ve las planillas creadas o elegidas con Google Drive " +
+                        "Picker, nunca otros archivos de tu Drive.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
