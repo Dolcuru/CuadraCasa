@@ -43,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,6 +74,7 @@ fun LoginScreen(
     uiState: AuthOnboardingUiState,
     onSignInClick: () -> Unit,
     onExploreDemoClick: () -> Unit,
+    onCarouselCompleted: () -> Unit,
     onRetryMissingScopes: () -> Unit,
     onRetryUserInfo: () -> Unit,
     onSaveManualName: (String) -> Unit,
@@ -178,7 +180,7 @@ fun LoginScreen(
 
             if (showWelcomePreview) {
                 Spacer(modifier = Modifier.height(20.dp))
-                WelcomePreviewCarousel()
+                WelcomePreviewCarousel(onCarouselCompleted = onCarouselCompleted)
                 Spacer(modifier = Modifier.height(20.dp))
             } else {
                 Spacer(modifier = Modifier.height(32.dp))
@@ -389,10 +391,18 @@ fun LoginScreen(
 }
 
 @Composable
-private fun WelcomePreviewCarousel() {
+private fun WelcomePreviewCarousel(onCarouselCompleted: () -> Unit) {
     val pagerState = rememberPagerState(pageCount = { 3 })
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotionEnabled()
+    var reportedCompleted by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage == 2 && !reportedCompleted) {
+            reportedCompleted = true
+            onCarouselCompleted()
+        }
+    }
 
     fun goToPage(target: Int) {
         scope.launch {
@@ -522,7 +532,7 @@ private fun SummaryPreviewSlide() {
                     ) {
                         Column {
                             Text(
-                                text = "Balance neto",
+                                text = "Balance neto (ejemplo)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -535,7 +545,7 @@ private fun SummaryPreviewSlide() {
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "Gastos del mes",
+                                text = "Gastos (ejemplo)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

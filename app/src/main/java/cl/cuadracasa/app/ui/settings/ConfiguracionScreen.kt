@@ -152,8 +152,12 @@ fun ConfiguracionScreen(
         DisposableEffect(lifecycleOwner, context) {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
-                    hasNotificationAccess =
+                    val nowEnabled =
                         BankNotificationAccessHelper.isNotificationAccessEnabled(context)
+                    if (!hasNotificationAccess && nowEnabled) {
+                        viewModel.onNotificationsOptInEnabled()
+                    }
+                    hasNotificationAccess = nowEnabled
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -957,6 +961,43 @@ fun ConfiguracionScreen(
                                         )
                                     }
                                 }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.small)
+                                    .toggleable(
+                                        value = uiState.analyticsEnabled,
+                                        role = Role.Switch,
+                                        onValueChange = viewModel::onAnalyticsEnabledChanged
+                                    )
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "Estadísticas anónimas de uso",
+                                        style = MaterialTheme.typography.bodyLarge
+                                    )
+                                    Text(
+                                        text = "Envía solo 7 eventos anónimos de navegación " +
+                                            "(ej. paso del modo ejemplo a conectar Google Sheets " +
+                                            "o abrir la guía CSV). Nunca envía montos, " +
+                                            "comercios, correos ni IDs de planilla.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = uiState.analyticsEnabled,
+                                    onCheckedChange = null,
+                                    modifier = Modifier.clearAndSetSemantics {}
+                                )
                             }
                             OutlinedButton(
                                 onClick = openPrivacyPolicy,

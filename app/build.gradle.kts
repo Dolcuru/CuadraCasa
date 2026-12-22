@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt.android)
+    alias(libs.plugins.google.services)
 }
 
 // Lectura directa línea por línea para tolerar rutas Windows con "\" sin escape en local.properties
@@ -47,8 +48,8 @@ android {
         applicationId = "cl.cuadracasa.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 15
-        versionName = "2.1.1"
+        versionCode = 16
+        versionName = "2.1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -190,6 +191,10 @@ dependencies {
     // Widget de inicio con Jetpack Glance
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
+
+    // Analítica anónima mínima de embudo (sin AD_ID, SSAID ni datos financieros)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.analytics)
 
     testImplementation(libs.junit)
 }

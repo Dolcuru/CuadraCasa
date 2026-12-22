@@ -14,6 +14,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -24,6 +25,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.analytics.AnalyticsTracker
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
 import cl.cuadracasa.app.data.local.AppShortcutAction
@@ -76,6 +78,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var crossTabNavigationRepository: CrossTabNavigationRepository
 
+    @Inject
+    lateinit var analyticsTracker: AnalyticsTracker
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -88,6 +93,11 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
             val dynamicColor by preferencesRepository.dynamicColorFlow
                 .collectAsStateWithLifecycle(initialValue = true)
+            LaunchedEffect(Unit) {
+                preferencesRepository.analyticsEnabledFlow.collect { enabled ->
+                    analyticsTracker.setCollectionEnabled(enabled)
+                }
+            }
             val systemDark = isSystemInDarkTheme()
             val darkTheme = when (themeMode) {
                 ThemeMode.SYSTEM -> systemDark

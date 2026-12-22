@@ -16,6 +16,7 @@ local.properties
 /.kotlin/
 /.impeccable/
 /app/release/
+/app/google-services.json
 *.apk
 *.aab
 *.jks

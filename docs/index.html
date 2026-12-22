@@ -31,7 +31,7 @@
     </header>
 
     <main id="contenido">
-      <span class="badge">v2.1 · Prueba abierta gratuita en Android</span>
+      <p class="badge">v2.1.2 — Prueba abierta gratuita en Android</p>
       <h1>Tu presupuesto familiar y gastos compartidos en un toque.</h1>
       <p class="lead">
         <strong>Sin claves bancarias: tus datos viven en tu propio Google Sheets.</strong>
@@ -67,16 +67,16 @@
       </div>
 
       <h2>¿Por qué no usar solo Excel o Splitwise?</h2>
-      <div class="comparison-grid">
-        <div class="comparison-item">
+      <div class="comparison-list">
+        <div class="comparison-row">
           <h3>Más rápido que editar una planilla en el celular</h3>
           <p>En vez de hacer zoom en celdas y arriesgar fórmulas rotas, registras un gasto en segundos (o escaneando la boleta) y CuadraCasa escribe todo ordenado en tus 4 hojas: <code>Movimientos</code>, <code>Presupuesto</code>, <code>Liquidacion</code> y <code>Configuracion</code>.</p>
         </div>
-        <div class="comparison-item">
+        <div class="comparison-row">
           <h3>Mucho más que dividir cuentas</h3>
           <p>Splitwise sirve para un viaje, pero no lleva el presupuesto mensual del hogar, el ritmo de gasto por categoría ni la evolución de 12 meses. CuadraCasa une el presupuesto familiar y la liquidación en una sola app.</p>
         </div>
-        <div class="comparison-item">
+        <div class="comparison-row">
           <h3>Tus números siguen siendo 100% tuyos</h3>
           <p>Sin servidores propios ni datos encerrados en una plataforma cerrada. Si un día dejas la app, tu planilla completa sigue intacta en tu Google Drive.</p>
         </div>
@@ -143,6 +143,13 @@
             Con total honestidad: hoy CuadraCasa es una app <strong>nativa para Android</strong> (no existe versión iOS por ahora). La ventaja de guardar todo en tu propio Google Sheets es que quien use iPhone, iPad o computador puede abrir, revisar y editar la <strong>misma planilla compartida</strong> directo desde la app de Google Sheets o el navegador, y los cambios se ven reflejados en CuadraCasa.
           </p>
         </details>
+
+        <details class="faq-item">
+          <summary>¿Qué estadísticas o analítica recopila la app?</summary>
+          <p>
+            Usamos <strong>Firebase Analytics</strong> con identificación publicitaria desactivada (sin <code>AD_ID</code> ni rastreo de anuncios) para registrar únicamente <strong>7 eventos anónimos de navegación</strong>: saber cuántos usuarios completan el recorrido de bienvenida, pasan del modo de ejemplo a conectar su Google Sheets o abren la guía CSV. <strong>Nunca</strong> se envían montos, comercios, correos ni IDs de planillas, y puedes desactivarlo cuando quieras desde <em>Ajustes → Estadísticas anónimas de uso</em>.
+          </p>
+        </details>
       </div>
 
       <div class="card">
@@ -159,7 +166,7 @@
     </main>
 
     <footer>
-      <span>CuadraCasa · v2.1 Prueba abierta</span>
+      <span>CuadraCasa · v2.1.2 Prueba abierta</span>
       <nav aria-label="Enlaces legales">
         <a href="https://github.com/Dolcuru/CuadraCasa/releases" target="_blank" rel="noopener noreferrer">Versiones</a>
         <a href="privacidad.html">Política de Privacidad</a>

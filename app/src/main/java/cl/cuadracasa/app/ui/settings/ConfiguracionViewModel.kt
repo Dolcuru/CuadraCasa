@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.analytics.AnalyticsTracker
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.ThemeMode
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
@@ -42,6 +43,7 @@ import kotlinx.coroutines.launch
 data class ConfiguracionUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
+    val analyticsEnabled: Boolean = true,
     val layoutConfig: AppLayoutConfig = AppLayoutConfig.Default,
     val enabledBankIds: Set<String> = emptySet(),
     val currentUserEmail: String = "",
@@ -67,7 +69,8 @@ class ConfiguracionViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val syncScheduler: SyncScheduler,
-    private val topBarStateRepository: TopBarStateRepository
+    private val topBarStateRepository: TopBarStateRepository,
+    private val analyticsTracker: AnalyticsTracker
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ConfiguracionUiState())
@@ -99,19 +102,22 @@ class ConfiguracionViewModel @Inject constructor(
                 prefsFlow,
                 preferencesRepository.spreadsheetIdFlow,
                 preferencesRepository.savedHouseholdsFlow,
-                preferencesRepository.layoutConfigFlow
-            ) { snapshot, activeSpreadsheetId, savedHouseholds, layoutConfig ->
+                preferencesRepository.layoutConfigFlow,
+                preferencesRepository.analyticsEnabledFlow
+            ) { snapshot, activeSpreadsheetId, savedHouseholds, layoutConfig, analyticsEnabled ->
                 SettingsCombinedSnapshot(
                     local = snapshot,
                     activeSpreadsheetId = activeSpreadsheetId.orEmpty(),
                     savedHouseholds = savedHouseholds,
-                    layoutConfig = layoutConfig
+                    layoutConfig = layoutConfig,
+                    analyticsEnabled = analyticsEnabled
                 )
             }.collect { combined ->
                 _uiState.update {
                     it.copy(
                         themeMode = combined.local.themeMode,
                         dynamicColor = combined.local.dynamicColor,
+                        analyticsEnabled = combined.analyticsEnabled,
                         layoutConfig = combined.layoutConfig,
                         currentUserEmail = combined.local.email,
                         currentUserName = combined.local.name,
@@ -485,6 +491,17 @@ class ConfiguracionViewModel @Inject constructor(
         }
     }
 
+    fun onNotificationsOptInEnabled() {
+        analyticsTracker.logNotificationsOptInEnabled()
+    }
+
+    fun onAnalyticsEnabledChanged(enabled: Boolean) {
+        analyticsTracker.setCollectionEnabled(enabled)
+        viewModelScope.launch {
+            preferencesRepository.saveAnalyticsEnabled(enabled)
+        }
+    }
+
     fun loadMembers(onRequireReauth: (onAuthorized: () -> Unit) -> Unit, force: Boolean = true) {
         if (!force && refreshGate.isFresh(householdConfigRepository.configVersion)) {
             return
@@ -833,7 +850,8 @@ class ConfiguracionViewModel @Inject constructor(
         val local: LocalSettingsSnapshot,
         val activeSpreadsheetId: String,
         val savedHouseholds: List<HogarOrigen>,
-        val layoutConfig: AppLayoutConfig
+        val layoutConfig: AppLayoutConfig,
+        val analyticsEnabled: Boolean
     )
 
     companion object {

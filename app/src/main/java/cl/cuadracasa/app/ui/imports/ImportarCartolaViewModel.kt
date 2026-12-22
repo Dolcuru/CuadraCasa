@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.data.analytics.AnalyticsTracker
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.StatementFileReader
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
@@ -100,8 +101,13 @@ class ImportarCartolaViewModel @Inject constructor(
     private val sheetsRepository: SheetsRepository,
     private val householdConfigRepository: HouseholdConfigRepository,
     private val preferencesRepository: PreferencesRepository,
-    private val topBarStateRepository: TopBarStateRepository
+    private val topBarStateRepository: TopBarStateRepository,
+    private val analyticsTracker: AnalyticsTracker
 ) : ViewModel() {
+
+    fun onCsvGuideOpened() {
+        analyticsTracker.logCsvGuideOpened()
+    }
 
     private val _uiState = MutableStateFlow(ImportarCartolaUiState())
     val uiState: StateFlow<ImportarCartolaUiState> = _uiState.asStateFlow()

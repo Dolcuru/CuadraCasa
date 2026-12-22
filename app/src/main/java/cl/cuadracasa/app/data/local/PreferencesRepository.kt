@@ -53,6 +53,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         val CATEGORY_HISTORY_JSON = stringPreferencesKey("category_history_json")
         val SAVED_HOUSEHOLDS_JSON = stringPreferencesKey("saved_households_json")
         val LAYOUT_CONFIG_JSON = stringPreferencesKey("layout_config_json")
+        val ANALYTICS_ENABLED = booleanPreferencesKey("analytics_enabled")
     }
 
     val spreadsheetIdFlow: Flow<String?> = dataStore.data.map { it[Keys.SPREADSHEET_ID] }
@@ -75,6 +76,9 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         ThemeMode.fromStorageValue(it[Keys.THEME_MODE])
     }
     val dynamicColorFlow: Flow<Boolean> = dataStore.data.map { it[Keys.DYNAMIC_COLOR] ?: true }
+    val analyticsEnabledFlow: Flow<Boolean> = dataStore.data.map {
+        it[Keys.ANALYTICS_ENABLED] ?: true
+    }
     val enabledBankNotificationIdsFlow: Flow<Set<String>> = dataStore.data.map {
         it[Keys.ENABLED_BANK_NOTIFICATION_IDS] ?: emptySet()
     }
@@ -199,6 +203,12 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
     suspend fun saveDynamicColor(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.DYNAMIC_COLOR] = enabled
+        }
+    }
+
+    suspend fun saveAnalyticsEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.ANALYTICS_ENABLED] = enabled
         }
     }
 

@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.NetworkChecker
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.analytics.AnalyticsTracker
+import cl.cuadracasa.app.data.analytics.ConnectSheetsSource
+import cl.cuadracasa.app.data.analytics.SheetsLinkMethod
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
 import cl.cuadracasa.app.data.auth.TokenRepository
@@ -85,7 +88,8 @@ class AuthOnboardingViewModel @Inject constructor(
     private val syncScheduler: SyncScheduler,
     private val syncStatusRepository: SyncStatusRepository,
     private val networkChecker: NetworkChecker,
-    private val topBarStateRepository: TopBarStateRepository
+    private val topBarStateRepository: TopBarStateRepository,
+    private val analyticsTracker: AnalyticsTracker
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AuthOnboardingUiState())
@@ -177,9 +181,14 @@ class AuthOnboardingViewModel @Inject constructor(
             return
         }
 
+        val hadDriveAccessBefore = tokenRepository.hasDriveAccess.value
+        val isOnboardingNewUser = _uiState.value.spreadsheetId.isNullOrBlank()
         val grantedDrive = mode == AuthScopeMode.DRIVE_FILE ||
             googleAuthManager.hasDriveFileScope(result.grantedScopes)
         tokenRepository.setAccessToken(token, hasDriveAccess = grantedDrive)
+        if (grantedDrive && !hadDriveAccessBefore && isOnboardingNewUser) {
+            analyticsTracker.logGoogleOauthCompleted()
+        }
         _uiState.update { it.copy(missingScopes = emptyList(), errorMessage = null) }
 
         viewModelScope.launch {
@@ -223,8 +232,25 @@ class AuthOnboardingViewModel @Inject constructor(
 
     fun applyDrivePickerToken(accessToken: String?) {
         val clean = accessToken?.takeIf { it.isNotBlank() } ?: return
+        val hadDriveAccessBefore = tokenRepository.hasDriveAccess.value
+        val isOnboardingNewUser = _uiState.value.spreadsheetId.isNullOrBlank()
         tokenRepository.setAccessToken(clean, hasDriveAccess = true)
+        if (!hadDriveAccessBefore && isOnboardingNewUser) {
+            analyticsTracker.logGoogleOauthCompleted()
+        }
         _uiState.update { it.copy(errorMessage = null) }
+    }
+
+    fun onOnboardingCarouselCompleted() {
+        analyticsTracker.logOnboardingCarouselCompleted()
+    }
+
+    fun onDemoModeStarted() {
+        analyticsTracker.logDemoModeStarted()
+    }
+
+    fun onConnectSheetsClicked(source: ConnectSheetsSource) {
+        analyticsTracker.logConnectSheetsClicked(source)
     }
 
     fun beginDrivePickerIfIdle(onPicked: (String) -> Unit): Boolean {
@@ -444,6 +470,7 @@ class AuthOnboardingViewModel @Inject constructor(
                     additionalEmails = nonBlankAdditional,
                     houseName = cleanHouseName
                 )
+                analyticsTracker.logSheetsLinkedSuccess(SheetsLinkMethod.CREATE)
                 _uiState.update { it.copy(isLoading = false) }
                 if (result.unsharedEmails.isNotEmpty()) {
                     _events.emit(
@@ -511,6 +538,7 @@ class AuthOnboardingViewModel @Inject constructor(
                     userEmail = latestState.userEmail,
                     userName = latestState.userName
                 )
+                analyticsTracker.logSheetsLinkedSuccess(SheetsLinkMethod.LINK)
                 _uiState.update { it.copy(isLoading = false) }
                 _events.emit(OnboardingEvent.NavigateToMain)
             } catch (e: CancellationException) {

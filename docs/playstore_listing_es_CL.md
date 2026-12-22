@@ -75,10 +75,31 @@ CuadraCasa es una app nativa de Android actualmente en prueba abierta gratuita (
 ## 4. Notas de la versión / What's New (máx. 500 caracteres)
 
 ```text
-Novedades en v2.1.1:
-• Nuevo recorrido de bienvenida y modo de ejemplo local: explora el resumen de 12 meses, saldos y presupuestos antes de iniciar sesión con Google.
-• Guía rápida integrada en Importar para exportar cartolas CSV (BCI, Santander, Banco de Chile, BancoEstado, Falabella y Scotiabank); PDF nativo para más bancos en desarrollo.
-• Mayor claridad de privacidad en el permiso drive.file y en la activación opcional de alertas bancarias locales desde Ajustes.
+Novedades en v2.1.2:
+• Ajustes visuales en el banner del modo de ejemplo local y en las vistas previas de bienvenida.
+• Nuevo control en Ajustes para gestionar estadísticas anónimas mínimas de navegación (sin datos financieros, sin correos ni publicidad) para mejorar el onboarding.
+• Mantiene guía CSV integrada (BCI, Santander, Banco de Chile, BancoEstado, Falabella y Scotiabank), PDF nativo Itaú y mayor transparencia en drive.file y alertas bancarias opcionales.
 ```
 
-- **Largo:** 471 / 500 caracteres.
+- **Largo:** 467 / 500 caracteres.
+
+---
+
+## 5. Declaración de Seguridad de los datos (Google Play Console)
+
+Configuración exacta correspondiente a la analítica anónima mínima con Firebase Analytics (`AD_ID`, `SSAID`, señales publicitarias y auto-screen-reporting desactivados por código):
+
+- **¿Tu app recopila o comparte alguno de los tipos de datos de usuario obligatorios?** → **Sí** (solo recopilación de estadísticas anónimas; **no** se comparten datos con terceros).
+- **¿Todos los datos recopilados están encriptados en tránsito?** → **Sí** (HTTPS/TLS).
+- **¿Ofreces una forma para que los usuarios soliciten la eliminación de sus datos / desactiven la recopilación?** → La recopilación de analítica anónima es **opcional** y puede desactivarse en cualquier momento desde **Ajustes → Estadísticas anónimas de uso**.
+- **Tipos de datos a marcar:**
+  1. **Actividad en la app → Interacciones con la app**
+     - Recopilado: **Sí** · Compartido: **No** · Efímero: **No** · Opcional: **Sí** (el usuario puede desactivarlo en Ajustes).
+     - Finalidad: **Estadísticas (Analytics)** únicamente.
+     - Qué mide exactamente: 7 eventos anónimos de navegación del embudo (`onboarding_carousel_completed`, `demo_mode_started`, `connect_sheets_clicked`, `google_oauth_completed`, `sheets_linked_success`, `csv_guide_opened`, `notifications_optin_enabled`), p. ej. cuántos usuarios pasan del modo de ejemplo a conectar su Google Sheets. Nunca incluye montos, comercios, correos ni IDs de planilla.
+  2. **ID de dispositivo u otros IDs**
+     - Recopilado: **Sí** (App Instance ID técnico interno de Firebase Analytics; `AD_ID` y `SSAID` están desactivados y `com.google.android.gms.permission.AD_ID` se elimina del manifiesto) · Compartido: **No** · Opcional: **Sí**.
+     - Finalidad: **Estadísticas (Analytics)** únicamente.
+- **Datos financieros / Información personal / Mensajes:** **No recopilados ni compartidos** por el desarrollador (viven únicamente en el Google Sheets del usuario).
+- **Declaración de ID de publicidad (Advertising ID):** **No** (el permiso `AD_ID` fue removido con `tools:node="remove"`).
+

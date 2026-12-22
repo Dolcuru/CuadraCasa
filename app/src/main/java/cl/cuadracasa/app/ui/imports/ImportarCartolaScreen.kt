@@ -233,7 +233,10 @@ fun ImportarCartolaScreen(
                                 }
                             }
                             TextButton(
-                                onClick = { showCsvHelpSheet = true },
+                                onClick = {
+                                    viewModel.onCsvGuideOpened()
+                                    showCsvHelpSheet = true
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)

@@ -73,6 +73,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import cl.cuadracasa.app.data.analytics.ConnectSheetsSource
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.local.AppShortcutAction
 import cl.cuadracasa.app.data.local.SyncStatus
@@ -248,12 +249,21 @@ fun CuadraCasaAppRoot(
             composable(Routes.LOGIN) {
                 LoginScreen(
                     uiState = uiState,
-                    onSignInClick = { onRequestBasicSignIn {} },
+                    onSignInClick = {
+                        if (uiState.spreadsheetId.isNullOrBlank()) {
+                            onboardingViewModel.onConnectSheetsClicked(
+                                ConnectSheetsSource.LOGIN_SCREEN
+                            )
+                        }
+                        onRequestBasicSignIn {}
+                    },
                     onExploreDemoClick = {
+                        onboardingViewModel.onDemoModeStarted()
                         navController.navigate(Routes.DEMO) {
                             launchSingleTop = true
                         }
                     },
+                    onCarouselCompleted = onboardingViewModel::onOnboardingCarouselCompleted,
                     onRetryMissingScopes = {
                         if (uiState.missingScopesMode == AuthScopeMode.DRIVE_FILE) {
                             onRequestGoogleAuth {}
@@ -291,6 +301,9 @@ fun CuadraCasaAppRoot(
                 DemoModeScreen(
                     onBackToWelcome = { navController.popBackStack() },
                     onConnectGoogleSheets = {
+                        onboardingViewModel.onConnectSheetsClicked(
+                            ConnectSheetsSource.DEMO_BANNER
+                        )
                         navController.popBackStack(Routes.LOGIN, inclusive = false)
                         onRequestBasicSignIn {}
                     }

@@ -5,6 +5,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
+import cl.cuadracasa.app.data.analytics.AnalyticsBackend
+import cl.cuadracasa.app.data.analytics.AnalyticsTracker
+import cl.cuadracasa.app.data.analytics.FirebaseAnalyticsBackend
 import cl.cuadracasa.app.data.local.db.BankSuggestionDao
 import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
 import cl.cuadracasa.app.data.local.db.CuadraCasaMigrations
@@ -60,4 +63,14 @@ object AppModule {
 
     @Provides
     fun provideBankSuggestionDao(db: CuadraCasaDatabase): BankSuggestionDao = db.bankSuggestionDao()
+
+    @Provides
+    @Singleton
+    fun provideAnalyticsBackend(@ApplicationContext context: Context): AnalyticsBackend =
+        FirebaseAnalyticsBackend(context)
+
+    @Provides
+    @Singleton
+    fun provideAnalyticsTracker(backend: AnalyticsBackend): AnalyticsTracker =
+        AnalyticsTracker(backend)
 }
