@@ -12,7 +12,7 @@ enum class AnalyticsEvent(val eventName: String) {
     ONBOARDING_CAROUSEL_COMPLETED("onboarding_carousel_completed"),
     DEMO_MODE_STARTED("demo_mode_started"),
     CONNECT_SHEETS_CLICKED("connect_sheets_clicked"),
-    GOOGLE_OAUTH_COMPLETED("google_oauth_completed"),
+    GOOGLE_OAUTH_COMPLETED("oauth_sign_in_completed"),
     SHEETS_LINKED_SUCCESS("sheets_linked_success"),
     CSV_GUIDE_OPENED("csv_guide_opened"),
     NOTIFICATIONS_OPTIN_ENABLED("notifications_optin_enabled")

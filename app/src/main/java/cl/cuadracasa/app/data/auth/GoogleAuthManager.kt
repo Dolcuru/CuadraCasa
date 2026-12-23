@@ -1,11 +1,14 @@
 package cl.cuadracasa.app.data.auth
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import cl.cuadracasa.app.core.Constants
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import com.google.api.client.http.GenericUrl
 import com.google.api.client.http.HttpResponseException
@@ -99,6 +102,34 @@ class GoogleAuthManager @Inject constructor(private val httpTransport: NetHttpTr
             .getAuthorizationResultFromIntent(intent)
 
     /**
+     * Inspecciona el resultado cuando `resultCode != Activity.RESULT_OK` para diferenciar
+     * cancelación explícita del usuario frente a errores reales de Google Play Services
+     * (p. ej. `DEVELOPER_ERROR` / SHA-1, `NETWORK_ERROR`, `INTERNAL_ERROR`, etc.).
+     */
+    fun diagnoseNonOkResolution(
+        context: Context,
+        resultCode: Int,
+        data: Intent?,
+        isDrivePicker: Boolean = false
+    ): AuthResolutionDiagnostic {
+        val extractedFailure = if (data?.extras?.isEmpty == false) {
+            try {
+                getAuthorizationResultFromIntent(context, data)
+                null
+            } catch (e: Exception) {
+                e
+            }
+        } else {
+            null
+        }
+        return describeNonOkResolution(
+            resultCode = resultCode,
+            extractedFailure = extractedFailure,
+            isDrivePicker = isDrivePicker
+        )
+    }
+
+    /**
      * Verifica que los scopes solicitados para [mode] hayan sido concedidos.
      * Google Play Services puede devolver "email" o "profile" en forma abreviada.
      */
@@ -162,9 +193,141 @@ class GoogleAuthManager @Inject constructor(private val httpTransport: NetHttpTr
         internal const val MIME_TYPE_GOOGLE_SHEETS =
             "application/vnd.google-apps.spreadsheet"
         internal const val PARAM_PICKED_FILE_IDS = "picked_file_ids"
+        internal const val GMS_SIGN_IN_CANCELLED = 12501
+        internal const val GMS_DEVELOPER_CONSOLE_ERROR = 28444
 
         internal fun parseFirstPickedFileId(raw: String?): String? = raw
             ?.split(",")
             ?.firstNotNullOfOrNull { it.trim().ifEmpty { null } }
+
+        internal fun describeNonOkResolution(
+            resultCode: Int,
+            extractedFailure: Throwable?,
+            isDrivePicker: Boolean = false
+        ): AuthResolutionDiagnostic {
+            if (extractedFailure != null) {
+                val isCancel = extractedFailure is ApiException &&
+                    isCancellationStatusCode(extractedFailure.statusCode)
+                return AuthResolutionDiagnostic(
+                    message = formatAuthorizationError(
+                        error = extractedFailure,
+                        isDrivePicker = isDrivePicker
+                    ),
+                    isUserCancellation = isCancel
+                )
+            }
+            if (resultCode == Activity.RESULT_CANCELED) {
+                return AuthResolutionDiagnostic(
+                    message = canceledMessage(isDrivePicker),
+                    isUserCancellation = true
+                )
+            }
+            val message = if (isDrivePicker) {
+                "La selección de planilla no se completó (resultado $resultCode)."
+            } else {
+                "La autorización con Google no se completó (resultado $resultCode)."
+            }
+            return AuthResolutionDiagnostic(
+                message = message,
+                isUserCancellation = false
+            )
+        }
+
+        fun formatAuthorizationError(error: Throwable, isDrivePicker: Boolean = false): String {
+            if (error is ApiException) {
+                return formatAuthorizationStatus(
+                    statusCode = error.statusCode,
+                    statusMessage = error.status.statusMessage,
+                    isDrivePicker = isDrivePicker
+                )
+            }
+            val detail = error.message?.trim().orEmpty()
+            return if (isDrivePicker) {
+                if (detail.isNotEmpty()) {
+                    "Error al usar Google Drive: $detail"
+                } else {
+                    "Error inesperado al usar Google Drive."
+                }
+            } else {
+                if (detail.isNotEmpty()) {
+                    "Error al autorizar con Google: $detail"
+                } else {
+                    "Error inesperado al autorizar con Google."
+                }
+            }
+        }
+
+        internal fun formatAuthorizationStatus(
+            statusCode: Int,
+            statusMessage: String?,
+            isDrivePicker: Boolean = false
+        ): String {
+            if (isCancellationStatusCode(statusCode)) {
+                return canceledMessage(isDrivePicker)
+            }
+
+            val rawCodeName = CommonStatusCodes.getStatusCodeString(statusCode)
+            val knownCodeName = rawCodeName.takeUnless {
+                it.startsWith("unknown status code:", ignoreCase = true)
+            }
+            val cleanMessage = statusMessage?.trim()?.takeIf {
+                it.isNotEmpty() && !it.equals(knownCodeName, ignoreCase = true)
+            }
+            val detail = listOfNotNull(knownCodeName, cleanMessage).joinToString(" — ")
+            val codeSuffix = if (detail.isNotEmpty()) {
+                "código $statusCode: $detail"
+            } else {
+                "código $statusCode"
+            }
+
+            return when (statusCode) {
+                CommonStatusCodes.DEVELOPER_ERROR,
+                GMS_DEVELOPER_CONSOLE_ERROR ->
+                    "Error de configuración OAuth de Google ($codeSuffix). " +
+                        "Verifica el SHA-1 y el cliente Android en Google Cloud Console."
+
+                CommonStatusCodes.NETWORK_ERROR ->
+                    "Error de red al conectar con Google Play Services (código $statusCode). " +
+                        "Revisa tu conexión e intenta nuevamente."
+
+                CommonStatusCodes.SIGN_IN_REQUIRED,
+                CommonStatusCodes.INVALID_ACCOUNT ->
+                    "No se pudo validar la cuenta de Google seleccionada ($codeSuffix). " +
+                        "Vuelve a iniciar sesión."
+
+                CommonStatusCodes.TIMEOUT,
+                CommonStatusCodes.INTERRUPTED ->
+                    "La autorización con Google tardó demasiado o fue interrumpida " +
+                        "(código $statusCode). Intenta nuevamente."
+
+                CommonStatusCodes.API_NOT_CONNECTED,
+                CommonStatusCodes.REMOTE_EXCEPTION,
+                CommonStatusCodes.CONNECTION_SUSPENDED_DURING_CALL,
+                CommonStatusCodes.RECONNECTION_TIMED_OUT_DURING_UPDATE,
+                CommonStatusCodes.RECONNECTION_TIMED_OUT ->
+                    "Google Play Services no respondió correctamente ($codeSuffix). " +
+                        "Intenta nuevamente."
+
+                else -> {
+                    val action = if (isDrivePicker) {
+                        "abrir Google Drive"
+                    } else {
+                        "autorizar con Google"
+                    }
+                    "Error de Google Play Services al $action ($codeSuffix)."
+                }
+            }
+        }
+
+        private fun isCancellationStatusCode(statusCode: Int): Boolean =
+            statusCode == CommonStatusCodes.CANCELED || statusCode == GMS_SIGN_IN_CANCELLED
+
+        private fun canceledMessage(isDrivePicker: Boolean): String = if (isDrivePicker) {
+            "Selección de planilla cancelada."
+        } else {
+            "Autorización cancelada. Operación detenida."
+        }
     }
 }
+
+data class AuthResolutionDiagnostic(val message: String, val isUserCancellation: Boolean)

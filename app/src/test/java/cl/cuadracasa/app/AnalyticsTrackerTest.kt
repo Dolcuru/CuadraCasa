@@ -47,7 +47,7 @@ class AnalyticsTrackerTest {
                 "demo_mode_started" to emptyMap(),
                 "connect_sheets_clicked" to mapOf("source" to "demo_banner"),
                 "connect_sheets_clicked" to mapOf("source" to "login_screen"),
-                "google_oauth_completed" to emptyMap(),
+                "oauth_sign_in_completed" to emptyMap(),
                 "sheets_linked_success" to mapOf("method" to "create"),
                 "sheets_linked_success" to mapOf("method" to "link"),
                 "csv_guide_opened" to emptyMap(),
@@ -82,5 +82,20 @@ class AnalyticsTrackerTest {
 
         tracker.logCsvGuideOpened()
         assertEquals(listOf("csv_guide_opened" to emptyMap<String, String>()), backend.loggedEvents)
+    }
+
+    @Test
+    fun `ningun evento usa prefijos reservados de Firebase ni excede 40 caracteres`() {
+        val reservedPrefixes = listOf("firebase_", "google_", "ga_")
+        val validPattern = Regex("^[a-zA-Z][a-zA-Z0-9_]{0,39}$")
+
+        AnalyticsEvent.entries.forEach { event ->
+            val name = event.eventName
+            assertTrue("Formato inválido en evento: $name", validPattern.matches(name))
+            assertTrue(
+                "Prefijo reservado por Firebase en evento: $name",
+                reservedPrefixes.none { prefix -> name.startsWith(prefix, ignoreCase = true) }
+            )
+        }
     }
 }

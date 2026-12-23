@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -133,7 +134,21 @@ class MainActivity : ComponentActivity() {
                 ) { activityResult ->
                     if (activityResult.resultCode != RESULT_OK) {
                         onboardingViewModel.clearPendingAuthCallbacks()
-                        snackbarFlow.tryEmit("Autorización cancelada. Operación detenida.")
+                        val diagnostic = googleAuthManager.diagnoseNonOkResolution(
+                            context = this@MainActivity,
+                            resultCode = activityResult.resultCode,
+                            data = activityResult.data,
+                            isDrivePicker = false
+                        )
+                        if (!diagnostic.isUserCancellation) {
+                            Log.w(
+                                TAG,
+                                "OAuth resolution failed " +
+                                    "(resultCode=${activityResult.resultCode}): " +
+                                    diagnostic.message
+                            )
+                        }
+                        snackbarFlow.tryEmit(diagnostic.message)
                         return@rememberLauncherForActivityResult
                     }
 
@@ -156,7 +171,12 @@ class MainActivity : ComponentActivity() {
                         }
                     } catch (e: Exception) {
                         onboardingViewModel.clearPendingAuthCallbacks()
-                        snackbarFlow.tryEmit("Error al procesar autorización: ${e.message}")
+                        val message = GoogleAuthManager.formatAuthorizationError(
+                            error = e,
+                            isDrivePicker = false
+                        )
+                        Log.w(TAG, "OAuth result processing error: $message", e)
+                        snackbarFlow.tryEmit(message)
                     }
                 }
 
@@ -204,9 +224,12 @@ class MainActivity : ComponentActivity() {
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                snackbarFlow.tryEmit(
-                                    "Error al iniciar autorización con Google: ${e.message}"
+                                val message = GoogleAuthManager.formatAuthorizationError(
+                                    error = e,
+                                    isDrivePicker = false
                                 )
+                                Log.w(TAG, "OAuth request error: $message", e)
+                                snackbarFlow.tryEmit(message)
                             }
                         }
                     }
@@ -217,7 +240,21 @@ class MainActivity : ComponentActivity() {
                 ) { activityResult ->
                     if (activityResult.resultCode != RESULT_OK) {
                         onboardingViewModel.clearDrivePickerCallback()
-                        snackbarFlow.tryEmit("Selección de planilla cancelada.")
+                        val diagnostic = googleAuthManager.diagnoseNonOkResolution(
+                            context = this@MainActivity,
+                            resultCode = activityResult.resultCode,
+                            data = activityResult.data,
+                            isDrivePicker = true
+                        )
+                        if (!diagnostic.isUserCancellation) {
+                            Log.w(
+                                TAG,
+                                "Drive picker resolution failed " +
+                                    "(resultCode=${activityResult.resultCode}): " +
+                                    diagnostic.message
+                            )
+                        }
+                        snackbarFlow.tryEmit(diagnostic.message)
                         return@rememberLauncherForActivityResult
                     }
 
@@ -238,9 +275,12 @@ class MainActivity : ComponentActivity() {
                         }
                     } catch (e: Exception) {
                         onboardingViewModel.clearDrivePickerCallback()
-                        snackbarFlow.tryEmit(
-                            "Error al recibir la planilla desde Google Drive: ${e.message}"
+                        val message = GoogleAuthManager.formatAuthorizationError(
+                            error = e,
+                            isDrivePicker = true
                         )
+                        Log.w(TAG, "Drive picker result error: $message", e)
+                        snackbarFlow.tryEmit(message)
                     }
                 }
 
@@ -287,9 +327,12 @@ class MainActivity : ComponentActivity() {
                             throw e
                         } catch (e: Exception) {
                             onboardingViewModel.clearDrivePickerCallback()
-                            snackbarFlow.tryEmit(
-                                "Error al abrir Google Drive: ${e.message}"
+                            val message = GoogleAuthManager.formatAuthorizationError(
+                                error = e,
+                                isDrivePicker = true
                             )
+                            Log.w(TAG, "Drive picker request error: $message", e)
+                            snackbarFlow.tryEmit(message)
                         }
                     }
                 }
@@ -386,6 +429,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val TAG = "MainActivity"
         internal const val ACTION_SHORTCUT = "cl.cuadracasa.app.ACTION_SHORTCUT"
         internal const val EXTRA_SHORTCUT_TARGET = "shortcut_target"
     }

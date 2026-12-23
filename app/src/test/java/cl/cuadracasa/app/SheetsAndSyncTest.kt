@@ -21,6 +21,7 @@ import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
+import com.google.api.services.sheets.v4.model.ValueRange
 import java.io.IOException
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CancellationException
@@ -413,5 +414,25 @@ class SheetsAndSyncTest {
             "ALTER TABLE pending_movimientos_new RENAME TO pending_movimientos",
             executedSql[3]
         )
+    }
+
+    @Test
+    fun `GoogleApiProvider construye clientes Sheets y Drive con google-http-client 2x`() {
+        val gsonFactory = GsonFactory.getDefaultInstance()
+        val provider = GoogleApiProvider(NetHttpTransport(), gsonFactory)
+
+        val sheets = provider.sheets("test-token")
+        val drive = provider.drive("test-token")
+
+        assertEquals("CuadraCasa", sheets.applicationName)
+        assertEquals("CuadraCasa", drive.applicationName)
+
+        val payload = ValueRange().setRange("Movimientos!A1:B2").setValues(
+            listOf(listOf("2026-12-22", "Supermercado"))
+        )
+        val json = gsonFactory.toString(payload)
+        val decoded = gsonFactory.fromString(json, ValueRange::class.java)
+        assertEquals("Movimientos!A1:B2", decoded.range)
+        assertEquals(listOf(listOf("2026-12-22", "Supermercado")), decoded.getValues())
     }
 }

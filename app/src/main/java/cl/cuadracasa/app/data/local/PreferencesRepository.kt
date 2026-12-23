@@ -1,6 +1,7 @@
 package cl.cuadracasa.app.data.local
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -50,7 +51,11 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
             stringSetPreferencesKey("enabled_bank_notification_ids")
         val LAST_MODO_REPARTO = stringPreferencesKey("last_modo_reparto")
         val EXPENSE_TEMPLATES_JSON = stringPreferencesKey("expense_templates_json")
+        val EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON =
+            stringPreferencesKey("expense_templates_by_household_json")
         val CATEGORY_HISTORY_JSON = stringPreferencesKey("category_history_json")
+        val CATEGORY_HISTORY_BY_HOUSEHOLD_JSON =
+            stringPreferencesKey("category_history_by_household_json")
         val SAVED_HOUSEHOLDS_JSON = stringPreferencesKey("saved_households_json")
         val LAYOUT_CONFIG_JSON = stringPreferencesKey("layout_config_json")
         val ANALYTICS_ENABLED = booleanPreferencesKey("analytics_enabled")
@@ -92,10 +97,10 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         }
     }
     val expenseTemplatesFlow: Flow<List<GastoPlantilla>> = dataStore.data.map { prefs ->
-        parseExpenseTemplates(prefs[Keys.EXPENSE_TEMPLATES_JSON].orEmpty())
+        resolveExpenseTemplatesForActiveHousehold(prefs)
     }
     val categoryHistoryFlow: Flow<Map<String, String>> = dataStore.data.map { prefs ->
-        parseCategoryHistory(prefs[Keys.CATEGORY_HISTORY_JSON].orEmpty())
+        resolveCategoryHistoryForActiveHousehold(prefs)
     }
     val layoutConfigFlow: Flow<AppLayoutConfig> = dataStore.data.map { prefs ->
         parseLayoutConfig(prefs[Keys.LAYOUT_CONFIG_JSON].orEmpty())
@@ -124,6 +129,9 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         if (cleanId.isBlank()) return
         dataStore.edit { prefs ->
             val previousId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+            if (previousId.isNotBlank() && previousId != cleanId) {
+                migrateLegacyHouseholdDataIfNeeded(prefs, previousId)
+            }
             val stored = parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty())
             val withPrevious = HogarOrigen.ensureActiveIncluded(stored, previousId)
             val updated = HogarOrigen.upsert(
@@ -158,6 +166,9 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
             val ensured = HogarOrigen.ensureActiveIncluded(stored, activeId)
             val updated = HogarOrigen.remove(ensured, cleanId, activeId)
             prefs[Keys.SAVED_HOUSEHOLDS_JSON] = serializeSavedHouseholds(updated)
+            if (cleanId != activeId && updated.size < ensured.size) {
+                removeScopedHouseholdData(prefs, cleanId)
+            }
         }
     }
 
@@ -234,21 +245,45 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
 
     suspend fun saveExpenseTemplate(plantilla: GastoPlantilla) {
         dataStore.edit { prefs ->
-            val current = parseExpenseTemplates(prefs[Keys.EXPENSE_TEMPLATES_JSON].orEmpty())
+            val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+            if (activeId.isNotBlank()) {
+                migrateLegacyHouseholdDataIfNeeded(prefs, activeId)
+            }
+            val scopeKey = activeId.ifBlank { LOCAL_SCOPE_KEY }
+            val byHousehold = parseExpenseTemplatesByHousehold(
+                prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON].orEmpty()
+            ).toMutableMap()
+            val current = byHousehold[scopeKey].orEmpty()
             val filtered = current.filterNot {
                 it.id == plantilla.id ||
                     it.descripcion.equals(plantilla.descripcion, ignoreCase = true)
             }
             val updated = (listOf(plantilla) + filtered).take(MAX_EXPENSE_TEMPLATES)
-            prefs[Keys.EXPENSE_TEMPLATES_JSON] = serializeExpenseTemplates(updated)
+            byHousehold[scopeKey] = updated
+            prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON] =
+                serializeExpenseTemplatesByHousehold(byHousehold)
         }
     }
 
     suspend fun deleteExpenseTemplate(templateId: String) {
         dataStore.edit { prefs ->
-            val current = parseExpenseTemplates(prefs[Keys.EXPENSE_TEMPLATES_JSON].orEmpty())
+            val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+            if (activeId.isNotBlank()) {
+                migrateLegacyHouseholdDataIfNeeded(prefs, activeId)
+            }
+            val scopeKey = activeId.ifBlank { LOCAL_SCOPE_KEY }
+            val byHousehold = parseExpenseTemplatesByHousehold(
+                prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON].orEmpty()
+            ).toMutableMap()
+            val current = byHousehold[scopeKey].orEmpty()
             val updated = current.filterNot { it.id == templateId }
-            prefs[Keys.EXPENSE_TEMPLATES_JSON] = serializeExpenseTemplates(updated)
+            if (updated.isEmpty()) {
+                byHousehold.remove(scopeKey)
+            } else {
+                byHousehold[scopeKey] = updated
+            }
+            prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON] =
+                serializeExpenseTemplatesByHousehold(byHousehold)
         }
     }
 
@@ -257,7 +292,15 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         val cleanCategory = category.trim()
         if (key.length < 3 || cleanCategory.isBlank()) return
         dataStore.edit { prefs ->
-            val current = parseCategoryHistory(prefs[Keys.CATEGORY_HISTORY_JSON].orEmpty())
+            val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+            if (activeId.isNotBlank()) {
+                migrateLegacyHouseholdDataIfNeeded(prefs, activeId)
+            }
+            val scopeKey = activeId.ifBlank { LOCAL_SCOPE_KEY }
+            val byHousehold = parseCategoryHistoryByHousehold(
+                prefs[Keys.CATEGORY_HISTORY_BY_HOUSEHOLD_JSON].orEmpty()
+            ).toMutableMap()
+            val current = byHousehold[scopeKey].orEmpty()
             val updated = LinkedHashMap<String, String>(current.size + 1)
             for ((k, v) in current) {
                 if (k != key) {
@@ -269,77 +312,100 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
                 val oldestKey = updated.keys.firstOrNull() ?: break
                 updated.remove(oldestKey)
             }
-            prefs[Keys.CATEGORY_HISTORY_JSON] = serializeCategoryHistory(updated)
+            byHousehold[scopeKey] = updated
+            prefs[Keys.CATEGORY_HISTORY_BY_HOUSEHOLD_JSON] =
+                serializeCategoryHistoryByHousehold(byHousehold)
         }
     }
 
-    private fun parseCategoryHistory(raw: String): Map<String, String> {
-        if (raw.isBlank()) return emptyMap()
-        return runCatching {
-            val obj = JsonParser.parseString(raw).asJsonObject
-            val result = LinkedHashMap<String, String>()
-            for ((key, element) in obj.entrySet()) {
-                val value = element?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
-                if (key.isNotBlank() && value.isNotBlank()) {
-                    result[key] = value
+    private fun resolveExpenseTemplatesForActiveHousehold(
+        prefs: Preferences
+    ): List<GastoPlantilla> {
+        val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+        val byHousehold = parseExpenseTemplatesByHousehold(
+            prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON].orEmpty()
+        )
+        if (activeId.isBlank()) {
+            return byHousehold[LOCAL_SCOPE_KEY].orEmpty()
+        }
+        val scoped = byHousehold[activeId]
+        if (scoped != null) return scoped
+        if (byHousehold.keys.none { it != LOCAL_SCOPE_KEY }) {
+            return parseExpenseTemplates(prefs[Keys.EXPENSE_TEMPLATES_JSON].orEmpty())
+        }
+        return emptyList()
+    }
+
+    private fun resolveCategoryHistoryForActiveHousehold(prefs: Preferences): Map<String, String> {
+        val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+        val byHousehold = parseCategoryHistoryByHousehold(
+            prefs[Keys.CATEGORY_HISTORY_BY_HOUSEHOLD_JSON].orEmpty()
+        )
+        if (activeId.isBlank()) {
+            return byHousehold[LOCAL_SCOPE_KEY].orEmpty()
+        }
+        val scoped = byHousehold[activeId]
+        if (scoped != null) return scoped
+        if (byHousehold.keys.none { it != LOCAL_SCOPE_KEY }) {
+            return parseCategoryHistory(prefs[Keys.CATEGORY_HISTORY_JSON].orEmpty())
+        }
+        return emptyMap()
+    }
+
+    private fun migrateLegacyHouseholdDataIfNeeded(
+        prefs: MutablePreferences,
+        targetSpreadsheetId: String
+    ) {
+        val legacyTemplatesRaw = prefs[Keys.EXPENSE_TEMPLATES_JSON].orEmpty()
+        if (legacyTemplatesRaw.isNotBlank()) {
+            val byHousehold = parseExpenseTemplatesByHousehold(
+                prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON].orEmpty()
+            ).toMutableMap()
+            if (byHousehold.keys.none { it != LOCAL_SCOPE_KEY }) {
+                val legacyTemplates = parseExpenseTemplates(legacyTemplatesRaw)
+                if (legacyTemplates.isNotEmpty()) {
+                    byHousehold[targetSpreadsheetId] = legacyTemplates
+                    prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON] =
+                        serializeExpenseTemplatesByHousehold(byHousehold)
                 }
             }
-            result
-        }.getOrDefault(emptyMap())
-    }
-
-    private fun serializeCategoryHistory(history: Map<String, String>): String {
-        val obj = JsonObject()
-        history.forEach { (key, value) ->
-            obj.addProperty(key, value)
+            prefs.remove(Keys.EXPENSE_TEMPLATES_JSON)
         }
-        return obj.toString()
-    }
 
-    private fun parseExpenseTemplates(raw: String): List<GastoPlantilla> {
-        if (raw.isBlank()) return emptyList()
-        return runCatching {
-            val array = JsonParser.parseString(raw).asJsonArray
-            array.mapNotNull { element ->
-                val obj = element.asJsonObject
-                val id = obj.get("id")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
-                val desc = obj.get("descripcion")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                    .orEmpty()
-                val cat = obj.get("categoria")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                    .orEmpty()
-                val monto = obj.get("montoOriginal")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0
-                if (id.isBlank() || desc.isBlank() || monto <= 0.0) return@mapNotNull null
-                val moneda = obj.get("moneda")?.takeIf { !it.isJsonNull }?.asString
-                    ?: Moneda.CLP.code
-                val modo = obj.get("modoReparto")?.takeIf { !it.isJsonNull }?.asString
-                    ?: ModoReparto.PERSONAL.sheetValue
-                GastoPlantilla(
-                    id = id,
-                    descripcion = desc,
-                    categoria = cat,
-                    moneda = moneda,
-                    montoOriginal = monto,
-                    modoReparto = modo
-                )
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    private fun serializeExpenseTemplates(templates: List<GastoPlantilla>): String {
-        val array = JsonArray()
-        templates.forEach { t ->
-            array.add(
-                JsonObject().apply {
-                    addProperty("id", t.id)
-                    addProperty("descripcion", t.descripcion)
-                    addProperty("categoria", t.categoria)
-                    addProperty("moneda", t.moneda)
-                    addProperty("montoOriginal", t.montoOriginal)
-                    addProperty("modoReparto", t.modoReparto)
+        val legacyHistoryRaw = prefs[Keys.CATEGORY_HISTORY_JSON].orEmpty()
+        if (legacyHistoryRaw.isNotBlank()) {
+            val byHousehold = parseCategoryHistoryByHousehold(
+                prefs[Keys.CATEGORY_HISTORY_BY_HOUSEHOLD_JSON].orEmpty()
+            ).toMutableMap()
+            if (byHousehold.keys.none { it != LOCAL_SCOPE_KEY }) {
+                val legacyHistory = parseCategoryHistory(legacyHistoryRaw)
+                if (legacyHistory.isNotEmpty()) {
+                    byHousehold[targetSpreadsheetId] = legacyHistory
+                    prefs[Keys.CATEGORY_HISTORY_BY_HOUSEHOLD_JSON] =
+                        serializeCategoryHistoryByHousehold(byHousehold)
                 }
-            )
+            }
+            prefs.remove(Keys.CATEGORY_HISTORY_JSON)
         }
-        return array.toString()
+    }
+
+    private fun removeScopedHouseholdData(prefs: MutablePreferences, spreadsheetId: String) {
+        val templatesRaw = prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON].orEmpty()
+        if (templatesRaw.isNotBlank()) {
+            val byHousehold = parseExpenseTemplatesByHousehold(templatesRaw).toMutableMap()
+            if (byHousehold.remove(spreadsheetId) != null) {
+                prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON] =
+                    serializeExpenseTemplatesByHousehold(byHousehold)
+            }
+        }
+        val historyRaw = prefs[Keys.CATEGORY_HISTORY_BY_HOUSEHOLD_JSON].orEmpty()
+        if (historyRaw.isNotBlank()) {
+            val byHousehold = parseCategoryHistoryByHousehold(historyRaw).toMutableMap()
+            if (byHousehold.remove(spreadsheetId) != null) {
+                prefs[Keys.CATEGORY_HISTORY_BY_HOUSEHOLD_JSON] =
+                    serializeCategoryHistoryByHousehold(byHousehold)
+            }
+        }
     }
 
     suspend fun getCachedMembers(): List<Integrante> {
@@ -380,6 +446,10 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
     /** Elimina los datos de sesión y planilla conservando preferencias de dispositivo como el tema. */
     suspend fun clearSession() {
         dataStore.edit { prefs ->
+            val previousId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+            if (previousId.isNotBlank()) {
+                migrateLegacyHouseholdDataIfNeeded(prefs, previousId)
+            }
             prefs.remove(Keys.SPREADSHEET_ID)
             prefs.remove(Keys.SAVED_HOUSEHOLDS_JSON)
             prefs.remove(Keys.USER_EMAIL)
@@ -398,6 +468,131 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
     companion object {
         private const val MAX_EXPENSE_TEMPLATES = 15
         private const val MAX_CATEGORY_HISTORY = 100
+        internal const val LOCAL_SCOPE_KEY = "__local__"
+
+        internal fun parseCategoryHistory(raw: String): Map<String, String> {
+            if (raw.isBlank()) return emptyMap()
+            return runCatching {
+                parseCategoryHistoryObject(JsonParser.parseString(raw).asJsonObject)
+            }.getOrDefault(emptyMap())
+        }
+
+        internal fun parseCategoryHistoryByHousehold(
+            raw: String
+        ): Map<String, Map<String, String>> {
+            if (raw.isBlank()) return emptyMap()
+            return runCatching {
+                val root = JsonParser.parseString(raw).asJsonObject
+                val result = LinkedHashMap<String, Map<String, String>>()
+                for ((houseId, element) in root.entrySet()) {
+                    val cleanId = houseId.trim()
+                    if (cleanId.isBlank() || element == null || !element.isJsonObject) continue
+                    val map = parseCategoryHistoryObject(element.asJsonObject)
+                    if (map.isNotEmpty()) {
+                        result[cleanId] = map
+                    }
+                }
+                result
+            }.getOrDefault(emptyMap())
+        }
+
+        internal fun serializeCategoryHistoryByHousehold(
+            byHousehold: Map<String, Map<String, String>>
+        ): String {
+            val root = JsonObject()
+            byHousehold.forEach { (houseId, history) ->
+                if (houseId.isBlank() || history.isEmpty()) return@forEach
+                val obj = JsonObject()
+                history.forEach { (key, value) -> obj.addProperty(key, value) }
+                root.add(houseId, obj)
+            }
+            return root.toString()
+        }
+
+        private fun parseCategoryHistoryObject(obj: JsonObject): Map<String, String> {
+            val result = LinkedHashMap<String, String>()
+            for ((key, element) in obj.entrySet()) {
+                val value = element?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                if (key.isNotBlank() && value.isNotBlank()) {
+                    result[key] = value
+                }
+            }
+            return result
+        }
+
+        internal fun parseExpenseTemplates(raw: String): List<GastoPlantilla> {
+            if (raw.isBlank()) return emptyList()
+            return runCatching {
+                parseExpenseTemplatesArray(JsonParser.parseString(raw).asJsonArray)
+            }.getOrDefault(emptyList())
+        }
+
+        internal fun parseExpenseTemplatesByHousehold(
+            raw: String
+        ): Map<String, List<GastoPlantilla>> {
+            if (raw.isBlank()) return emptyMap()
+            return runCatching {
+                val root = JsonParser.parseString(raw).asJsonObject
+                val result = LinkedHashMap<String, List<GastoPlantilla>>()
+                for ((houseId, element) in root.entrySet()) {
+                    val cleanId = houseId.trim()
+                    if (cleanId.isBlank() || element == null || !element.isJsonArray) continue
+                    val templates = parseExpenseTemplatesArray(element.asJsonArray)
+                    if (templates.isNotEmpty()) {
+                        result[cleanId] = templates
+                    }
+                }
+                result
+            }.getOrDefault(emptyMap())
+        }
+
+        internal fun serializeExpenseTemplatesByHousehold(
+            byHousehold: Map<String, List<GastoPlantilla>>
+        ): String {
+            val root = JsonObject()
+            byHousehold.forEach { (houseId, templates) ->
+                if (houseId.isBlank() || templates.isEmpty()) return@forEach
+                val array = JsonArray()
+                templates.forEach { t ->
+                    array.add(
+                        JsonObject().apply {
+                            addProperty("id", t.id)
+                            addProperty("descripcion", t.descripcion)
+                            addProperty("categoria", t.categoria)
+                            addProperty("moneda", t.moneda)
+                            addProperty("montoOriginal", t.montoOriginal)
+                            addProperty("modoReparto", t.modoReparto)
+                        }
+                    )
+                }
+                root.add(houseId, array)
+            }
+            return root.toString()
+        }
+
+        private fun parseExpenseTemplatesArray(array: JsonArray): List<GastoPlantilla> =
+            array.mapNotNull { element ->
+                val obj = element.asJsonObject
+                val id = obj.get("id")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                val desc = obj.get("descripcion")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                    .orEmpty()
+                val cat = obj.get("categoria")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                    .orEmpty()
+                val monto = obj.get("montoOriginal")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0
+                if (id.isBlank() || desc.isBlank() || monto <= 0.0) return@mapNotNull null
+                val moneda = obj.get("moneda")?.takeIf { !it.isJsonNull }?.asString
+                    ?: Moneda.CLP.code
+                val modo = obj.get("modoReparto")?.takeIf { !it.isJsonNull }?.asString
+                    ?: ModoReparto.PERSONAL.sheetValue
+                GastoPlantilla(
+                    id = id,
+                    descripcion = desc,
+                    categoria = cat,
+                    moneda = moneda,
+                    montoOriginal = monto,
+                    modoReparto = modo
+                )
+            }
 
         internal fun parseSavedHouseholds(raw: String): List<HogarOrigen> {
             if (raw.isBlank()) return emptyList()

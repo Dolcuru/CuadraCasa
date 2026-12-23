@@ -96,7 +96,7 @@ Configuración exacta correspondiente a la analítica anónima mínima con Fireb
   1. **Actividad en la app → Interacciones con la app**
      - Recopilado: **Sí** · Compartido: **No** · Efímero: **No** · Opcional: **Sí** (el usuario puede desactivarlo en Ajustes).
      - Finalidad: **Estadísticas (Analytics)** únicamente.
-     - Qué mide exactamente: 7 eventos anónimos de navegación del embudo (`onboarding_carousel_completed`, `demo_mode_started`, `connect_sheets_clicked`, `google_oauth_completed`, `sheets_linked_success`, `csv_guide_opened`, `notifications_optin_enabled`), p. ej. cuántos usuarios pasan del modo de ejemplo a conectar su Google Sheets. Nunca incluye montos, comercios, correos ni IDs de planilla.
+     - Qué mide exactamente: 7 eventos anónimos de navegación del embudo (`onboarding_carousel_completed`, `demo_mode_started`, `connect_sheets_clicked`, `oauth_sign_in_completed`, `sheets_linked_success`, `csv_guide_opened`, `notifications_optin_enabled`), p. ej. cuántos usuarios pasan del modo de ejemplo a conectar su Google Sheets. Nunca incluye montos, comercios, correos ni IDs de planilla.
   2. **ID de dispositivo u otros IDs**
      - Recopilado: **Sí** (App Instance ID técnico interno de Firebase Analytics; `AD_ID` y `SSAID` están desactivados y `com.google.android.gms.permission.AD_ID` se elimina del manifiesto) · Compartido: **No** · Opcional: **Sí**.
      - Finalidad: **Estadísticas (Analytics)** únicamente.

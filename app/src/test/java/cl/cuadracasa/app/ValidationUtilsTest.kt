@@ -1,10 +1,14 @@
 package cl.cuadracasa.app
 
+import android.app.Activity
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
 import cl.cuadracasa.app.data.auth.TokenRepository
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Status
 import com.google.api.client.http.javanet.NetHttpTransport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -121,5 +125,75 @@ class ValidationUtilsTest {
         )
         assertNull(GoogleAuthManager.parseFirstPickedFileId(null))
         assertNull(GoogleAuthManager.parseFirstPickedFileId("  ,  "))
+    }
+
+    @Test
+    fun `describeNonOkResolution diferencia cancelacion de usuario vs error real OAuth`() {
+        val plainCancel = GoogleAuthManager.describeNonOkResolution(
+            resultCode = Activity.RESULT_CANCELED,
+            extractedFailure = null
+        )
+        assertTrue(plainCancel.isUserCancellation)
+        assertEquals("Autorización cancelada. Operación detenida.", plainCancel.message)
+
+        val driveCancel = GoogleAuthManager.describeNonOkResolution(
+            resultCode = Activity.RESULT_CANCELED,
+            extractedFailure = ApiException(Status(CommonStatusCodes.CANCELED)),
+            isDrivePicker = true
+        )
+        assertTrue(driveCancel.isUserCancellation)
+        assertEquals("Selección de planilla cancelada.", driveCancel.message)
+
+        val devError = GoogleAuthManager.describeNonOkResolution(
+            resultCode = Activity.RESULT_CANCELED,
+            extractedFailure = ApiException(Status(CommonStatusCodes.DEVELOPER_ERROR))
+        )
+        assertFalse(devError.isUserCancellation)
+        assertTrue(devError.message.contains("10"))
+        assertTrue(devError.message.contains("SHA-1"))
+
+        val consoleError = GoogleAuthManager.describeNonOkResolution(
+            resultCode = Activity.RESULT_CANCELED,
+            extractedFailure = ApiException(
+                Status(
+                    GoogleAuthManager.GMS_DEVELOPER_CONSOLE_ERROR,
+                    "Developer console is not set up correctly."
+                )
+            )
+        )
+        assertFalse(consoleError.isUserCancellation)
+        assertTrue(consoleError.message.contains("28444"))
+        assertTrue(consoleError.message.contains("Developer console"))
+        assertFalse(consoleError.message.contains("unknown status code"))
+
+        val networkError = GoogleAuthManager.describeNonOkResolution(
+            resultCode = Activity.RESULT_CANCELED,
+            extractedFailure = ApiException(Status(CommonStatusCodes.NETWORK_ERROR))
+        )
+        assertFalse(networkError.isUserCancellation)
+        assertTrue(networkError.message.contains("código 7"))
+
+        val unexpectedResult = GoogleAuthManager.describeNonOkResolution(
+            resultCode = 42,
+            extractedFailure = null
+        )
+        assertFalse(unexpectedResult.isUserCancellation)
+        assertTrue(unexpectedResult.message.contains("42"))
+    }
+
+    @Test
+    fun `formatAuthorizationError maneja excepciones genericas y de Play Services`() {
+        val gmsError = GoogleAuthManager.formatAuthorizationError(
+            ApiException(Status(CommonStatusCodes.INTERNAL_ERROR, "Fallo interno"))
+        )
+        assertTrue(gmsError.contains("8"))
+        assertTrue(gmsError.contains("INTERNAL_ERROR"))
+        assertTrue(gmsError.contains("Fallo interno"))
+
+        val genericDriveError = GoogleAuthManager.formatAuthorizationError(
+            IllegalStateException("Sin conexión"),
+            isDrivePicker = true
+        )
+        assertEquals("Error al usar Google Drive: Sin conexión", genericDriveError)
     }
 }
