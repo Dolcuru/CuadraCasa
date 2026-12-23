@@ -17,6 +17,7 @@ local.properties
 /.impeccable/
 /app/release/
 /app/google-services.json
+__pycache__/
 *.apk
 *.aab
 *.jks

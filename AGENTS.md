@@ -22,6 +22,10 @@
 - Preferir cambios mínimos y completos (estilo `ponytail`): 0 warnings de Kotlin, 0 errores `ktlint`, pruebas unitarias para lógica nueva no trivial.
 
 ## Git y privacidad
-- Nunca commitear `.idea/*`, `local.properties`, `*.apk`, `*.aab` ni keystores.
+- Nunca commitear `.idea/*`, `local.properties`, `app/google-services.json`, `*.apk`, `*.aab` ni keystores.
 - Nunca subir commits, tags ni publicar releases sin confirmación explícita del usuario.
 - No incluir PII de pruebas reales en código ni en tests.
+
+## Seguimiento y pendientes
+- Revisar [PENDIENTES.md](PENDIENTES.md) al planificar nuevas iteraciones y actualizarlo al cerrar hitos o releases.
+

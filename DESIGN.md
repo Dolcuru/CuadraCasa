@@ -15,7 +15,7 @@
 
 ## 2. Sistema de Color y Semántica Financiera
 
-Definido en `ui/theme/Color.kt` y `ui/theme/Theme.kt`. Todos los pares texto/fondo cumplen contraste **WCAG AA (>= 4.5:1 en texto normal, >= 3:1 en texto grande e íconos)**.
+Definido en `app/src/main/java/cl/cuadracasa/app/ui/theme/Color.kt` y `app/src/main/java/cl/cuadracasa/app/ui/theme/Theme.kt`. Todos los pares texto/fondo cumplen contraste **WCAG AA (>= 4.5:1 en texto normal, >= 3:1 en texto grande e íconos)**.
 
 ### 2.1 Paleta de Marca y Neutrales (Tintados con subtono verde-pizarra, nunca gris puro)
 
@@ -57,7 +57,7 @@ Nunca codificar colores de estado a mano (`Color(0xFF...)`) dentro de pantallas.
 
 ## 3. Tipografía y Cifras Financieras
 
-Definida en `ui/theme/Type.kt` usando **Plus Jakarta Sans** empaquetada localmente (`res/font/plus_jakarta_sans_*.ttf` en pesos `400`, `500`, `600`, `700`).
+Definida en `app/src/main/java/cl/cuadracasa/app/ui/theme/Type.kt` usando **Plus Jakarta Sans** empaquetada localmente (`app/src/main/res/font/plus_jakarta_sans_*.ttf` en pesos `400`, `500`, `600`, `700`).
 
 ### 3.1 Cifras Tabulares (`tnum`) Globales
 - Los 15 estilos de `CuadraCasaTypography` incluyen `fontFeatureSettings = "tnum"`.
@@ -150,7 +150,7 @@ CuadraCasa usa **elevación tonal sin sombras** (`defaultElevation = 0.dp`) y ev
 - La tira de utilidades (`SmartUtilityStrip`) **solo se renderiza si hay al menos un estado accionable** (pendientes de sincronizar, error de sync, saldo personal, tipo de cambio USD o acción contextual como *Copiar mes anterior* en Presupuesto).
 
 ### 6.3 Iconografía Ligera
-- Usar exclusivamente `material-icons-core` (`androidx.compose.material.icons.*`) para íconos estándar de navegación/CRUD y `CuadraCasaIcons` (`ui/theme/CuadraCasaIcons.kt`) para los 25 vectores de dominio.
+- Usar exclusivamente `material-icons-core` (`androidx.compose.material.icons.*`) para íconos estándar de navegación/CRUD y `CuadraCasaIcons` (`app/src/main/java/cl/cuadracasa/app/ui/theme/CuadraCasaIcons.kt`) para los 25 vectores de dominio.
 - **Prohibido reintroducir `material-icons-extended`** (impacta severamente el tamaño del APK y los tiempos de compilación). Si se necesita un ícono nuevo que no esté en `core`, añadir su `ImageVector` puntual en `CuadraCasaIcons.kt`.
 - Marca visual en onboarding y sitio web (`docs/logo.svg`): vector geométrico limpio `ic_login_brand_mark.xml` (sin pixel-art ni bitmaps rasterizados).
 
