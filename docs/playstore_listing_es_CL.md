@@ -34,7 +34,7 @@ Editar una planilla de Excel o Google Sheets en el celular es lento, incómodo y
 
 CuadraCasa une lo mejor de ambos mundos: la rapidez de una app nativa en tu bolsillo con la libertad y transparencia de guardar todos tus datos en tu propio Google Sheets, sin pedirte jamás claves bancarias.
 
-¿QUÉ INCLUYE CUADRACASA v2.1?
+¿QUÉ INCLUYE CUADRACASA v2.2?
 
 • Explora antes de conectar tu cuenta
 Prueba la app con un modo de ejemplo local (sin iniciar sesión ni tocar tu Drive) para ver el resumen de 12 meses, presupuestos y saldos antes de crear o vincular tu planilla.
@@ -45,8 +45,8 @@ Toma una foto, elige una imagen o comparte un PDF hacia CuadraCasa. Se analiza 1
 • Alertas locales de 9 bancos y fintech chilenos (opcional)
 Actívalo solo si quieres en Ajustes: captura avisos de compra de Itaú, BCI, Banco de Chile, Santander, BancoEstado, Falabella, Scotiabank, MACH y Tenpo para sugerirte rellenar el gasto. Apagado por defecto, 100% local y sin entregar claves bancarias.
 
-• Importación de cartolas (PDF Itaú y CSV otros bancos)
-Sube cartolas en PDF nativo de Banco Itaú o archivos CSV de BCI, Santander, Banco de Chile, BancoEstado, Falabella, Scotiabank y más (con guía paso a paso integrada). El soporte de PDF nativo para otros bancos está en desarrollo y se incluirá en futuras actualizaciones. Omite pagos de tarjeta, traspasos propios y duplicados.
+• Importación de cartolas (PDF Itaú/BCI y CSV otros bancos)
+Sube cartolas en PDF nativo de Banco Itaú o Banco BCI (Tarjeta de Crédito y Cuenta Corriente), o archivos CSV de Santander, Banco de Chile, BancoEstado, Falabella, Scotiabank y más (con guía paso a paso integrada). El soporte de PDF nativo para otros bancos está en desarrollo y se incluirá en futuras actualizaciones. Omite pagos de tarjeta, traspasos propios y duplicados.
 
 • Liquidación del hogar y balance personal
 Divide gastos en partes iguales, por porcentaje o individuales entre hasta 11 integrantes y administra múltiples hogares. Ve en un segundo cuánto pagó cada persona, tu balance personal y qué transferencias saldan el mes.
@@ -59,7 +59,7 @@ Modo offline-first (registra sin señal en el supermercado o el metro y sincroni
 
 PRIVACIDAD SIN LETRA CHICA
 
-• Cero servidores propios: no copiamos ni almacenamos tus finanzas en infraestructura externa. Todo vive en las 4 hojas de tu Google Sheets (Movimientos, Presupuesto, Liquidacion y Configuracion).
+• Cero servidores propios: no copiamos ni almacenamos tus finanzas en infraestructura externa. Todo vive en tu propio Google Sheets (Movimientos, Presupuesto, Liquidacion, Configuracion y pestañas Historico_YYYY si archivas años cerrados).
 • Permiso mínimo drive.file: CuadraCasa solo ve las planillas que tú creas o eliges mediante Google Drive Picker, nunca otros archivos de tu Drive.
 • Notificaciones 100% opcionales: nunca se piden al iniciar sesión, vienen apagadas por defecto y descartan al instante mensajes, correos y claves OTP.
 
@@ -75,13 +75,14 @@ CuadraCasa es una app nativa de Android actualmente en prueba abierta gratuita (
 ## 4. Notas de la versión / What's New (máx. 500 caracteres)
 
 ```text
-Novedades en v2.1.2:
-• Ajustes visuales en el banner del modo de ejemplo local y en las vistas previas de bienvenida.
-• Nuevo control en Ajustes para gestionar estadísticas anónimas mínimas de navegación (sin datos financieros, sin correos ni publicidad) para mejorar el onboarding.
-• Mantiene guía CSV integrada (BCI, Santander, Banco de Chile, BancoEstado, Falabella y Scotiabank), PDF nativo Itaú y mayor transparencia en drive.file y alertas bancarias opcionales.
+Novedades en v2.2.0:
+• Importación de cartolas PDF nativa para Banco BCI (Tarjeta de Crédito y Cuenta Corriente), además de Banco Itaú y CSV para otros bancos.
+• Archivado histórico de años cerrados en Ajustes → Mantenimiento e historial (pestañas Historico_YYYY) sin perder registros ni descuadrar saldos.
+• Plantillas rápidas e historial de categorías separados por casa/planilla.
+• Mejor diagnóstico ante errores de autorización de Google y ajustes de rendimiento y estabilidad.
 ```
 
-- **Largo:** 467 / 500 caracteres.
+- **Largo:** 481 / 500 caracteres.
 
 ---
 

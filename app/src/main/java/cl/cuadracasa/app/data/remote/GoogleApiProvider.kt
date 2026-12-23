@@ -19,15 +19,20 @@ class GoogleApiProvider @Inject constructor(
     private val httpTransport: NetHttpTransport,
     private val gsonFactory: GsonFactory
 ) {
-    private fun bearerInitializer(accessToken: String): HttpRequestInitializer =
-        HttpRequestInitializer { request ->
-            request.connectTimeout = Constants.HTTP_CONNECT_TIMEOUT_MS
-            request.readTimeout = Constants.HTTP_READ_TIMEOUT_MS
-            request.headers.authorization = "Bearer $accessToken"
-        }
+    private fun bearerInitializer(
+        accessToken: String,
+        readTimeoutMs: Int = Constants.HTTP_SHEETS_READ_TIMEOUT_MS
+    ): HttpRequestInitializer = HttpRequestInitializer { request ->
+        request.connectTimeout = Constants.HTTP_CONNECT_TIMEOUT_MS
+        request.readTimeout = readTimeoutMs
+        request.headers.authorization = "Bearer $accessToken"
+    }
 
-    fun sheets(accessToken: String): Sheets =
-        Sheets.Builder(httpTransport, gsonFactory, bearerInitializer(accessToken))
+    fun sheets(
+        accessToken: String,
+        readTimeoutMs: Int = Constants.HTTP_SHEETS_READ_TIMEOUT_MS
+    ): Sheets =
+        Sheets.Builder(httpTransport, gsonFactory, bearerInitializer(accessToken, readTimeoutMs))
             .setApplicationName(Constants.APP_NAME)
             .build()
 

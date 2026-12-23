@@ -23,16 +23,16 @@ class StatementImportTest {
     fun `parsea TC Itau 2025 antiguo con PAT, cuotas y excluye 00 y pago`() {
         val sample = """
             ESTADO DE CUENTA NACIONAL DE TARJETA DE CRÉDITO
-            NOMBRE DEL TITULAR NICOLAS A. GONZALEZ
+            NOMBRE DEL TITULAR CARLOS M. PEREZ
             FECHA ESTADO DE CUENTA 24/01/2025
             2. PERÍODO ACTUAL
-            09/01/25 0901 00000010 MONTO CANCELADO $-1.879.720 $-1.879.720 01/01 $-1.879.720
-            SANTIAGO 26/12/24 3012 11268851 SEGUR. FALABELLA RR. SANTIAGO $41.888 $41.888 01/01 $41.888
-            VINA DEL MA 31/12/24 0201 10160649 UNIMARC JARDIN DEL MAR VINA DEL MAR $21.920 $21.920 01/01 $21.920
-            SANTIAGO 28/02/24 1301 10551709 MERCADO PAGO 4 TCOM TASA INT. 0,00% $387.480 $387.480 11/12 $32.290
-            08/01/25 0801 00038631 COPEC ZERVO LAS CONDES $-9.757 $-9.757 01/01 $-9.757
+            09/01/25 0901 00000010 MONTO CANCELADO $-850.000 $-850.000 01/01 $-850.000
+            SANTIAGO 26/12/24 3012 11000001 SEGUR. FALABELLA RR. SANTIAGO $41.888 $41.888 01/01 $41.888
+            VINA DEL MA 31/12/24 0201 11000002 UNIMARC JARDIN DEL MAR VINA DEL MAR $21.920 $21.920 01/01 $21.920
+            SANTIAGO 28/02/24 1301 11000003 MERCADO PAGO 4 TCOM TASA INT. 0,00% $387.480 $387.480 11/12 $32.290
+            08/01/25 0801 11000004 COPEC ZERVO LAS CONDES $-9.757 $-9.757 01/01 $-9.757
             4.INFORMACION COMPRAS EN CUOTAS EN PERIODO $132.197
-            VINA DEL MAR 13/01/25 1401 10092132 SALCOBRAND LIBERTAD TASA INT 0,00% $132.197 $132.197 00/03 $44.066
+            VINA DEL MAR 13/01/25 1401 11000005 SALCOBRAND LIBERTAD TASA INT 0,00% $132.197 $132.197 00/03 $44.066
             ESTADO DE CUENTA INTERNACIONAL DE TARJETA DE CRÉDITO
             0301 12703995003000724851988 01/01/25 ALIEXPRESS.COM 125 LONDON GB 10.167,00 10,36
         """.trimIndent()
@@ -90,13 +90,13 @@ class StatementImportTest {
     fun `parsea Cartola Itau en 3 formatos excluyendo pago TC, LC y propios`() {
         val histSample = """
             Cartola Histórica Cuenta corriente
-            Nombre : Nicolas Alejandro Gonzalez Grau
+            Nombre : Carlos Andres Perez Diaz
             Período : 01-Mar-2025 - 31-Mar-2025
             © 2014 Banco Itaú
-            07/03 445427374 Transferencia A Cecilia Ballad $210.084 $0 $4.966.791
-            10/03 000000000 Pago Hipotecario $651.230 $0 $3.878.391
-            12/03 000000000 Pago Automat. Tarjeta Credito $2.222.489 $0 $1.445.818
-            21/03 000000000 Remuneraciones 611020139 $0 $3.183.928 $5.131.461
+            07/03 100000001 Transferencia A Marta Rojas $120.000 $0 $1.880.000
+            10/03 000000000 Pago Hipotecario $450.000 $0 $1.430.000
+            12/03 000000000 Pago Automat. Tarjeta Credito $500.000 $0 $930.000
+            21/03 000000000 Remuneraciones 611020139 $0 $1.500.000 $2.430.000
         """.trimIndent()
 
         val hist = StatementParserRegistry.parse("Cartola_Itau_2025-03.pdf", histSample)
@@ -109,15 +109,15 @@ class StatementImportTest {
 
         val newSample = """
             ESTADO DE CUENTA PERSONAL
-            NICOLAS ALEJANDRO GONZALEZ GRAU
+            CARLOS ANDRES PEREZ DIAZ
             Saldo Anterior Cuenta Corriente
-            2.000.000 0 2.000.000 Indefinida 2.978.045
-            06/05/2026 561676708 1980 099 TRANSFERENCIA A COMUNIDAD EDIF 165.435 2.812.610
-            12/05/2026 0005 806 PAGO AUTOMAT. TARJETA CREDITO 2.312.472 500.138
-            12/05/2026 563579917 1980 169 TRANSF. A NICOLAS ALEJANDRO GO 500.138
-            15/05/2026 1980 795 Devolucion Impst 608050000 146.866 146.866
+            2.000.000 0 2.000.000 Indefinida 2.000.000
+            06/05/2026 100000002 1980 099 TRANSFERENCIA A COMUNIDAD EDIF 150.000 1.850.000
+            12/05/2026 0005 806 PAGO AUTOMAT. TARJETA CREDITO 1.350.000 500.000
+            12/05/2026 100000003 1980 169 TRANSF. A CARLOS ANDRES PE 500.000
+            15/05/2026 1980 795 Devolucion Impst 608050000 100.000 100.000
             ESTADO DE LINEA DE CREDITO
-            12/05/2026 0005 610 CARGO LC POR FALTA DE FONDOS 585.483 -585.483
+            12/05/2026 0005 610 CARGO LC POR FALTA DE FONDOS 250.000 -250.000
         """.trimIndent()
 
         val newRes = StatementParserRegistry.parse("Cartola_Itau_2026-05.pdf", newSample)
@@ -134,8 +134,8 @@ class StatementImportTest {
         val ccCsv = "\uFEFF" +
             "ID_UUID,Fecha,Mes_Anio,Pagado_Por,Categoria,Descripcion,Moneda,Monto_Original," +
             "Tipo_Cambio,Monto_CLP,Modo_Reparto,Detalle_Reparto,Registrado_Por,Tipo_Movimiento\n" +
-            "uuid-123,2026-11-02,2026-11,dolcuru@gmail.com,Supermercado,Hip Lider,CLP,21560,1.0," +
-            "21560,IGUALES,{},dolcuru@gmail.com,GASTO"
+            "uuid-123,2026-11-02,2026-11,ana@hogar.cl,Supermercado,Hip Lider,CLP,21560,1.0," +
+            "21560,IGUALES,{},ana@hogar.cl,GASTO"
 
         val ccRes = StatementParserRegistry.parse("Movimientos_Itau_2025_2026.csv", ccCsv)
         assertEquals(StatementSourceKind.CSV_CUADRACASA, ccRes.sourceKind)
@@ -249,5 +249,229 @@ class StatementImportTest {
         assertEquals("cuadracasa_2025.csv", MovimientosCsvExporter.buildFileName("2025"))
         assertEquals("cuadracasa_2025-07.csv", MovimientosCsvExporter.buildFileName("2025-07"))
         assertEquals("cuadracasa_movimientos.csv", MovimientosCsvExporter.buildFileName(null))
+    }
+
+    @Test
+    fun `parsea TC BCI formato 2025 y 2025-2026 con lugares alfanumericos y UUID equivalente`() {
+        val sampleOld = """
+            1 de 4
+            ESTADO DE CUENTA NACIONAL DE TARJETA DE CRÉDITO
+            NOMBRE DEL TITULAR MARIA P. LOPEZ
+            Nº DE TARJETA DE CRÉDITO XXXX XXXX XXXX 9999
+            FECHA ESTADO DE CUENTA 19/12/2025
+            2. PERÍODO ACTUAL
+            21/11/25 2111 00032610 MONTO CANCELADO $-500.000 $-500.000 01/01 $-500.000
+            SANTIAGO 25/11/25 2711 11158230 JUMBO PROVIDENCIA SANTIAGO $45.990 $45.990 01/01 $45.990
+            SANTIAGO 02/09/25 0912 10764776 TIENDA DEMO TASA INT. 0,00% $90.000 $90.000 03/03 $30.000
+            04/12/25 0412 00000000 TRASPASO DEUDA INTERNACIONAL $18.500 $18.500 01/01 $18.500
+            10/12/25 1012 00000510 Abono Canje OpenSky $-25.000 $-25.000 01/01 $-25.000
+            19/12/25 1912 00000000 COBRO ADM MENSUAL $2.380 $2.380 01/01 $2.380
+            4.INFORMACION COMPRAS EN CUOTAS EN PERIO DO $60.000
+            SANTIAGO 07/12/25 0912 76175773 FARMACIA DEMO TASA INT 0,00% $60.000 $60.000 00/03 $20.000
+            III. INFORMACIÓN DE PAGO
+            EN CASO DE PERDIDA O ROBO DE SU TARJETA DE CREDITO, LLAME GRATIS AL
+            800 201 090 PARA SOLICITAR EL BLOQUEO
+            ESTADO DE CUENTA INTERNACIONAL DE TARJETA DE CRÉDITO
+            0801 74609055008500003219016 08/01/25 NETFLIX.COM 866-5797172 US 9.990,00 10,50
+        """.trimIndent()
+
+        val sampleNew = """
+            1 de 3
+            ESTADO DE CUENTA NACIONAL DE TARJETA DE CREDITO
+            NOMBRE DEL TITULAR MARIA P. LOPEZ
+            N° DE TARJETA DE CRÉDITO XXXXXXXXXXXX9999
+            FECHA ESTADO DE CUENTA 19/12/2025
+            2. PERIODO ACTUAL
+            21/11/25 211100032610 MONTO CANCELADO $ -500.000 $ -500.000 01/01 $ -500.000
+            SANTIAGO 25/11/25 271111158230 JUMBO PROVIDENCIA SANTIAGO $ 45.990 $ 45.990 01/01 $ 45.990
+            11001SANTIA 04/12/25 051221313419 TGR 11001SANTIAGO $ 1.560 $ 1.560 01/01 $ 1.560
+            g.co/helppay# 10/12/25 111251114250 GOOGLE *GOOGLE*ONE g.co/helppay# $ 2.690 $ 2.690 01/01 $ 2.690
+            866-579-7172 11/12/25 121229003621 NETFLIX.COM 866-579-7172 $ 9.990 $ 9.990 01/01 $ 9.990
+            4.INFORMACION COMPRAS EN CUOTAS EN PERIO DO $ 30.000
+            SANTIAGO 12/12/25 131276175773 COMERCIO DEMO TASA INT 0,00% $ 30.000 $ 30.000 00/03 $ 10.000
+            III. INFORMACIÓN DE PAGO
+            800 201 090 PARA SOLICITAR EL BLOQUEO
+        """.trimIndent()
+
+        val oldRes = StatementParserRegistry.parse("dic 25.pdf", sampleOld)
+        val newRes = StatementParserRegistry.parse("dic 26.pdf", sampleNew)
+
+        assertEquals("Banco BCI", oldRes.bankName)
+        assertEquals(StatementSourceKind.TARJETA_CREDITO, oldRes.sourceKind)
+        assertEquals(5, oldRes.movements.size)
+        assertEquals(1, oldRes.skipped.size)
+        assertEquals("BCI · TC", oldRes.movements[0].sourceLabel)
+        assertEquals("Supermercado", oldRes.movements[0].categoria)
+        assertEquals("2025-12-19", oldRes.movements[1].fechaIso)
+        assertEquals(30_000L, oldRes.movements[1].montoClp)
+        assertTrue(oldRes.movements[1].descripcion.contains("cuota 3/3"))
+        assertEquals(18_500L, oldRes.movements[2].montoClp)
+        assertEquals(TipoMovimiento.INGRESO, oldRes.movements[3].tipoMovimiento)
+        assertEquals("Reembolso / Devolución", oldRes.movements[3].categoria)
+        assertEquals("Cuentas y Servicios", oldRes.movements[4].categoria)
+
+        assertEquals("Banco BCI", newRes.bankName)
+        assertEquals(4, newRes.movements.size)
+        assertEquals(oldRes.movements[0].idUuid, newRes.movements[0].idUuid)
+        assertEquals("Cuentas y Servicios", newRes.movements[1].categoria)
+        assertEquals(1_560L, newRes.movements[1].montoClp)
+        assertEquals(2_690L, newRes.movements[2].montoClp)
+        assertEquals("Suscripciones", newRes.movements[3].categoria)
+        assertEquals(9_990L, newRes.movements[3].montoClp)
+    }
+
+    @Test
+    fun `TC Itau con cargo de BCI Seguros sigue detectandose como Banco Itau`() {
+        val sampleItau = """
+            Estado de cuenta nacional
+            Fecha de estado de cuenta: 26/06/2025
+            © 2014 Banco Itaú. Todos los derechos reservados
+            2. Período actual
+            LASCONDES 02/06/2025 2025060210643801 BCI Seguros General LASCONDES $ 85.000 $ 85.000 01/1 $ 85.000
+        """.trimIndent()
+
+        val result = StatementParserRegistry.parse("tc_itau.pdf", sampleItau)
+
+        assertEquals("Banco Itaú", result.bankName)
+        assertEquals(StatementSourceKind.TARJETA_CREDITO, result.sourceKind)
+        assertEquals(1, result.movements.size)
+        assertEquals("Itaú · TC", result.movements[0].sourceLabel)
+    }
+
+    @Test
+    fun `parsea Cartola Cuenta Corriente BCI con filas envueltas, exclusiones y saldo exacto`() {
+        val sample = """
+            6/12/26, 22:25 BCI- CARTOLA DE CUENTA CORRIENTE
+            CARTOLA DE CUENTA CORRIENTE  CARTOLA N° 1
+            Sr(a) MARIA PAZ LOPEZ SOTO N° CUENTA 12345678 MONEDA PESOS
+            OFICINA: PROVIDENCIA
+            PERIODO 31-12-2024 al 31-01-2025
+            E S T A D O   D E   C U E N TA   L I N E A   D E   S O B R E G I R O
+            CHEQUES Y
+            N° DE OTROS DEPOSITOS
+            FECHA SUCURSAL DESCRIPCION DOCUMENTO CARGOS Y ABONOS SALDO DIARIO
+            02/01/2025 PROVIDENC IMPUESTO LINEA DE SOBREGIRO 707 150 99.850
+            03/01/2025 UGCA AUT JUMBO PROVIDENCIA 300994 300994 19.850 80.000
+            05/01/2025 PROVIDENC TRASPASO DESDE LINEA
+            SOBREGIRO A CTA CTE 517 50.000 130.000
+            10/01/2025 OF CENTRA TRANSFER A MARIA LOPEZ SOTO 1110001 20.000 110.000
+            10/01/2025 OF CENTRA TRANSFER A P.LOPEZ SOTO 1110002 10.000 100.000
+            15/01/2025 OF CENTRA ABONO CASHBACK BCIPLUS 1379 5.000 105.000
+            20/01/2025 OF VIRT U PAGO RECIBIDO REM 099999999-K
+            BCO ESTAD 8424502 1.500.000 1.605.000
+            21/01/2025 OF CENTRA AMORTIZACION LINEA DE
+            SOBREGIRO 11 50.000 1.555.000
+            21/01/2025 PROVIDENC PAGO AUTO SOBREGIRO 22001122 500 5.000 1.550.000
+            22/01/2025 OF CENTRA PAGO DEUDA TARJETA CREDITO
+            US$ 448165 15.000 1.535.000
+            22/01/2025 OF CENTRA PAGO DEUDA TARJETA DE CREDITO 125 600.000 935.000
+            Resumen del Periodo
+            Periodo Saldo Anterior Total Cargos y Total Abonos y Saldo Contable Final del
+            Cheques Depositos Periodo
+            31-12-2024 al 31-
+            01-2025 100.000 - 720.000   +  1.555.000  = 935.000
+            https://personas.bci.cl/web/embedded 1/2
+            Retenciones Saldo Disponible
+            0 935.000
+            CONSIDERAMOS APROBADO ESTE ESTADO DE CUENTA... CASILLA 136-D.
+        """.trimIndent()
+
+        val result = StatementParserRegistry.parse("Bci Personas ene 25.pdf", sample)
+
+        assertEquals("Banco BCI", result.bankName)
+        assertEquals(StatementSourceKind.CUENTA_CORRIENTE, result.sourceKind)
+        assertEquals(6, result.movements.size)
+        assertEquals(5, result.skipped.size)
+
+        // Impuesto línea de sobregiro se conserva como gasto real (sin prefijo de sucursal)
+        assertEquals("IMPUESTO LINEA DE SOBREGIRO", result.movements[0].descripcion)
+        assertEquals(TipoMovimiento.GASTO, result.movements[0].tipoMovimiento)
+        assertEquals(150L, result.movements[0].montoClp)
+        assertEquals("Cuentas y Servicios", result.movements[0].categoria)
+        assertEquals("BCI · Cartola", result.movements[0].sourceLabel)
+
+        // Compra Redcompra sin prefijo UGCA AUT ni número de documento duplicado al final
+        assertEquals("JUMBO PROVIDENCIA", result.movements[1].descripcion)
+        assertEquals("Supermercado", result.movements[1].categoria)
+        assertEquals(19_850L, result.movements[1].montoClp)
+
+        // Transferencia a familiar con mismo apellido NO se excluye como traspaso propio
+        assertEquals("TRANSFER A P.LOPEZ SOTO", result.movements[2].descripcion)
+        assertEquals(TipoMovimiento.GASTO, result.movements[2].tipoMovimiento)
+        assertEquals(10_000L, result.movements[2].montoClp)
+
+        // Cashback BCIPlus y remuneración envuelta en dos líneas
+        assertEquals(TipoMovimiento.INGRESO, result.movements[3].tipoMovimiento)
+        assertEquals("Reembolso / Devolución", result.movements[3].categoria)
+        assertEquals(5_000L, result.movements[3].montoClp)
+
+        assertEquals(TipoMovimiento.INGRESO, result.movements[4].tipoMovimiento)
+        assertEquals("Sueldo / Pensión", result.movements[4].categoria)
+        assertEquals(1_500_000L, result.movements[4].montoClp)
+        assertTrue(result.movements[4].descripcion.contains("BCO ESTAD"))
+
+        // Pago TC internacional US$ se mantiene porque la TC nacional solo importa CLP
+        assertEquals("PAGO DEUDA TARJETA CREDITO US$", result.movements[5].descripcion)
+        assertEquals(TipoMovimiento.GASTO, result.movements[5].tipoMovimiento)
+        assertEquals(15_000L, result.movements[5].montoClp)
+    }
+
+    @Test
+    fun `CSV de BCI e Itau con texto de tarjeta no son capturados por parsers PDF`() {
+        val bciCsv = """
+            Fecha;Descripción;Cargo;Abono
+            05/11/2026;Compra Jumbo;$25.000;
+            07/11/2026;Pago Tarjeta de Credito;$300.000;
+        """.trimIndent()
+        val bciRes = StatementParserRegistry.parse("cartola_bci.csv", bciCsv)
+        assertEquals(StatementSourceKind.CSV_GENERICO, bciRes.sourceKind)
+        assertEquals(1, bciRes.movements.size)
+        assertEquals(1, bciRes.skipped.size)
+
+        val itauCsv = """
+            Fecha;Descripción;Cargo;Abono
+            05/11/2026;Cartola Histórica Banco Itaú Compra Lider;$18.500;
+        """.trimIndent()
+        val itauRes = StatementParserRegistry.parse("cartola_itau.csv", itauCsv)
+        assertEquals(StatementSourceKind.CSV_GENERICO, itauRes.sourceKind)
+        assertEquals(1, itauRes.movements.size)
+    }
+
+    @Test
+    fun `cartola Itau con fila Pago Tarjeta de Credito se rutea a Cuenta Corriente`() {
+        val sample = """
+            Cartola Histórica Cuenta corriente
+            Nombre : Carlos Andres Perez Diaz
+            Período : 01-Jun-2026 - 30-Jun-2026
+            © 2014 Banco Itaú
+            08/06 100000010 Compra Supermercado $45.000 $0 $955.000
+            12/06 000000000 Pago Tarjeta de Crédito $250.000 $0 $705.000
+        """.trimIndent()
+
+        val result = StatementParserRegistry.parse("Cartola_Itau_2026-06.pdf", sample)
+        assertEquals(StatementSourceKind.CUENTA_CORRIENTE, result.sourceKind)
+        assertEquals(1, result.movements.size)
+        assertEquals(1, result.skipped.size)
+        assertEquals(45_000L, result.movements[0].montoClp)
+    }
+
+    @Test
+    fun `cartola BCI tolera acentos en descripcion y resumen del periodo`() {
+        val sample = """
+            BCI- CARTOLA DE CUENTA CORRIENTE
+            OFICINA: PROVIDENCIA
+            Sr(a) MARIA PAZ LOPEZ SOTO N° CUENTA 12345678
+            Fecha Sucursal Descripción Documento Cargo / Abono Saldo
+            05/02/2025 UGCA AUT JUMBO PROVIDENCIA 00012345 20.000 80.000
+            Resumen del Período
+            01-02-2025 al 28-02-2025 100.000 - 20.000 + 0 = 80.000
+            CASILLA 136-D
+        """.trimIndent()
+
+        val result = StatementParserRegistry.parse("Bci_Personas_feb_25.pdf", sample)
+        assertEquals(StatementSourceKind.CUENTA_CORRIENTE, result.sourceKind)
+        assertEquals(1, result.movements.size)
+        assertEquals("JUMBO PROVIDENCIA", result.movements[0].descripcion)
+        assertEquals(20_000L, result.movements[0].montoClp)
     }
 }

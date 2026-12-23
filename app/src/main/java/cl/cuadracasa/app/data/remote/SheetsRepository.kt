@@ -3,6 +3,11 @@ package cl.cuadracasa.app.data.remote
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.domain.logic.ArchiveExecutionResult
+import cl.cuadracasa.app.domain.logic.ArchiveHistoryPlanner
+import cl.cuadracasa.app.domain.logic.ArchiveProgressStep
+import cl.cuadracasa.app.domain.logic.LiquidacionCalculator
+import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.LiquidacionData
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
@@ -21,6 +26,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.floor
 import kotlin.math.roundToLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class PresupuestoLoadResult(
     val currentMonth: String,
@@ -289,6 +296,28 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
                 index + 2
             } else {
                 null
+            }
+        }
+
+        internal fun findRowNumbersByUuids(
+            columnARows: List<List<Any>>,
+            targetUuidsNormalized: Set<String>
+        ): List<Int> {
+            if (targetUuidsNormalized.isEmpty()) return emptyList()
+            return columnARows.mapIndexedNotNull { index, row ->
+                val uuid = row.getOrNull(0)?.toString()?.trim()?.lowercase().orEmpty()
+                if (uuid.isNotBlank() && uuid in targetUuidsNormalized) index + 2 else null
+            }
+        }
+
+        internal fun filterMovimientosNotInArchive(
+            movimientos: List<Movimiento>,
+            existingArchiveUuidsNormalized: Set<String>
+        ): List<Movimiento> {
+            val seen = HashSet<String>(existingArchiveUuidsNormalized)
+            return movimientos.filter { movimiento ->
+                val normalized = movimiento.idUuid.trim().lowercase()
+                normalized.isNotBlank() && seen.add(normalized)
             }
         }
     }
@@ -712,6 +741,151 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
             throw IllegalStateException("El registro ya no existe en la planilla.")
         }
         return index + 2
+    }
+
+    private fun readColumnAUuids(
+        sheets: Sheets,
+        spreadsheetId: String,
+        sheetTitle: String
+    ): Set<String> = sheets.spreadsheets().values()
+        .get(spreadsheetId, "$sheetTitle!A2:A")
+        .execute()
+        .getValues()
+        .orEmpty()
+        .mapNotNull { row ->
+            row.getOrNull(0)?.toString()?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+        }
+        .toSet()
+
+    /**
+     * Archiva movimientos de años cerrados en [targetSheetTitle] mediante un protocolo idempotente
+     * de 5 pasos: preparar pestaña, copiar filas faltantes, verificar existencia en destino,
+     * eliminar filas por UUID en vivo desde Movimientos y recalcular Liquidación.
+     */
+    suspend fun archiveMovimientosToHistorySheet(
+        spreadsheetId: String,
+        targetSheetTitle: String,
+        movimientosToArchive: List<Movimiento>,
+        fetchIntegrantes: suspend () -> List<Integrante>,
+        onProgress: (ArchiveProgressStep) -> Unit = {}
+    ): ArchiveExecutionResult {
+        require(ArchiveHistoryPlanner.HISTORICO_TITLE_REGEX.matches(targetSheetTitle)) {
+            "Nombre de pestaña histórica inválido: $targetSheetTitle"
+        }
+        require(movimientosToArchive.isNotEmpty()) {
+            "No hay movimientos seleccionados para archivar."
+        }
+        require(movimientosToArchive.all { it.idUuid.isNotBlank() }) {
+            "Todos los movimientos a archivar deben tener ID_UUID válido."
+        }
+
+        val targetUuidsNormalized = withContext(Dispatchers.Default) {
+            movimientosToArchive
+                .map { it.idUuid.trim().lowercase() }
+                .toSet()
+        }
+        val sheets = apiExecutor.sheets(Constants.HTTP_SHEETS_ARCHIVE_READ_TIMEOUT_MS)
+
+        // Paso 1: asegurar existencia y encabezados de la pestaña histórica
+        onProgress(ArchiveProgressStep.PREPARING_SHEET)
+        apiExecutor.executeApi {
+            apiExecutor.ensureSheetWithHeaders(
+                sheets = sheets,
+                spreadsheetId = spreadsheetId,
+                sheetTitle = targetSheetTitle,
+                expectedHeaders = Constants.MOVIMIENTOS_HEADERS
+            )
+        }
+
+        // Paso 2: copiar únicamente filas que aún no existan en destino
+        onProgress(ArchiveProgressStep.COPYING_ROWS)
+        val (archivedCount, skippedCount) = apiExecutor.executeApi {
+            val existingArchiveUuids = readColumnAUuids(sheets, spreadsheetId, targetSheetTitle)
+            val toAppend = filterMovimientosNotInArchive(
+                movimientos = movimientosToArchive,
+                existingArchiveUuidsNormalized = existingArchiveUuids
+            )
+            toAppend.chunked(Constants.ARCHIVE_APPEND_CHUNK_SIZE).forEach { chunk ->
+                val body = ValueRange().setValues(chunk.map { movimientoToSheetRow(it) })
+                sheets.spreadsheets().values()
+                    .append(spreadsheetId, targetSheetTitle, body)
+                    .setValueInputOption("RAW")
+                    .execute()
+            }
+            val skipped = targetUuidsNormalized.size - toAppend.size
+            toAppend.size to skipped
+        }
+
+        // Paso 3: verificar que todos los UUID estén en destino antes de borrar en origen
+        onProgress(ArchiveProgressStep.VERIFYING_ARCHIVE)
+        apiExecutor.executeApi {
+            val verifiedArchiveUuids = readColumnAUuids(sheets, spreadsheetId, targetSheetTitle)
+            val missing = targetUuidsNormalized - verifiedArchiveUuids
+            if (missing.isNotEmpty()) {
+                throw IllegalStateException(
+                    "No se pudo confirmar que todas las filas se copiaron en " +
+                        "$targetSheetTitle. No se modificó Movimientos; intenta nuevamente."
+                )
+            }
+        }
+
+        // Paso 4: ubicar filas en vivo por UUID y borrar en orden descendente
+        onProgress(ArchiveProgressStep.CLEANING_SOURCE)
+        val deletedCount = apiExecutor.executeApi {
+            val sourceColA = sheets.spreadsheets().values()
+                .get(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!A2:A")
+                .execute()
+                .getValues()
+                .orEmpty()
+            val rowNumbersToDelete = findRowNumbersByUuids(sourceColA, targetUuidsNormalized)
+            check(rowNumbersToDelete.all { it >= 2 }) {
+                "Se detectó una fila inválida al limpiar Movimientos."
+            }
+            if (rowNumbersToDelete.isNotEmpty()) {
+                apiExecutor.deleteRows(
+                    sheets = sheets,
+                    spreadsheetId = spreadsheetId,
+                    sheetTitle = Constants.SHEET_MOVIMIENTOS,
+                    rowNumbers1Based = rowNumbersToDelete
+                )
+            }
+            rowNumbersToDelete.size
+        }
+        if (deletedCount > 0) bumpDataVersion()
+
+        // Paso 5: recalcular y sobrescribir Liquidacion con el mismo cliente de 60s
+        onProgress(ArchiveProgressStep.UPDATING_LIQUIDACION)
+        val remainingMovimientos = apiExecutor.executeApi {
+            val response = sheets.spreadsheets().values()
+                .get(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!A2:N")
+                .setValueRenderOption("UNFORMATTED_VALUE")
+                .execute()
+            response.getValues().orEmpty().mapNotNull { row -> parseMovimientoRow(row) }
+        }
+        val integrantes = fetchIntegrantes()
+        val rowsA2ToD30 = withContext(Dispatchers.Default) {
+            val liquidacionData = LiquidacionCalculator.calcular(
+                integrantes = integrantes,
+                movimientos = remainingMovimientos
+            )
+            LiquidacionCalculator.buildSheetRowsA2ToD30(liquidacionData)
+        }
+        apiExecutor.executeApi {
+            val body = ValueRange().setValues(rowsA2ToD30)
+            sheets.spreadsheets().values()
+                .update(spreadsheetId, "${Constants.SHEET_LIQUIDACION}!A2:D30", body)
+                .setValueInputOption("RAW")
+                .execute()
+        }
+        bumpDataVersion()
+
+        return ArchiveExecutionResult(
+            targetSheetTitle = targetSheetTitle,
+            archivedCount = archivedCount,
+            skippedAlreadyArchivedCount = skippedCount,
+            deletedFromSourceCount = deletedCount,
+            remainingCount = remainingMovimientos.size
+        )
     }
 
     suspend fun getLiquidacion(spreadsheetId: String): LiquidacionData {

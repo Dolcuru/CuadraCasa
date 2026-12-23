@@ -58,9 +58,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -105,6 +107,7 @@ fun ConfiguracionScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
+    val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val isBankNotificationsAvailable = remember(context) {
@@ -349,6 +352,21 @@ fun ConfiguracionScreen(
             onMoveBalancePersonal = viewModel::onMoveBalancePersonalSection,
             onToggleBalancePersonal = viewModel::onToggleBalancePersonalSection,
             onDismiss = { showSectionsCustomizationSheet = false }
+        )
+    }
+
+    if (uiState.archiveState.isOpen) {
+        ArchiveHistorySheet(
+            state = uiState.archiveState,
+            onSelectCutoffYear = viewModel::onSelectArchiveCutoffYear,
+            onConfirmArchive = {
+                viewModel.confirmArchiveHistory(
+                    onRequireReauth = onRequireReauth,
+                    onCompleted = { haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
+                )
+            },
+            onRetryAnalyze = { viewModel.openArchiveHistory(onRequireReauth) },
+            onDismiss = viewModel::dismissArchiveHistory
         )
     }
 
@@ -1034,6 +1052,24 @@ fun ConfiguracionScreen(
                                 Text("Cerrar sesión")
                             }
                         }
+                    }
+                }
+
+                // Mantenimiento e historial (solo con planilla vinculada)
+                if (!spreadsheetId.isNullOrBlank()) {
+                    item(
+                        key = "archive_maintenance",
+                        contentType = "archive_maintenance"
+                    ) {
+                        ArchiveMaintenanceCard(
+                            hasSpreadsheet = true,
+                            pendingCount = pendingCount,
+                            isBusy = uiState.isLoading ||
+                                uiState.isSaving ||
+                                uiState.archiveState.isAnalyzing ||
+                                uiState.archiveState.isArchiving,
+                            onOpenArchive = { viewModel.openArchiveHistory(onRequireReauth) }
+                        )
                     }
                 }
 

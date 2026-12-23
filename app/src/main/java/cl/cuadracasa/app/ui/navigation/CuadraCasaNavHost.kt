@@ -808,6 +808,9 @@ private fun MainTabsScaffold(
                             onShowActionSnackbar = onShowActionSnackbar,
                             onRequireReauth = onRequireReauth,
                             onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
+                            onNavigateToConfiguracion = {
+                                navigateToTab(Routes.TAB_CONFIGURACION)
+                            },
                             onDuplicateMovimiento = { mov ->
                                 topBarViewModel.requestDuplicateMovimiento(mov)
                                 navigateToTab(Routes.TAB_REGISTRAR)

@@ -50,29 +50,32 @@ class StatementFileReader @Inject constructor(
         if (pdfBoxInitialized.compareAndSet(false, true)) {
             PDFBoxResourceLoader.init(context.applicationContext)
         }
-        val input = context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("No se pudo abrir el archivo PDF seleccionado.")
-        return input.use { stream ->
-            try {
-                PDDocument.load(stream).use { doc ->
-                    if (doc.isEncrypted) {
-                        throw IllegalStateException(ENCRYPTED_PDF_MESSAGE)
-                    }
-                    val stripper = PDFTextStripper().apply {
-                        sortByPosition = true
-                    }
-                    stripper.getText(doc).orEmpty()
+        val bytes = readBoundedBytes(uri)
+        return try {
+            PDDocument.load(bytes).use { doc ->
+                if (doc.isEncrypted) {
+                    throw IllegalStateException(ENCRYPTED_PDF_MESSAGE)
                 }
-            } catch (_: InvalidPasswordException) {
-                throw IllegalStateException(ENCRYPTED_PDF_MESSAGE)
+                val stripper = PDFTextStripper().apply {
+                    sortByPosition = true
+                    endPage = minOf(doc.numberOfPages, MAX_PDF_PAGES)
+                }
+                stripper.getText(doc).orEmpty()
             }
+        } catch (_: InvalidPasswordException) {
+            throw IllegalStateException(ENCRYPTED_PDF_MESSAGE)
         }
     }
 
     private fun extractPlainText(uri: Uri): String {
+        val bytes = readBoundedBytes(uri)
+        return decodeUtf8OrWindows1252(bytes)
+    }
+
+    private fun readBoundedBytes(uri: Uri): ByteArray {
         val input = context.contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("No se pudo abrir el archivo seleccionado.")
-        val bytes = input.use { stream ->
+        return input.use { stream ->
             val out = ByteArrayOutputStream()
             val buffer = ByteArray(8_192)
             var total = 0
@@ -80,20 +83,20 @@ class StatementFileReader @Inject constructor(
                 val read = stream.read(buffer)
                 if (read < 0) break
                 total += read
-                if (total > MAX_TEXT_FILE_BYTES) {
+                if (total > MAX_STATEMENT_FILE_BYTES) {
                     throw IllegalStateException(
-                        "El archivo supera el límite de 25 MB para importar texto."
+                        "El archivo supera el límite de 25 MB para importar."
                     )
                 }
                 out.write(buffer, 0, read)
             }
             out.toByteArray()
         }
-        return decodeUtf8OrWindows1252(bytes)
     }
 
     companion object {
-        private const val MAX_TEXT_FILE_BYTES = 25 * 1024 * 1024
+        private const val MAX_STATEMENT_FILE_BYTES = 25 * 1024 * 1024
+        private const val MAX_PDF_PAGES = 100
         private const val ENCRYPTED_PDF_MESSAGE =
             "El PDF está protegido con contraseña. Quita la clave o expórtalo como CSV."
 

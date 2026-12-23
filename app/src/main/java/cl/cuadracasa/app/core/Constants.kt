@@ -29,6 +29,8 @@ object Constants {
 
     const val HTTP_CONNECT_TIMEOUT_MS = 10_000
     const val HTTP_READ_TIMEOUT_MS = 10_000
+    const val HTTP_SHEETS_READ_TIMEOUT_MS = 30_000
+    const val HTTP_SHEETS_ARCHIVE_READ_TIMEOUT_MS = 60_000
     const val USD_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
     const val TAB_AUTO_REFRESH_TTL_MS = 30_000L
 
@@ -36,6 +38,7 @@ object Constants {
     const val SHEET_PRESUPUESTO = "Presupuesto"
     const val SHEET_LIQUIDACION = "Liquidacion"
     const val SHEET_CONFIGURACION = "Configuracion"
+    const val SHEET_HISTORICO_PREFIX = "Historico_"
 
     val MOVIMIENTOS_HEADERS = listOf(
         "ID_UUID",
@@ -115,6 +118,11 @@ object Constants {
 
     // Filas 2 a 30 inclusive (11 saldos + sep + header + hasta 10 transferencias)
     const val LIQUIDACION_DATA_ROW_COUNT = 29
+
+    // Archivo histórico de movimientos por años cerrados
+    const val ARCHIVE_RECOMMENDED_ROW_THRESHOLD = 8_000
+    const val ARCHIVE_APPEND_CHUNK_SIZE = 500
+    const val ARCHIVE_DELETE_BATCH_MAX_REQUESTS = 200
 
     val TIMEZONE_SANTIAGO: ZoneId = ZoneId.of("America/Santiago")
 }

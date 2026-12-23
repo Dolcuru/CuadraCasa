@@ -418,10 +418,16 @@ class MainActivity : ComponentActivity() {
                     Intent.EXTRA_STREAM,
                     Uri::class.java
                 ) ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
-                if (sharedUri != null) {
+                if (
+                    sharedUri != null &&
+                    sharedUri.scheme == android.content.ContentResolver.SCHEME_CONTENT &&
+                    sharedUri.authority != "$packageName.fileprovider"
+                ) {
                     lifecycleScope.launch {
                         val tempCopy = receiptImageAnalyzer.copySharedImageToTempFile(sharedUri)
-                        sharedPurchaseImageRepository.submitSharedImage(tempCopy ?: sharedUri)
+                        if (tempCopy != null) {
+                            sharedPurchaseImageRepository.submitSharedImage(tempCopy)
+                        }
                     }
                 }
             }

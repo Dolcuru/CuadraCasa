@@ -10,11 +10,12 @@ import cl.cuadracasa.app.core.Constants
 object StatementParserRegistry {
 
     private val parsers: List<BankStatementParser> = listOf(
+        BciStatementParser,
         ItauStatementParser,
         CsvStatementParser
     )
 
-    val supportedBanksSummary: String = "Banco Itaú (PDF) y otros bancos vía CSV"
+    val supportedBanksSummary: String = "Banco Itaú y BCI (PDF) y otros bancos vía CSV"
 
     fun parse(
         fileName: String,
@@ -41,8 +42,8 @@ object StatementParserRegistry {
                 movements = emptyList(),
                 warnings = listOf(
                     "Formato PDF no reconocido en \"$fileName\". Actualmente soportamos PDF de " +
-                        "Banco Itaú; para otros bancos puedes exportar la cartola en CSV e " +
-                        "importarla aquí."
+                        "Banco Itaú y Banco BCI; para otros bancos puedes exportar la cartola en " +
+                        "CSV e importarla aquí."
                 )
             )
 

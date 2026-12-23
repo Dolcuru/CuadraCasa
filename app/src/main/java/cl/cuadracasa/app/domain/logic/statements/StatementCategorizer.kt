@@ -13,6 +13,7 @@ object StatementCategorizer {
     private val FOOTER_GARBAGE_REGEX = Regex("\\(600\\)\\s*686\\s*0888.*")
     private val PAGE_MARKER_REGEX = Regex("P[áa]gina\\s*\\d+", RegexOption.IGNORE_CASE)
     private val MULTI_SPACE_REGEX = Regex("\\s+")
+    private val BONO_WORD_REGEX = Regex("\\bBONO\\b")
 
     fun cleanDescription(raw: String): String = raw
         .replace(FOOTER_GARBAGE_REGEX, "")
@@ -29,15 +30,30 @@ object StatementCategorizer {
         holderNameTokens: List<String> = emptyList()
     ): String? {
         val normalized = normalizeUpper(description)
+        val isUsdCardPayment = "US$" in normalized ||
+            "USD" in normalized ||
+            "DOLAR" in normalized ||
+            "INTERNACIONAL" in normalized
         return when {
-            "PAGO AUTOMAT. TARJETA CREDITO" in normalized ||
-                "PAGO TARJETA CREDITO" in normalized ||
-                "PAGO TARJETA DE CREDITO" in normalized ->
+            !isUsdCardPayment && (
+                "PAGO AUTOMAT. TARJETA CREDITO" in normalized ||
+                    "PAGO TARJETA CREDITO" in normalized ||
+                    "PAGO TARJETA DE CREDITO" in normalized ||
+                    "PAGO DEUDA TARJETA DE CREDITO" in normalized ||
+                    "PAGO DEUDA TARJETA CREDITO" in normalized
+                ) ->
                 "Pago de tarjeta de crédito (evita duplicar compras del estado TC)"
 
             "ABONO DESDE LINEA DE CREDITO" in normalized ||
                 "CARGO LC POR FALTA DE FONDOS" in normalized ||
-                "PAGO LINEA DE CREDITO" in normalized ->
+                "PAGO LINEA DE CREDITO" in normalized ||
+                "TRASPASO DESDE LINEA SOBREGIRO" in normalized ||
+                "TRASPASO DESDE LINEA DE SOBREGIRO" in normalized ||
+                "AMORTIZACION LINEA DE SOBREGIRO" in normalized ||
+                "AMORTIZACION LINEA SOBREGIRO" in normalized ||
+                "PAGO AUTO SOBREGIRO" in normalized ||
+                "PAGO LINEA DE SOBREGIRO" in normalized ||
+                "PAGO LINEA SOBREGIRO" in normalized ->
                 "Movimiento interno de línea de crédito"
 
             "INVERSION DAP" in normalized || "PAGO DAP" in normalized ->
@@ -50,13 +66,16 @@ object StatementCategorizer {
         }
     }
 
+    private val NON_LETTERS_REGEX = Regex("[^A-Z]+")
+    private val COMBINING_MARKS_REGEX = Regex("\\p{Mn}+")
+
     /**
      * Extrae nombre y primer apellido del titular para detectar traspasos propios automáticamente.
      */
     fun extractHolderTokens(holderFullName: String?): List<String> {
         if (holderFullName.isNullOrBlank()) return emptyList()
         return normalizeUpper(holderFullName)
-            .split(Regex("[^A-Z]+"))
+            .split(NON_LETTERS_REGEX)
             .filter { it.length >= 4 }
             .distinct()
     }
@@ -66,7 +85,9 @@ object StatementCategorizer {
         val isTransfer = normalizedDesc.contains("TRANSFERENCIA A ") ||
             normalizedDesc.contains("TRANSFERENCIA DE ") ||
             normalizedDesc.contains("TRANSF. A ") ||
-            normalizedDesc.contains("TRANSF. DE ")
+            normalizedDesc.contains("TRANSF. DE ") ||
+            normalizedDesc.contains("TRANSFER A ") ||
+            normalizedDesc.contains("TRANSFER DE ")
         if (!isTransfer) return false
         val firstName = holderTokens.first()
         if (!normalizedDesc.contains(firstName)) return false
@@ -86,11 +107,12 @@ object StatementCategorizer {
         val u = normalizeUpper(description)
         if (tipo == TipoMovimiento.INGRESO) {
             val preferred = when {
-                containsAny(u, "REMUNERACION", "SUELDO", "PENSION") -> "Sueldo / Pensión"
+                containsAny(u, "REMUNERACION", "PAGO RECIBIDO REM", "SUELDO", "PENSION") ->
+                    "Sueldo / Pensión"
 
                 containsAny(u, "HONORARIO", "BOLETA", "PROVEEDOR") -> "Honorarios / Boletas"
 
-                containsAny(u, "BONO", "AGUINALDO") -> "Bono / Aguinaldo"
+                BONO_WORD_REGEX.containsMatchIn(u) || "AGUINALDO" in u -> "Bono / Aguinaldo"
 
                 containsAny(u, "FFMM", "FONDO MUTUO", "DIVIDENDO", "ARRIENDO", "INTERES") ->
                     "Arriendo / Inversiones"
@@ -100,6 +122,9 @@ object StatementCategorizer {
                     "DEVOLUCION",
                     "REEMBOLSO",
                     "CASHBACK",
+                    "BCIPLUS",
+                    "CANJE OPENSKY",
+                    "REVERSA",
                     "DCTO",
                     "DESCUENTO",
                     "COPEC ZERVO",
@@ -165,12 +190,16 @@ object StatementCategorizer {
                 "SEG. ",
                 "SEGURO",
                 "COMISION ADMINISTRACION",
+                "COBRO ADM MENSUAL",
                 "IMPUESTO DECRETO LEY",
+                "IMPUESTO LINEA",
+                "INTERES LINEA",
                 "INTERESES ROTATIVOS",
+                "PAGO CUENTAS VIA INTERNET",
                 "PAC ITAU",
                 "ADMINIST",
                 "SII TASA"
-            ) || u.startsWith("SII ") -> "Cuentas y Servicios"
+            ) || u.startsWith("SII ") || u == "TGR" || u.startsWith("TGR ") -> "Cuentas y Servicios"
 
             containsAny(
                 u,
@@ -314,6 +343,6 @@ object StatementCategorizer {
 
     private fun normalizeUpper(text: String): String {
         val decomposed = Normalizer.normalize(text, Normalizer.Form.NFD)
-        return decomposed.replace(Regex("\\p{Mn}+"), "").uppercase()
+        return decomposed.replace(COMBINING_MARKS_REGEX, "").uppercase()
     }
 }

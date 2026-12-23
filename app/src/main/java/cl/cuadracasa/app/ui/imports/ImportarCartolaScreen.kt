@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -166,12 +167,12 @@ fun ImportarCartolaScreen(
                                 modifier = Modifier.semantics { heading() }
                             )
                             Text(
-                                text = "PDF nativo disponible actualmente para Banco Itaú (el " +
-                                    "soporte PDF para otros bancos está en desarrollo). Mientras " +
-                                    "tanto, para BCI, Santander, Banco de Chile, BancoEstado, " +
-                                    "Falabella, Scotiabank y más, exporta tu cartola en CSV y " +
-                                    "súbela aquí. Los pagos de tarjeta, traspasos propios y " +
-                                    "duplicados se omiten automáticamente.",
+                                text = "PDF nativo disponible para Banco Itaú y BCI (el " +
+                                    "soporte PDF para otros bancos está en desarrollo). Para " +
+                                    "Santander, Banco de Chile, BancoEstado, Falabella, " +
+                                    "Scotiabank y más, exporta tu cartola en CSV y súbela aquí. " +
+                                    "Los pagos de tarjeta, traspasos propios y duplicados se " +
+                                    "omiten automáticamente.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -813,8 +814,9 @@ internal object CsvBankExportGuides {
     val all: List<CsvBankExportGuide> = listOf(
         CsvBankExportGuide(
             bankName = "BCI",
-            steps = "Ingresa a bci.cl → Cuentas o Tarjetas → Movimientos → Descargar (CSV o " +
-                "Excel y guarda como .csv)."
+            steps = "También soporta PDF directo (Tarjeta de Crédito y Cuenta Corriente). " +
+                "Si prefieres CSV: ingresa a bci.cl → Cuentas o Tarjetas → Movimientos → " +
+                "Descargar (CSV o Excel y guarda como .csv)."
         ),
         CsvBankExportGuide(
             bankName = "Santander",
@@ -859,6 +861,7 @@ private fun CsvExportHelpBottomSheet(onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
@@ -883,8 +886,8 @@ private fun CsvExportHelpBottomSheet(onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Banco Itaú: puedes subir directamente el PDF sin convertir a CSV. " +
-                        "El soporte de PDF nativo para otros bancos está en desarrollo y se " +
+                    text = "Banco Itaú y BCI: puedes subir directamente el PDF sin convertir a " +
+                        "CSV. El soporte de PDF nativo para otros bancos está en desarrollo y se " +
                         "incluirá próximamente.",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(12.dp)

@@ -627,7 +627,11 @@ class HouseholdConfigRepository @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (error: Exception) {
-                Log.w(TAG, "No se pudo compartir automáticamente la planilla con $email", error)
+                Log.w(
+                    TAG,
+                    "No se pudo compartir automáticamente la planilla con un integrante",
+                    error
+                )
                 unsharedEmails.add(email)
             }
         }

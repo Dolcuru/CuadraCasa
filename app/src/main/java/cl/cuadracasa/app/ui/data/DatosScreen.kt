@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -64,15 +66,19 @@ import androidx.core.app.ShareCompat
 import androidx.core.content.FileProvider
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.domain.logic.ArchiveHistoryPlanner
 import cl.cuadracasa.app.domain.logic.MovimientosCsvExporter
 import cl.cuadracasa.app.domain.logic.ResumenCalculator
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.ui.balances.MovimientoFilter
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.MovimientoCard
+import cl.cuadracasa.app.ui.settings.formatArchiveCount
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.semanticColors
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -89,6 +95,7 @@ fun DatosScreen(
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onDuplicateMovimiento: (Movimiento) -> Unit = {},
     onNavigateToRegistrar: () -> Unit = {},
+    onNavigateToConfiguracion: () -> Unit = {},
     viewModel: DatosViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -99,6 +106,13 @@ fun DatosScreen(
     var deletingRecordUuid by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingRecordIsPending by rememberSaveable { mutableStateOf(false) }
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
+    var dismissArchiveHint by rememberSaveable { mutableStateOf(false) }
+
+    val hasArchivableYears = remember(uiState.syncedMovimientos) {
+        uiState.syncedMovimientos.size >= Constants.ARCHIVE_RECOMMENDED_ROW_THRESHOLD &&
+            ArchiveHistoryPlanner.hasArchivableClosedYears(uiState.syncedMovimientos)
+    }
+    val showArchiveHint = !dismissArchiveHint && hasArchivableYears
 
     val editingRecord = editingRecordUuid?.let { uuid ->
         val source = if (editingRecordIsPending) {
@@ -286,6 +300,92 @@ fun DatosScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("CSV")
+                                }
+                            }
+                        }
+                    }
+
+                    if (showArchiveHint) {
+                        item(
+                            key = "archive_hint_banner",
+                            contentType = "archive_hint_banner"
+                        ) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.medium,
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.semanticColors
+                                        .warningContainer,
+                                    contentColor = MaterialTheme.semanticColors
+                                        .onWarningContainer
+                                ),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(
+                                        start = 14.dp,
+                                        end = 14.dp,
+                                        top = 14.dp,
+                                        bottom = 6.dp
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Icon(
+                                            imageVector = CuadraCasaIcons.Archive,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.semanticColors.onWarningContainer,
+                                            modifier = Modifier
+                                                .padding(top = 1.dp)
+                                                .size(20.dp)
+                                        )
+                                        Text(
+                                            text = "Tu planilla alcanzó " +
+                                                "${formatArchiveCount(
+                                                    Constants.ARCHIVE_RECOMMENDED_ROW_THRESHOLD
+                                                )} o más movimientos. Puedes archivar años " +
+                                                "cerrados en Ajustes.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.semanticColors.onWarningContainer,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(
+                                            8.dp,
+                                            Alignment.End
+                                        )
+                                    ) {
+                                        TextButton(
+                                            onClick = { dismissArchiveHint = true },
+                                            colors = ButtonDefaults.textButtonColors(
+                                                contentColor = MaterialTheme.semanticColors
+                                                    .onWarningContainer
+                                            ),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .semantics {
+                                                    contentDescription =
+                                                        "Ocultar sugerencia de archivado"
+                                                }
+                                        ) {
+                                            Text("Ocultar")
+                                        }
+                                        TextButton(
+                                            onClick = onNavigateToConfiguracion,
+                                            colors = ButtonDefaults.textButtonColors(
+                                                contentColor = MaterialTheme.semanticColors
+                                                    .onWarningContainer
+                                            ),
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Text("Ir a Ajustes")
+                                        }
+                                    }
                                 }
                             }
                         }

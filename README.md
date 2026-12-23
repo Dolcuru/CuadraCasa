@@ -39,6 +39,11 @@ Al crear una planilla desde la app se generan exactamente 4 hojas:
    - `A1:C12`: `Email`, `Nombre`, `Porcentaje_Default` (hasta 11 integrantes).
    - `E1:F51`: `Categoria_Gasto`, `Categoria_Ingreso` (hasta 50 categorías por tipo).
 
+**Pestañas históricas opcionales (`Historico_YYYY` / `Historico_YYYY_YYYY`):** se crean bajo demanda desde **Ajustes → Mantenimiento e historial** para archivar años calendario cerrados (conservando siempre el año actual y el año del mes anterior para *Copiar mes anterior* en **Presupuesto**). Antes de mover filas, la app exige saldos en `$0` (global y post-corte, tolerancia `±1 CLP`), cola local de pendientes vacía y sin sincronización activa, copia los registros omitiendo duplicados y verifica los `ID_UUID` en la pestaña destino antes de limpiar `Movimientos`.
+
+- **Fórmulas `Presupuesto`:** `Gastado_Mes_CLP` usa `SUMIFS` sobre rangos abiertos de `Movimientos` (`$J$2:$J`), excluyendo `INGRESO` y `TRANSFERENCIA`, por lo que siempre refleja únicamente las filas activas.
+- **Timeouts HTTP de lectura diferenciados (`Constants.kt`):** `10 s` para OAuth/`mindicador.cl`, `30 s` para lecturas/escrituras de Google Sheets y Drive, y `60 s` para operaciones de archivado histórico.
+
 ## Limitación Conocida (Deduplicación Offline)
 
 La deduplicación de movimientos en `SyncMovimientosWorker` se realiza leyendo `Movimientos!A2:N5000` al inicio del Worker, filtrando los `ID_UUID` ya existentes y luego ejecutando `values.append`. Este patrón (*leer y luego escribir*) **no es atómico entre dos dispositivos** que sincronicen exactamente al mismo tiempo el mismo UUID; dado que cada dispositivo genera un `UUID.randomUUID()` único por movimiento registrado localmente, es una limitación conocida y aceptable para el caso de uso del hogar.
@@ -99,3 +104,6 @@ Las pruebas de OAuth 2.0, Google Drive/Sheets en vivo y planillas compartidas re
 6. **Presupuesto (cambio de mes y concurrencia):**
    - Editar `Presupuesto_Mensual_CLP` de una categoría.
    - Para probar conflictos: abrir la pantalla **Presupuesto**, modificar `Updated_At` de una fila directamente en Google Sheets a una fecha futura, intentar guardar desde la app y comprobar que aparece el diálogo con **Recargar del servidor** y **Sobrescribir servidor**.
+7. **Archivado histórico (`Historico_YYYY` / `Historico_YYYY_YYYY`):**
+   - Con una planilla real que contenga al menos un año calendario cerrado, abrir **Ajustes → Mantenimiento e historial** y revisar el preflight (pendientes locales, saldos en `$0` global y post-corte).
+   - Ejecutar el archivado del año cerrado, confirmar que las filas aparecen copiadas en `Historico_YYYY` (sin duplicados ni filas inválidas movidas), que se eliminaron de `Movimientos` y que `Liquidacion` permanece en `$0`.

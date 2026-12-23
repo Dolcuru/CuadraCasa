@@ -21,8 +21,14 @@
 - Preservar estado en rotación/redimensionado (`rememberSaveable`, `AdaptiveContentContainer`) y áreas táctiles `>= 48.dp` sin clickables anidados.
 - Preferir cambios mínimos y completos (estilo `ponytail`): 0 warnings de Kotlin, 0 errores `ktlint`, pruebas unitarias para lógica nueva no trivial.
 
+## Exploración de código (CodeGraph)
+- El repo cuenta con índice local de CodeGraph (`.codegraph/`, generado con `codegraph init`).
+- Antes de encadenar `grep`/`find`/`read_file` para explorar flujos Kotlin, implementaciones o impacto de un cambio, usar la herramienta MCP `codegraph_explore` (o en CLI: `codegraph explore "<consulta>"`, `codegraph impact <símbolo>`, `codegraph affected <archivo>`).
+- Si el índice queda desactualizado tras editar archivos, refrescarlo con `codegraph sync`.
+- Para recursos Android (`app/src/main/res/`, referencias `R.*`) o código generado por Hilt/KSP/Room, complementar con las herramientas semánticas del IDE o lectura directa.
+
 ## Git y privacidad
-- Nunca commitear `.idea/*`, `local.properties`, `app/google-services.json`, `*.apk`, `*.aab` ni keystores.
+- Nunca commitear `.idea/*`, `.codegraph/*`, `local.properties`, `app/google-services.json`, `*.apk`, `*.aab` ni keystores.
 - Nunca subir commits, tags ni publicar releases sin confirmación explícita del usuario.
 - No incluir PII de pruebas reales en código ni en tests.
 

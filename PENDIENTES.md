@@ -1,6 +1,6 @@
 # CuadraCasa — Pendientes y Roadmap
 
-> Última actualización: 22 de diciembre de 2026 (estado posterior a publicación de **v2.1.2**, `versionCode = 16`, en Google Play `alpha`, GitHub Releases y `cuadracasa.cl`).
+> Última actualización: 23 de diciembre de 2026 (estado posterior a publicación de **v2.2.0**, `versionCode = 17`, en Google Play `alpha`, GitHub Releases y `cuadracasa.cl`).
 > Mantener este archivo actualizado al cerrar cada iteración; está referenciado desde [AGENTS.md](AGENTS.md).
 
 ---
@@ -15,14 +15,15 @@
 
 ## 2. Producto y desarrollo (Roadmap v2.2)
 - [ ] **Parsers PDF nativos para otros bancos chilenos** en `StatementParserRegistry`:
-  - Conseguir PDFs de cartolas/estados de cuenta anonimizados de **BCI**, **Santander**, **Banco de Chile**, **BancoEstado**, **Falabella** y **Scotiabank** (hoy solo Banco Itaú soporta PDF nativo; el resto entra por CSV con guía integrada).
+  - **Ya soportados en PDF nativo:** **Banco Itaú** (TC + Cuenta Corriente) y **Banco BCI** (TC 2024–2026 + Cartola Cuenta Corriente Personas).
+  - Pendiente conseguir PDFs de cartolas/estados de cuenta anonimizados de **Santander**, **Banco de Chile**, **BancoEstado**, **Falabella** y **Scotiabank** (el resto sigue entrando por CSV con guía integrada).
 - [ ] **Gastos recurrentes / cuentas fijas mensuales:** evaluar recordatorios o precarga automática mensual (arriendo, dividendo, luz, agua, internet) respetando la arquitectura local + Google Sheets sin servidores propios.
 - [ ] **Estrategia para hogares mixtos con iOS:** evaluar con datos reales si el flujo actual (planilla compartida en Google Sheets desde iPhone/navegador) es suficiente o si conviene una web app ligera / cliente iOS futuro.
 - [ ] **Monetización (cuando termine la beta):** definir estructura (Freemium Pro mensual/anual vs pago único) y qué automatizaciones pasan a Pro según resultados de MiroFish + embudo real.
 - [ ] **Calibrar notificaciones bancarias para otros bancos chilenos** (`BankNotificationParser` / `SupportedBank` en flavor `play`): hoy solo **Itaú** está validado con textos reales; conseguir ejemplos reales y confirmar `packageName` de **BCI**, **Banco de Chile**, **Santander**, **BancoEstado**, **Falabella**, **Scotiabank**, **MACH** y **Tenpo** (actualmente usan patrones genéricos).
 - [x] **Separar plantillas rápidas e historial de categorías por casa/planilla:** implementado en `PreferencesRepository` (`EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON` y `CATEGORY_HISTORY_BY_HOUSEHOLD_JSON` indexados por `spreadsheetId`, con migración automática única desde claves globales heredadas, limpieza al quitar una casa inactiva y cobertura en `MultiHouseholdTest.kt`).
 - [x] **Mejorar diagnóstico de error en autorización OAuth (`MainActivity`):** implementado (`GoogleAuthManager.diagnoseNonOkResolution` / `formatAuthorizationError` + `MainActivity.kt` + tests en `ValidationUtilsTest.kt`); inspecciona extras del `Intent` en `authResolutionLauncher` y `drivePickerLauncher` para distinguir cancelación del usuario vs error real de Google Play Services (ej. `DEVELOPER_ERROR` / `28444` / SHA-1, red, etc.).
-- [ ] **Archivado histórico de `Movimientos` (largo plazo / baja prioridad):** al superar ~8.000–10.000 filas (5–10 años de uso) definir/documentar o asistir el archivado de años cerrados a una pestaña `Historico_YYYY_YYYY` (exigiendo saldos en `$0` antes de mover filas) y revisar `HTTP_READ_TIMEOUT_MS` (`10 s` en `Constants.kt`).
+- [x] **Archivado histórico de `Movimientos`:** implementado en `ArchiveHistoryPlanner`, `SheetsRepository.archiveMovimientosToHistorySheet` y `ArchiveHistorySheet` (accesible desde **Ajustes → Mantenimiento e historial**), con banner sugerido en `DatosScreen` desde `8.000` filas, verificación de saldos en `$0` (global y post-corte, tolerancia `±1 CLP`), cola local vacía y confirmación de `ID_UUID` antes de limpiar `Movimientos`; además se diferenciaron los timeouts HTTP de lectura (`10 s` auth/`mindicador.cl`, `30 s` Sheets/Drive, `60 s` archivado).
 
 ---
 
@@ -45,6 +46,7 @@
     - **Notificaciones bancarias reales (`flavor play`) y `ACTION_SEND` con planilla vinculada:** validar detección en vivo con notificaciones reales (Itaú y otros bancos de `SupportedBank`) y prellenado completo tras compartir texto.
     - **Atajos del launcher y exportación CSV:** probar `App Shortcuts` (*Registrar gasto*, *Pegar compra* con foco de ventana en Android 10+ y *Ver saldos*) y compartir el `.csv` filtrado vía `FileProvider`.
     - **Multi-casa y multi-año en vivo:** cambiar entre 2+ planillas reales en Drive/Sheets y navegar con varios años cargados en **Resumen** y **Datos**.
+    - **Archivado histórico en vivo:** ejecutar **Ajustes → Mantenimiento e historial** sobre una planilla real con años cerrados, comprobar bloqueos de preflight, verificar filas copiadas en `Historico_YYYY` / `Historico_YYYY_YYYY` y confirmar que `Liquidacion` permanece en `$0`.
 - [ ] **Agregar pruebas instrumentadas (`app/src/androidTest/`):** hoy el directorio está vacío (solo existen pruebas unitarias JVM en `app/src/test/`); cubrir al menos flujos críticos de Compose/navegación y persistencia Room en dispositivo o emulador.
 
 ---
