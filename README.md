@@ -41,7 +41,7 @@ Al crear una planilla desde la app se generan exactamente 4 hojas:
 
 **Pestañas históricas opcionales (`Historico_YYYY` / `Historico_YYYY_YYYY`):** se crean bajo demanda desde **Ajustes → Mantenimiento e historial** para archivar años calendario cerrados (conservando siempre el año actual y el año del mes anterior para *Copiar mes anterior* en **Presupuesto**). Antes de mover filas, la app exige saldos en `$0` (global y post-corte, tolerancia `±1 CLP`), cola local de pendientes vacía y sin sincronización activa, copia los registros omitiendo duplicados y verifica los `ID_UUID` en la pestaña destino antes de limpiar `Movimientos`.
 
-- **Fórmulas `Presupuesto`:** `Gastado_Mes_CLP` usa `SUMIFS` sobre rangos abiertos de `Movimientos` (`$J$2:$J`), excluyendo `INGRESO` y `TRANSFERENCIA`, por lo que siempre refleja únicamente las filas activas.
+- **Fórmulas `Presupuesto`:** `Gastado_Mes_CLP` usa `SUMPRODUCT` + `TO_TEXT` sobre rangos abiertos de `Movimientos` (`$J$2:$J`), evitando la coerción de fechas de `SUMIFS` sobre `YYYY-MM` y excluyendo `INGRESO` y `TRANSFERENCIA`, por lo que siempre refleja únicamente las filas activas.
 - **Timeouts HTTP de lectura diferenciados (`Constants.kt`):** `10 s` para OAuth/`mindicador.cl`, `30 s` para lecturas/escrituras de Google Sheets y Drive, y `60 s` para operaciones de archivado histórico.
 
 ## Limitación Conocida (Deduplicación Offline)
@@ -59,7 +59,7 @@ A partir de `1.5.0`, la detección automática de compras bancarias está **acti
   - En el flavor `direct`, la tarjeta se oculta automáticamente porque `BankNotificationAccessHelper.isListenerServiceRegistered(context)` devuelve `false` y R8 excluye el servicio no referenciado.
 - **Archivos principales:**
   - `app/src/play/AndroidManifest.xml` — registro del `NotificationListenerService` exclusivo para Google Play.
-  - `app/src/main/java/cl/cuadracasa/app/data/notifications/BankNotificationListenerService.kt` — filtra por `SupportedBank` en la primera línea y procesa notificaciones 100% local.
+  - `app/src/play/java/cl/cuadracasa/app/data/notifications/BankNotificationListenerService.kt` — filtra por `SupportedBank` en la primera línea y procesa notificaciones 100% local.
   - `app/src/main/java/cl/cuadracasa/app/data/notifications/BankNotificationAccessHelper.kt` — verifica si el servicio está registrado/habilitado y abre el ajuste de acceso a notificaciones del sistema.
   - `app/src/main/java/cl/cuadracasa/app/domain/logic/BankNotificationParser.kt` — parser puro de texto para extraer comercio, monto y moneda (CLP/USD).
   - `app/src/test/java/cl/cuadracasa/app/BankNotificationParserTest.kt` — tests unitarios del parser y catálogo de bancos.

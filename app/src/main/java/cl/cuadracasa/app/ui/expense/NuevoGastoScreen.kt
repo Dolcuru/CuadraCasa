@@ -132,6 +132,7 @@ fun NuevoGastoScreen(
     var showAddCategoryDialog by rememberSaveable { mutableStateOf(false) }
     var showAddMemberDialog by rememberSaveable { mutableStateOf(false) }
     var showReceiptSourceSheet by rememberSaveable { mutableStateOf(false) }
+    var showRecurringSheet by rememberSaveable { mutableStateOf(false) }
     var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
@@ -209,6 +210,24 @@ fun NuevoGastoScreen(
     LaunchedEffect(Unit) {
         viewModel.saveCompletedEvents.collect {
             haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.recurringUndoEvents.collect { action ->
+            when (action) {
+                is RecurringUndoAction.UndoRegister -> {
+                    onShowActionSnackbar(action.message, "Deshacer") {
+                        viewModel.undoRegisterRecurringExpense(action)
+                    }
+                }
+
+                is RecurringUndoAction.UndoSkip -> {
+                    onShowActionSnackbar(action.message, "Deshacer") {
+                        viewModel.undoSkipRecurringExpense(action)
+                    }
+                }
+            }
         }
     }
 
@@ -322,6 +341,23 @@ fun NuevoGastoScreen(
                 showReceiptSourceSheet = false
                 launchReceiptPdf()
             }
+        )
+    }
+
+    if (showRecurringSheet) {
+        RecurringExpensesSheet(
+            summary = uiState.recurringSummary,
+            expenseCategories = uiState.expenseCategories,
+            integrantes = uiState.integrantes,
+            defaultPayerEmail = uiState.pagadoPorEmail.ifBlank { uiState.userEmail },
+            onSave = viewModel::saveRecurringExpense,
+            onToggleActive = viewModel::toggleRecurringExpenseActive,
+            onDelete = viewModel::deleteRecurringExpense,
+            onRegisterNow = viewModel::registerRecurringExpenseNow,
+            onRegisterAllDue = viewModel::registerAllDueRecurringExpenses,
+            onEditAndPrefill = viewModel::prefillFromRecurringExpense,
+            onSkipMonth = viewModel::skipRecurringExpenseForMonth,
+            onDismiss = { showRecurringSheet = false }
         )
     }
 
@@ -444,12 +480,41 @@ fun NuevoGastoScreen(
                     }
                 }
 
-                // Atajos rápidos en Gasto: escanear boleta y pegar compra en una sola fila
+                // Atajos rápidos en Gasto: cuentas fijas, escanear boleta y pegar compra
                 if (!isIngreso && !isTransferencia) {
+                    val dueRecurring = uiState.recurringSummary?.dueNow.orEmpty()
+                    if (dueRecurring.isNotEmpty()) {
+                        DueRecurringBillsBanner(
+                            dueItems = dueRecurring,
+                            onRegisterNow = viewModel::registerRecurringExpenseNow,
+                            onEditAndPrefill = viewModel::prefillFromRecurringExpense,
+                            onSkipMonth = viewModel::skipRecurringExpenseForMonth,
+                            onOpenSheet = { showRecurringSheet = true }
+                        )
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        AssistChip(
+                            onClick = { showRecurringSheet = true },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = CuadraCasaIcons.EventRepeat,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    if (dueRecurring.isEmpty()) {
+                                        "Cuentas fijas"
+                                    } else {
+                                        "Cuentas fijas (${dueRecurring.size})"
+                                    }
+                                )
+                            }
+                        )
                         AssistChip(
                             onClick = { showReceiptSourceSheet = true },
                             enabled = !uiState.isScanningReceipt,

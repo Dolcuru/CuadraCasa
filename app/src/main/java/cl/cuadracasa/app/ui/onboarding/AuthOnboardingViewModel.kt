@@ -17,6 +17,7 @@ import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.db.BankSuggestionDao
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
+import cl.cuadracasa.app.data.local.db.RecurringExpenseDao
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.HouseholdFullException
 import cl.cuadracasa.app.data.remote.MissingEmailException
@@ -85,6 +86,7 @@ class AuthOnboardingViewModel @Inject constructor(
     private val householdConfigRepository: HouseholdConfigRepository,
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val bankSuggestionDao: BankSuggestionDao,
+    private val recurringExpenseDao: RecurringExpenseDao,
     private val syncScheduler: SyncScheduler,
     private val syncStatusRepository: SyncStatusRepository,
     private val networkChecker: NetworkChecker,
@@ -629,6 +631,7 @@ class AuthOnboardingViewModel @Inject constructor(
             pendingMovimientoDao.deleteAll()
             bankSuggestionDao.deleteAll()
             if (clearAllPreferences) {
+                recurringExpenseDao.deleteAll()
                 preferencesRepository.clearAll()
             } else {
                 preferencesRepository.clearSession()

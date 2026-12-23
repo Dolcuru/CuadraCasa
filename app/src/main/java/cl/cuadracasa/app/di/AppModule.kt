@@ -12,6 +12,7 @@ import cl.cuadracasa.app.data.local.db.BankSuggestionDao
 import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
 import cl.cuadracasa.app.data.local.db.CuadraCasaMigrations
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
+import cl.cuadracasa.app.data.local.db.RecurringExpenseDao
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import dagger.Module
@@ -53,7 +54,8 @@ object AppModule {
             .addMigrations(
                 CuadraCasaMigrations.MIGRATION_1_2,
                 CuadraCasaMigrations.MIGRATION_2_3,
-                CuadraCasaMigrations.MIGRATION_3_4
+                CuadraCasaMigrations.MIGRATION_3_4,
+                CuadraCasaMigrations.MIGRATION_4_5
             )
             .build()
 
@@ -63,6 +65,10 @@ object AppModule {
 
     @Provides
     fun provideBankSuggestionDao(db: CuadraCasaDatabase): BankSuggestionDao = db.bankSuggestionDao()
+
+    @Provides
+    fun provideRecurringExpenseDao(db: CuadraCasaDatabase): RecurringExpenseDao =
+        db.recurringExpenseDao()
 
     @Provides
     @Singleton

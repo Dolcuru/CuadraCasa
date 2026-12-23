@@ -11,6 +11,7 @@ import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.ThemeMode
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
+import cl.cuadracasa.app.data.local.db.RecurringExpenseDao
 import cl.cuadracasa.app.data.remote.ApiHttpException
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.HouseholdFullException
@@ -92,6 +93,7 @@ class ConfiguracionViewModel @Inject constructor(
     private val sheetsRepository: SheetsRepository,
     private val preferencesRepository: PreferencesRepository,
     private val pendingMovimientoDao: PendingMovimientoDao,
+    private val recurringExpenseDao: RecurringExpenseDao,
     private val syncScheduler: SyncScheduler,
     private val syncStatusRepository: SyncStatusRepository,
     private val networkChecker: NetworkChecker,
@@ -409,6 +411,7 @@ class ConfiguracionViewModel @Inject constructor(
         }
         viewModelScope.launch {
             preferencesRepository.removeHousehold(spreadsheetId)
+            recurringExpenseDao.deleteByHousehold(spreadsheetId)
             _snackbarMessages.emit(
                 "Casa quitada de la lista. La planilla en Google Drive no fue eliminada."
             )

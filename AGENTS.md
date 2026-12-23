@@ -6,6 +6,8 @@
 - SDK Android: `C:\Users\dolcu\AppData\Local\Android\Sdk` (`compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 26`).
 - Verificación estándar antes de cerrar cambios:
   `.\gradlew.bat :app:ktlintCheck :app:testPlayDebugUnitTest :app:testDirectDebugUnitTest :app:lintVitalPlayRelease :app:lintVitalDirectRelease`
+- Pruebas instrumentadas (con emulador/dispositivo conectado):
+  `.\gradlew.bat :app:connectedDirectDebugAndroidTest :app:connectedPlayDebugAndroidTest`
 
 ## Arquitectura y sabores
 - Módulo único `:app` (`cl.cuadracasa.app`), Kotlin + Jetpack Compose + Material 3 + Hilt + Room + WorkManager + DataStore + Google Sheets/Drive API.

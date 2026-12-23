@@ -1,8 +1,12 @@
-# Keep Google API models and @Key-annotated fields used reflectively by google-http-client/Gson
--keep class com.google.api.services.sheets.** { *; }
--keep class com.google.api.services.drive.** { *; }
--keep class com.google.api.client.googleapis.json.** { *; }
--keep class com.google.api.client.json.** { *; }
+# Keep Google API GenericData/GenericJson models (Sheets/Drive/HttpHeaders/GoogleJsonError) and @Key fields
+-keepclassmembers class * extends com.google.api.client.util.GenericData {
+    <init>();
+    @com.google.api.client.util.Key <fields>;
+}
+-keep class com.google.api.client.googleapis.json.GoogleJsonError** {
+    <init>();
+    @com.google.api.client.util.Key <fields>;
+}
 -keepclassmembers class * {
     @com.google.api.client.util.Key <fields>;
 }
@@ -15,13 +19,3 @@
 -dontwarn org.bouncycastle.**
 -dontwarn com.tom_roush.pdfbox.**
 -dontwarn java.awt.**
-
-# R8 full mode strips no-arg constructors of ML Kit ComponentRegistrar classes discovered reflectively
--keep class * implements com.google.firebase.components.ComponentRegistrar {
-    <init>();
-}
-
-# Glance AppWidget ActionCallback constructors (defensive keep for R8 full mode)
--keep class * implements androidx.glance.appwidget.action.ActionCallback {
-    public <init>();
-}

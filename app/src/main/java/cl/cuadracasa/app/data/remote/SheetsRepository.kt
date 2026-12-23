@@ -19,8 +19,11 @@ import cl.cuadracasa.app.domain.model.TransferenciaSugerida
 import com.google.api.services.sheets.v4.Sheets
 import com.google.api.services.sheets.v4.model.BatchUpdateValuesRequest
 import com.google.api.services.sheets.v4.model.ValueRange
+import java.text.DecimalFormatSymbols
 import java.time.LocalDate
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -46,12 +49,17 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
     val dataVersion: Long
         get() = _dataVersion.get()
 
+    private val upgradedPresupuestoSheets: MutableSet<String> =
+        Collections.synchronizedSet(HashSet())
+    private val spreadsheetArgSeparators = ConcurrentHashMap<String, String>()
+
     private fun bumpDataVersion() {
         _dataVersion.incrementAndGet()
     }
 
     /** Invalida las cachés de las pestañas operativas al cambiar o reiniciar la planilla activa. */
     fun notifyDataSourceChanged() {
+        spreadsheetArgSeparators.clear()
         bumpDataVersion()
     }
 
@@ -263,26 +271,84 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
         internal fun parseCellToLong(cell: Any?): Long = parseCellToDouble(cell).roundToLong()
 
         /**
+         * Google Sheets API con `USER_ENTERED` usa nombres de función en inglés, pero exige el
+         * separador de argumentos propio del locale de la planilla (`;` en locales con coma
+         * decimal como `es_CL`, `es_AR`, `es_ES` o `pt_BR`; `,` en `en_US`, `es_MX`, etc.).
+         */
+        internal fun formulaArgSeparatorForLocale(sheetsLocale: String?): String {
+            if (sheetsLocale.isNullOrBlank()) return ","
+            val javaLocale = Locale.forLanguageTag(sheetsLocale.trim().replace('_', '-'))
+            val decimalSep = DecimalFormatSymbols.getInstance(javaLocale).decimalSeparator
+            return if (decimalSep == ',') ";" else ","
+        }
+
+        /**
+         * Fórmula de gasto mensual para Presupuesto!D que compara Mes_Anio con TO_TEXT()
+         * para evitar que Google Sheets auto-convierta criterios "YYYY-MM" a fecha (bug de
+         * SUMIFS frente a celdas de texto escritas con RAW), sin límite de 5.000 filas y
+         * excluyendo INGRESO y TRANSFERENCIA.
+         */
+        internal fun buildPresupuestoGastoFormula(argSeparator: String = ","): String =
+            "=SUMPRODUCT(" +
+                "(Movimientos!\$E\$2:\$E=INDEX(A:A${argSeparator}ROW()))*" +
+                "(TO_TEXT(Movimientos!\$C\$2:\$C)=TO_TEXT(INDEX(C:C${argSeparator}ROW())))*" +
+                "(Movimientos!\$N\$2:\$N<>\"INGRESO\")*" +
+                "(Movimientos!\$N\$2:\$N<>\"TRANSFERENCIA\")$argSeparator" +
+                "Movimientos!\$J\$2:\$J)"
+
+        internal fun buildPresupuestoDisponibleFormula(argSeparator: String = ","): String =
+            "=INDEX(B:B${argSeparator}ROW())-INDEX(D:D${argSeparator}ROW())"
+
+        internal fun buildPresupuestoPorcentajeFormula(argSeparator: String = ","): String =
+            "=IF(INDEX(B:B${argSeparator}ROW())=0${argSeparator}0$argSeparator" +
+                "INDEX(D:D${argSeparator}ROW())/INDEX(B:B${argSeparator}ROW()))"
+
+        /**
          * Construye filas de Presupuesto usando INDEX(..., ROW()) para ser independiente del número
          * de fila (seguro con append concurrente), sin límite de 5.000 filas y excluyendo INGRESO.
          */
         internal fun buildPresupuestoCategoryRows(
             mesReferencia: String,
             updatedAt: String,
-            categories: List<String> = Constants.DEFAULT_CATEGORIES
+            categories: List<String> = Constants.DEFAULT_CATEGORIES,
+            argSeparator: String = ","
         ): List<List<Any>> = categories.map { category ->
             listOf(
                 sanitizeForUserEntered(category),
                 0,
                 "'$mesReferencia",
-                "=SUMIFS(Movimientos!\$J\$2:\$J, Movimientos!\$E\$2:\$E, INDEX(A:A, ROW()), " +
-                    "Movimientos!\$C\$2:\$C, INDEX(C:C, ROW()), " +
-                    "Movimientos!\$N\$2:\$N, \"<>INGRESO\", " +
-                    "Movimientos!\$N\$2:\$N, \"<>TRANSFERENCIA\")",
-                "=INDEX(B:B, ROW())-INDEX(D:D, ROW())",
-                "=IF(INDEX(B:B, ROW())=0, 0, INDEX(D:D, ROW())/INDEX(B:B, ROW()))",
+                buildPresupuestoGastoFormula(argSeparator),
+                buildPresupuestoDisponibleFormula(argSeparator),
+                buildPresupuestoPorcentajeFormula(argSeparator),
                 updatedAt
             )
+        }
+
+        /**
+         * Detecta filas de Presupuesto (1-based) cuyas fórmulas en D:F presentan errores de
+         * parseo/evaluación (`#ERROR!`, `#VALUE!`, etc.) o aún usan la fórmula heredada `=SUMIFS(`.
+         */
+        internal fun findPresupuestoRowsNeedingFormulaRepair(
+            unformattedRowsA1ToG: List<List<Any>>,
+            columnDFormulas: List<List<Any>>
+        ): List<Int> {
+            val rowsToRepair = LinkedHashSet<Int>()
+            for (index in 1 until unformattedRowsA1ToG.size) {
+                val row = unformattedRowsA1ToG[index]
+                val hasFormulaError = (3..5).any { colIndex ->
+                    row.getOrNull(colIndex)?.toString()?.trim()?.startsWith("#") == true
+                }
+                if (hasFormulaError) {
+                    rowsToRepair.add(index + 1)
+                }
+            }
+            columnDFormulas.forEachIndexed { index, row ->
+                val formula = row.getOrNull(0)?.toString()?.trim().orEmpty()
+                if (formula.startsWith("=SUMIFS(", ignoreCase = true)) {
+                    rowsToRepair.add(index + 2)
+                }
+            }
+            return rowsToRepair.sorted()
         }
 
         internal fun findCategoryRenameRowNumbers(
@@ -342,12 +408,14 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
                 it.categoria.equals(cleanNew, ignoreCase = true)
             }
             if (!exists) {
-                val row = buildPresupuestoCategoryRows(
-                    mesReferencia = presupuesto.currentMonth,
-                    updatedAt = nowUtc,
-                    categories = listOf(cleanNew)
-                )
                 apiExecutor.executeApi {
+                    val argSeparator = resolveFormulaArgSeparator(sheets, spreadsheetId)
+                    val row = buildPresupuestoCategoryRows(
+                        mesReferencia = presupuesto.currentMonth,
+                        updatedAt = nowUtc,
+                        categories = listOf(cleanNew),
+                        argSeparator = argSeparator
+                    )
                     sheets.spreadsheets().values()
                         .append(
                             spreadsheetId,
@@ -446,12 +514,22 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
         val previousMonth = DateTimeUtils.previousMonthSantiago(currentMonth)
 
         return apiExecutor.executeApi {
-            val response = sheets.spreadsheets().values()
+            var rows = sheets.spreadsheets().values()
                 .get(spreadsheetId, "${Constants.SHEET_PRESUPUESTO}!A1:G")
                 .setValueRenderOption("UNFORMATTED_VALUE")
                 .execute()
+                .getValues()
+                .orEmpty()
 
-            val rows = response.getValues().orEmpty()
+            if (repairPresupuestoFormulasIfNeeded(sheets, spreadsheetId, rows)) {
+                rows = sheets.spreadsheets().values()
+                    .get(spreadsheetId, "${Constants.SHEET_PRESUPUESTO}!A1:G")
+                    .setValueRenderOption("UNFORMATTED_VALUE")
+                    .execute()
+                    .getValues()
+                    .orEmpty()
+            }
+
             val byMonth = LinkedHashMap<String, LinkedHashMap<String, PresupuestoItem>>()
 
             for (index in 1 until rows.size) {
@@ -492,13 +570,15 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
         val sheets = apiExecutor.sheets()
         val nowUtc = DateTimeUtils.nowUtcIso()
         val effectiveCategories = categories.ifEmpty { Constants.DEFAULT_CATEGORIES }
-        val rows = buildPresupuestoCategoryRows(
-            mesReferencia = currentMonth,
-            updatedAt = nowUtc,
-            categories = effectiveCategories
-        )
 
         apiExecutor.executeApi {
+            val argSeparator = resolveFormulaArgSeparator(sheets, spreadsheetId)
+            val rows = buildPresupuestoCategoryRows(
+                mesReferencia = currentMonth,
+                updatedAt = nowUtc,
+                categories = effectiveCategories,
+                argSeparator = argSeparator
+            )
             val body = ValueRange().setValues(rows)
             sheets.spreadsheets().values()
                 .append(spreadsheetId, Constants.SHEET_PRESUPUESTO, body)
@@ -508,6 +588,63 @@ class SheetsRepository @Inject constructor(private val apiExecutor: SheetsApiExe
             cleanupDuplicatePresupuestoRows(sheets, spreadsheetId, currentMonth)
         }
         bumpDataVersion()
+    }
+
+    private fun resolveFormulaArgSeparator(sheets: Sheets, spreadsheetId: String): String =
+        spreadsheetArgSeparators.getOrPut(spreadsheetId) {
+            val locale = runCatching {
+                sheets.spreadsheets()
+                    .get(spreadsheetId)
+                    .setFields("properties.locale")
+                    .execute()
+                    .properties
+                    ?.locale
+            }.getOrNull()
+            formulaArgSeparatorForLocale(locale)
+        }
+
+    /**
+     * Repara una sola vez por sesión las fórmulas en Presupuesto!D:F que presenten errores de
+     * locale (`#ERROR!`) o usen el `=SUMIFS(...)` heredado, escribiendo las fórmulas con el
+     * separador correcto del locale de la planilla. Devuelve `true` si actualizó celdas.
+     */
+    private fun repairPresupuestoFormulasIfNeeded(
+        sheets: Sheets,
+        spreadsheetId: String,
+        unformattedRowsA1ToG: List<List<Any>>
+    ): Boolean {
+        if (spreadsheetId in upgradedPresupuestoSheets) return false
+        val formulaRows = sheets.spreadsheets().values()
+            .get(spreadsheetId, "${Constants.SHEET_PRESUPUESTO}!D2:D")
+            .setValueRenderOption("FORMULA")
+            .execute()
+            .getValues()
+            .orEmpty()
+        val rowsToRepair = findPresupuestoRowsNeedingFormulaRepair(
+            unformattedRowsA1ToG = unformattedRowsA1ToG,
+            columnDFormulas = formulaRows
+        )
+        if (rowsToRepair.isNotEmpty()) {
+            val argSeparator = resolveFormulaArgSeparator(sheets, spreadsheetId)
+            val repairedFormulas = listOf<Any>(
+                buildPresupuestoGastoFormula(argSeparator),
+                buildPresupuestoDisponibleFormula(argSeparator),
+                buildPresupuestoPorcentajeFormula(argSeparator)
+            )
+            val updates = rowsToRepair.map { rowNumber ->
+                ValueRange()
+                    .setRange("${Constants.SHEET_PRESUPUESTO}!D$rowNumber:F$rowNumber")
+                    .setValues(listOf(repairedFormulas))
+            }
+            updates.chunked(500).forEach { chunk ->
+                val batch = BatchUpdateValuesRequest()
+                    .setValueInputOption("USER_ENTERED")
+                    .setData(chunk)
+                sheets.spreadsheets().values().batchUpdate(spreadsheetId, batch).execute()
+            }
+        }
+        upgradedPresupuestoSheets.add(spreadsheetId)
+        return rowsToRepair.isNotEmpty()
     }
 
     private fun cleanupDuplicatePresupuestoRows(

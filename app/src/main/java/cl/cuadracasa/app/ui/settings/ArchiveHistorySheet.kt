@@ -198,8 +198,8 @@ internal fun ArchiveHistorySheet(
                     )
                     Text(
                         text = "Ten en cuenta que las filas de Presupuesto que consulten esos " +
-                            "años dejarán de sumarlos, porque Presupuesto calcula con " +
-                            "SUMIFS sobre Movimientos.",
+                            "años dejarán de sumarlos, porque Presupuesto calcula sus totales " +
+                            "directamente sobre Movimientos.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

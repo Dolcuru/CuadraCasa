@@ -5,6 +5,7 @@ import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
 import cl.cuadracasa.app.domain.logic.AmountExpressionEvaluator
+import cl.cuadracasa.app.domain.logic.RecurringMonthSummary
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
 import cl.cuadracasa.app.domain.model.GastoPlantilla
 import cl.cuadracasa.app.domain.model.Integrante
@@ -53,7 +54,9 @@ data class NuevoGastoUiState(
     val expenseTemplates: List<GastoPlantilla> = emptyList(),
     val pendingDuplicateWarning: DuplicateMovementWarning? = null,
     val isScanningReceipt: Boolean = false,
-    val receiptScanBadge: String? = null
+    val receiptScanBadge: String? = null,
+    val recurringSummary: RecurringMonthSummary? = null,
+    val appliedRecurringExpenseId: String? = null
 ) {
     val availableCategories: List<String>
         get() = if (tipoMovimiento == TipoMovimiento.INGRESO) {

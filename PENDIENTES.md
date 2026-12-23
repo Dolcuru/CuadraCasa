@@ -1,6 +1,6 @@
 # CuadraCasa — Pendientes y Roadmap
 
-> Última actualización: 23 de diciembre de 2026 (estado posterior a publicación de **v2.2.0**, `versionCode = 17`, en Google Play `alpha`, GitHub Releases y `cuadracasa.cl`).
+> Última actualización: 23 de diciembre de 2026 (estado posterior a publicación de **v2.3.0**, `versionCode = 18`, en Google Play `alpha`, GitHub Releases y `cuadracasa.cl`).
 > Mantener este archivo actualizado al cerrar cada iteración; está referenciado desde [AGENTS.md](AGENTS.md).
 
 ---
@@ -17,7 +17,7 @@
 - [ ] **Parsers PDF nativos para otros bancos chilenos** en `StatementParserRegistry`:
   - **Ya soportados en PDF nativo:** **Banco Itaú** (TC + Cuenta Corriente) y **Banco BCI** (TC 2024–2026 + Cartola Cuenta Corriente Personas).
   - Pendiente conseguir PDFs de cartolas/estados de cuenta anonimizados de **Santander**, **Banco de Chile**, **BancoEstado**, **Falabella** y **Scotiabank** (el resto sigue entrando por CSV con guía integrada).
-- [ ] **Gastos recurrentes / cuentas fijas mensuales:** evaluar recordatorios o precarga automática mensual (arriendo, dividendo, luz, agua, internet) respetando la arquitectura local + Google Sheets sin servidores propios.
+- [x] **Gastos recurrentes / cuentas fijas mensuales:** implementado 100% local en Room v5 (`RecurringExpenseEntity`, `RecurringExpenseDao`, `MIGRATION_4_5`), `RecurringExpensePlanner`, `NuevoGastoViewModel` y `RecurringExpensesSheet` / `DueRecurringBillsBanner` en **Registrar** (sin servidores propios ni permisos extra, con registro/omisión + Deshacer, edición de monto y limpieza por casa/reset). Cobertura en `RecurringExpenseTest.kt` y `CuadraCasaDatabaseInstrumentedTest.kt`.
 - [ ] **Estrategia para hogares mixtos con iOS:** evaluar con datos reales si el flujo actual (planilla compartida en Google Sheets desde iPhone/navegador) es suficiente o si conviene una web app ligera / cliente iOS futuro.
 - [ ] **Monetización (cuando termine la beta):** definir estructura (Freemium Pro mensual/anual vs pago único) y qué automatizaciones pasan a Pro según resultados de MiroFish + embudo real.
 - [ ] **Calibrar notificaciones bancarias para otros bancos chilenos** (`BankNotificationParser` / `SupportedBank` en flavor `play`): hoy solo **Itaú** está validado con textos reales; conseguir ejemplos reales y confirmar `packageName` de **BCI**, **Banco de Chile**, **Santander**, **BancoEstado**, **Falabella**, **Scotiabank**, **MACH** y **Tenpo** (actualmente usan patrones genéricos).
@@ -47,11 +47,12 @@
     - **Atajos del launcher y exportación CSV:** probar `App Shortcuts` (*Registrar gasto*, *Pegar compra* con foco de ventana en Android 10+ y *Ver saldos*) y compartir el `.csv` filtrado vía `FileProvider`.
     - **Multi-casa y multi-año en vivo:** cambiar entre 2+ planillas reales en Drive/Sheets y navegar con varios años cargados en **Resumen** y **Datos**.
     - **Archivado histórico en vivo:** ejecutar **Ajustes → Mantenimiento e historial** sobre una planilla real con años cerrados, comprobar bloqueos de preflight, verificar filas copiadas en `Historico_YYYY` / `Historico_YYYY_YYYY` y confirmar que `Liquidacion` permanece en `$0`.
-- [ ] **Agregar pruebas instrumentadas (`app/src/androidTest/`):** hoy el directorio está vacío (solo existen pruebas unitarias JVM en `app/src/test/`); cubrir al menos flujos críticos de Compose/navegación y persistencia Room en dispositivo o emulador.
+- [x] **Agregar pruebas instrumentadas (`app/src/androidTest/`):** agregadas `CuadraCasaDatabaseInstrumentedTest.kt` (DAOs en SQLite en memoria + `MigrationTestHelper` de Room `4 → 5`) y `NavigationAndUiInstrumentedTest.kt` (`Navigation 3` + `StateRestorationTester`, `DemoModeScreen` y `RecurringExpensesSheetContent`).
 
 ---
 
 ## 5. Plataforma, dependencias y deuda técnica
 - [ ] **Actualizar Kotlin a `2.5.0+` (bloqueado por Hilt):** hoy fijado en `2.4.0` (`gradle/libs.versions.toml`) porque Hilt `2.61` soporta metadata hasta `2.4.0`; subir cuando haya una versión de Hilt compatible con metadata `2.5.0`.
-- [ ] **Migrar `google-http-client-gson` `1.x` → `2.x` (en verificación final):** migrado a `2.2.1` (`gradle/libs.versions.toml`), validado con 133 tests unitarios (`play`/`direct`), R8 release (`:app:assembleDirectRelease`) y llamada real a `userinfo` en emulador; solo falta confirmar sincronización real lectura/escritura con una planilla de Google Sheets/Drive.
-- [ ] **Migrar a Navigation 3 (`androidx.navigation3`):** hoy en `navigation-compose` `2.10.2`; abordar en una iteración dedicada para migrar el grafo/backstack declarativo y escenas adaptativas.
+- [x] **Migrar `google-http-client-gson` `1.x` → `2.x`:** migrado a `2.2.1` (`gradle/libs.versions.toml`), validado con tests unitarios (`play`/`direct`), R8 release acotado (`-66,4%` seeds) y lectura/escritura real en vivo en Google Drive/Sheets en emulador (`CuadraCasa - Pruebas_QA`).
+- [x] **Migrar a Navigation 3 (`androidx.navigation3`):** migrado atómicamente a `navigation3-runtime` / `navigation3-ui` `1.2.2` y `lifecycle-viewmodel-navigation3` `2.11.1` con claves `@Serializable` (`RootKey`, `MainTabKey`), `NavigationState`, `Navigator`, decoradores `SaveableStateHolder` + `ViewModelStore` y `NavDisplay`. Cobertura en `Navigation3Test.kt` y `NavigationAndUiInstrumentedTest.kt`.
+- [x] **Limpieza técnica y optimización R8:** des-trackeado `.idea/*` de git (`/.idea/` en `.gitignore`), movido `BankNotificationListenerService.kt` a `app/src/play/` y acotado `app/proguard-rules.pro` (sin reglas comodín `sheets.**` / `drive.**` ni reglas redundantes `ComponentRegistrar` / `ActionCallback`).

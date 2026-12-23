@@ -45,23 +45,73 @@ class SheetsAndSyncTest {
     }
 
     @Test
-    fun `buildPresupuestoCategoryRows usa rangos abiertos, excluye INGRESO y escapa formulas`() {
-        val rows = SheetsRepository.buildPresupuestoCategoryRows(
+    fun `formulaArgSeparatorForLocale distingue locales con coma y punto decimal`() {
+        assertEquals(";", SheetsRepository.formulaArgSeparatorForLocale("es_CL"))
+        assertEquals(";", SheetsRepository.formulaArgSeparatorForLocale("es_AR"))
+        assertEquals(";", SheetsRepository.formulaArgSeparatorForLocale("es_ES"))
+        assertEquals(";", SheetsRepository.formulaArgSeparatorForLocale("pt_BR"))
+        assertEquals(",", SheetsRepository.formulaArgSeparatorForLocale("en_US"))
+        assertEquals(",", SheetsRepository.formulaArgSeparatorForLocale("es_MX"))
+        assertEquals(",", SheetsRepository.formulaArgSeparatorForLocale(null))
+        assertEquals(",", SheetsRepository.formulaArgSeparatorForLocale(""))
+    }
+
+    @Test
+    fun `buildPresupuestoCategoryRows usa separador de locale y escapa formulas`() {
+        val rowsCl = SheetsRepository.buildPresupuestoCategoryRows(
             mesReferencia = "2026-12",
             updatedAt = "2026-12-03T12:00:00Z",
-            categories = listOf("Supermercado", "=Hack")
+            categories = listOf("Supermercado", "=Hack"),
+            argSeparator = ";"
         )
 
-        assertEquals(2, rows.size)
-        assertEquals("Supermercado", rows[0][0])
-        assertEquals("'=Hack", rows[1][0])
-        assertEquals("'2026-12", rows[0][2])
+        assertEquals(2, rowsCl.size)
+        assertEquals("Supermercado", rowsCl[0][0])
+        assertEquals("'=Hack", rowsCl[1][0])
+        assertEquals("'2026-12", rowsCl[0][2])
 
-        val sumifs = rows[0][3].toString()
-        assertFalse("No debe truncar en fila 5000", sumifs.contains("5000"))
-        assertTrue("Debe usar INDEX(..., ROW())", sumifs.contains("INDEX(A:A, ROW())"))
-        assertTrue("Debe excluir ingresos", sumifs.contains("\"<>INGRESO\""))
-        assertTrue("Debe excluir transferencias", sumifs.contains("\"<>TRANSFERENCIA\""))
+        val gastoCl = rowsCl[0][3].toString()
+        val disponibleCl = rowsCl[0][4].toString()
+        val porcentajeCl = rowsCl[0][5].toString()
+        assertFalse("No debe truncar en fila 5000", gastoCl.contains("5000"))
+        assertTrue("Debe usar SUMPRODUCT con TO_TEXT", gastoCl.startsWith("=SUMPRODUCT("))
+        assertTrue("Debe comparar Mes_Anio como texto", gastoCl.contains("TO_TEXT("))
+        assertTrue("Debe usar separador ; en locale CL", gastoCl.contains("INDEX(A:A;ROW())"))
+        assertFalse("No debe contener comas en locale CL", gastoCl.contains(","))
+        assertFalse("Disponible no debe contener comas en CL", disponibleCl.contains(","))
+        assertFalse("Porcentaje no debe contener comas en CL", porcentajeCl.contains(","))
+        assertTrue("Debe excluir ingresos", gastoCl.contains("<>\"INGRESO\""))
+        assertTrue("Debe excluir transferencias", gastoCl.contains("<>\"TRANSFERENCIA\""))
+
+        val rowsUs = SheetsRepository.buildPresupuestoCategoryRows(
+            mesReferencia = "2026-12",
+            updatedAt = "2026-12-03T12:00:00Z",
+            categories = listOf("Supermercado"),
+            argSeparator = ","
+        )
+        assertTrue(rowsUs[0][3].toString().contains("INDEX(A:A,ROW())"))
+        assertTrue(rowsUs[0][5].toString().contains("=IF(INDEX(B:B,ROW())=0,0,"))
+    }
+
+    @Test
+    fun `findPresupuestoRowsNeedingFormulaRepair detecta errores de formula y SUMIFS heredado`() {
+        val unformatted = listOf(
+            listOf<Any>("Categoria", "Presupuesto", "Mes", "Gastado", "Disponible", "Uso", "At"),
+            listOf<Any>("Supermercado", 100000, "2026-12", "#ERROR!", "#ERROR!", "#ERROR!", "t"),
+            listOf<Any>("Cuentas", 50000, "2026-12", 24990, 25010, 0.5, "t"),
+            listOf<Any>("Salud", 40000, "2026-12", 0, 40000, 0, "t"),
+            listOf<Any>("Ocio", 30000, "2026-12", 0, "#VALUE!", 0, "t")
+        )
+        val columnDFormulas = listOf(
+            listOf<Any>(SheetsRepository.buildPresupuestoGastoFormula(",")),
+            listOf<Any>(SheetsRepository.buildPresupuestoGastoFormula(";")),
+            listOf<Any>("  =sumifs(Movimientos!\$J\$2:\$J, ...)"),
+            listOf<Any>(SheetsRepository.buildPresupuestoGastoFormula(";"))
+        )
+        assertEquals(
+            listOf(2, 4, 5),
+            SheetsRepository.findPresupuestoRowsNeedingFormulaRepair(unformatted, columnDFormulas)
+        )
     }
 
     @Test

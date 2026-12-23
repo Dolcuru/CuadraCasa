@@ -34,7 +34,7 @@ Editar una planilla de Excel o Google Sheets en el celular es lento, incómodo y
 
 CuadraCasa une lo mejor de ambos mundos: la rapidez de una app nativa en tu bolsillo con la libertad y transparencia de guardar todos tus datos en tu propio Google Sheets, sin pedirte jamás claves bancarias.
 
-¿QUÉ INCLUYE CUADRACASA v2.2?
+¿QUÉ INCLUYE CUADRACASA v2.3?
 
 • Explora antes de conectar tu cuenta
 Prueba la app con un modo de ejemplo local (sin iniciar sesión ni tocar tu Drive) para ver el resumen de 12 meses, presupuestos y saldos antes de crear o vincular tu planilla.
@@ -75,14 +75,13 @@ CuadraCasa es una app nativa de Android actualmente en prueba abierta gratuita (
 ## 4. Notas de la versión / What's New (máx. 500 caracteres)
 
 ```text
-Novedades en v2.2.0:
-• Importación de cartolas PDF nativa para Banco BCI (Tarjeta de Crédito y Cuenta Corriente), además de Banco Itaú y CSV para otros bancos.
-• Archivado histórico de años cerrados en Ajustes → Mantenimiento e historial (pestañas Historico_YYYY) sin perder registros ni descuadrar saldos.
-• Plantillas rápidas e historial de categorías separados por casa/planilla.
-• Mejor diagnóstico ante errores de autorización de Google y ajustes de rendimiento y estabilidad.
+Novedades en v2.3.0:
+• Nuevas cuentas fijas mensuales en Registrar → Cuentas fijas (arriendo, luz, agua, internet y más), 100% locales con registro en un toque y Deshacer.
+• Corrección en la fórmula de Presupuesto (SUMPRODUCT + TO_TEXT) para que Gastado muestre los montos exactos del mes, con auto-reparación en planillas existentes.
+• Migración a Navigation 3, menor tamaño de app (optimización R8) y mejoras de estabilidad.
 ```
 
-- **Largo:** 481 / 500 caracteres.
+- **Largo:** 426 / 500 caracteres.
 
 ---
 

@@ -6,13 +6,18 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [PendingMovimientoEntity::class, BankSuggestionEntity::class],
-    version = 4,
+    entities = [
+        PendingMovimientoEntity::class,
+        BankSuggestionEntity::class,
+        RecurringExpenseEntity::class
+    ],
+    version = 5,
     exportSchema = true
 )
 abstract class CuadraCasaDatabase : RoomDatabase() {
     abstract fun pendingMovimientoDao(): PendingMovimientoDao
     abstract fun bankSuggestionDao(): BankSuggestionDao
+    abstract fun recurringExpenseDao(): RecurringExpenseDao
 }
 
 object CuadraCasaMigrations {
@@ -88,6 +93,37 @@ object CuadraCasaMigrations {
                 """
                 CREATE UNIQUE INDEX IF NOT EXISTS index_bank_suggestions_dedupKey
                 ON bank_suggestions (dedupKey)
+                """.trimIndent()
+            )
+        }
+    }
+
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS recurring_expenses (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    spreadsheetId TEXT NOT NULL,
+                    descripcion TEXT NOT NULL,
+                    categoria TEXT NOT NULL,
+                    moneda TEXT NOT NULL,
+                    montoOriginal REAL NOT NULL,
+                    modoReparto TEXT NOT NULL,
+                    dayOfMonth INTEGER NOT NULL,
+                    pagadoPor TEXT NOT NULL,
+                    lastAppliedMesAnio TEXT,
+                    lastSkippedMesAnio TEXT,
+                    isActive INTEGER NOT NULL,
+                    createdAt INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE INDEX IF NOT EXISTS
+                index_recurring_expenses_spreadsheetId_isActive_dayOfMonth
+                ON recurring_expenses (spreadsheetId, isActive, dayOfMonth)
                 """.trimIndent()
             )
         }

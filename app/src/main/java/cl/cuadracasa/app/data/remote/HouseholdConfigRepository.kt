@@ -157,7 +157,7 @@ class HouseholdConfigRepository @Inject constructor(
         val drive = apiExecutor.drive()
         val spreadsheetTitle = HogarOrigen.buildSpreadsheetTitle(houseName)
 
-        val createdId = apiExecutor.executeApi {
+        val createdSpreadsheet = apiExecutor.executeApi {
             val spreadsheet = Spreadsheet()
                 .setProperties(SpreadsheetProperties().setTitle(spreadsheetTitle))
                 .setSheets(
@@ -170,9 +170,13 @@ class HouseholdConfigRepository @Inject constructor(
                         Sheet().setProperties(SheetProperties().setTitle(title))
                     }
                 )
-            sheets.spreadsheets().create(spreadsheet).execute().spreadsheetId
-                ?: throw IllegalStateException("Google Sheets no devolvió spreadsheetId.")
+            sheets.spreadsheets().create(spreadsheet).execute()
         }
+        val createdId = createdSpreadsheet.spreadsheetId
+            ?: throw IllegalStateException("Google Sheets no devolvió spreadsheetId.")
+        val formulaArgSeparator = SheetsRepository.formulaArgSeparatorForLocale(
+            createdSpreadsheet.properties?.locale
+        )
 
         val initialMembers = listOf(Integrante(cleanCreatorEmail, cleanCreatorName)) +
             cleanAdditional.map { Integrante(it, ValidationUtils.localPartOfEmail(it)) }
@@ -218,7 +222,8 @@ class HouseholdConfigRepository @Inject constructor(
                     addAll(
                         SheetsRepository.buildPresupuestoCategoryRows(
                             mesReferencia = currentMonth,
-                            updatedAt = nowUtc
+                            updatedAt = nowUtc,
+                            argSeparator = formulaArgSeparator
                         )
                     )
                 }

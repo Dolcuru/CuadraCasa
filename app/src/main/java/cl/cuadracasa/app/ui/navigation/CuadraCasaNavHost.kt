@@ -65,11 +65,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -134,7 +135,7 @@ fun CuadraCasaAppRoot(
     onShareSpreadsheet: (spreadsheetId: String) -> Unit
 ) {
     val uiState by onboardingViewModel.uiState.collectAsStateWithLifecycle()
-    val navController = rememberNavController()
+    val rootBackStack = rememberNavBackStack(RootKey.Login)
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
@@ -181,16 +182,11 @@ fun CuadraCasaAppRoot(
                 is OnboardingEvent.ShowSnackbar -> snackbarHostState.showSnackbar(event.message)
 
                 OnboardingEvent.NavigateToMain -> {
-                    navController.navigate(Routes.MAIN) {
-                        popUpTo(Routes.LOGIN) { inclusive = true }
-                    }
+                    rootBackStack.replaceAll(RootKey.Main)
                 }
 
                 OnboardingEvent.NavigateToLogin -> {
-                    navController.navigate(Routes.LOGIN) {
-                        popUpTo(navController.graph.id) { inclusive = true }
-                        launchSingleTop = true
-                    }
+                    rootBackStack.replaceAll(RootKey.Login)
                 }
             }
         }
@@ -203,16 +199,14 @@ fun CuadraCasaAppRoot(
         uiState.spreadsheetId,
         uiState.isPreferencesLoaded
     ) {
-        val currentRoute = navController.currentBackStackEntry?.destination?.route
+        val currentKey = rootBackStack.lastOrNull()
         if (uiState.isPreferencesLoaded &&
             uiState.isAuthorized &&
             uiState.hasDriveAccess &&
             !uiState.spreadsheetId.isNullOrBlank() &&
-            currentRoute == Routes.LOGIN
+            currentKey == RootKey.Login
         ) {
-            navController.navigate(Routes.MAIN) {
-                popUpTo(Routes.LOGIN) { inclusive = true }
-            }
+            rootBackStack.replaceAll(RootKey.Main)
         }
     }
 
@@ -238,135 +232,160 @@ fun CuadraCasaAppRoot(
             )
         }
     ) { outerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = Routes.LOGIN,
+        NavDisplay(
+            backStack = rootBackStack,
+            onBack = {
+                if (rootBackStack.size > 1) {
+                    rootBackStack.removeLastOrNull()
+                }
+            },
+            entryDecorators = listOf(
+                rememberSaveableStateHolderNavEntryDecorator(),
+                rememberViewModelStoreNavEntryDecorator()
+            ),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(outerPadding)
-                .consumeWindowInsets(outerPadding)
-        ) {
-            composable(Routes.LOGIN) {
-                LoginScreen(
-                    uiState = uiState,
-                    onSignInClick = {
-                        if (uiState.spreadsheetId.isNullOrBlank()) {
-                            onboardingViewModel.onConnectSheetsClicked(
-                                ConnectSheetsSource.LOGIN_SCREEN
-                            )
-                        }
-                        onRequestBasicSignIn {}
-                    },
-                    onExploreDemoClick = {
-                        onboardingViewModel.onDemoModeStarted()
-                        navController.navigate(Routes.DEMO) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onCarouselCompleted = onboardingViewModel::onOnboardingCarouselCompleted,
-                    onRetryMissingScopes = {
-                        if (uiState.missingScopesMode == AuthScopeMode.DRIVE_FILE) {
-                            onRequestGoogleAuth {}
-                        } else {
-                            onRequestBasicSignIn {}
-                        }
-                    },
-                    onRetryUserInfo = onboardingViewModel::retryFetchUserInfo,
-                    onSaveManualName = onboardingViewModel::saveManualName,
-                    onOpenManualEmail = { onboardingViewModel.openManualEmailDialog() },
-                    onDismissManualEmail = onboardingViewModel::dismissManualEmailDialog,
-                    onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
-                    onDismissMissingScopes = onboardingViewModel::dismissMissingScopesDialog,
-                    onCreateSpreadsheetClick = {
-                        navController.navigate(Routes.CREATE_SPREADSHEET)
-                    },
-                    onLinkSpreadsheetClick = { navController.navigate(Routes.LINK_SPREADSHEET) },
-                    onContinueToApp = {
-                        if (uiState.hasDriveAccess) {
-                            navController.navigate(Routes.MAIN) {
-                                popUpTo(Routes.LOGIN) { inclusive = true }
+                .consumeWindowInsets(outerPadding),
+            entryProvider = entryProvider {
+                entry<RootKey.Login> {
+                    LoginScreen(
+                        uiState = uiState,
+                        onSignInClick = {
+                            if (uiState.spreadsheetId.isNullOrBlank()) {
+                                onboardingViewModel.onConnectSheetsClicked(
+                                    ConnectSheetsSource.LOGIN_SCREEN
+                                )
                             }
-                        } else {
-                            onRequestGoogleAuth {
-                                navController.navigate(Routes.MAIN) {
-                                    popUpTo(Routes.LOGIN) { inclusive = true }
+                            onRequestBasicSignIn {}
+                        },
+                        onExploreDemoClick = {
+                            onboardingViewModel.onDemoModeStarted()
+                            if (rootBackStack.lastOrNull() != RootKey.Demo) {
+                                rootBackStack.add(RootKey.Demo)
+                            }
+                        },
+                        onCarouselCompleted = onboardingViewModel::onOnboardingCarouselCompleted,
+                        onRetryMissingScopes = {
+                            if (uiState.missingScopesMode == AuthScopeMode.DRIVE_FILE) {
+                                onRequestGoogleAuth {}
+                            } else {
+                                onRequestBasicSignIn {}
+                            }
+                        },
+                        onRetryUserInfo = onboardingViewModel::retryFetchUserInfo,
+                        onSaveManualName = onboardingViewModel::saveManualName,
+                        onOpenManualEmail = { onboardingViewModel.openManualEmailDialog() },
+                        onDismissManualEmail = onboardingViewModel::dismissManualEmailDialog,
+                        onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
+                        onDismissMissingScopes = onboardingViewModel::dismissMissingScopesDialog,
+                        onCreateSpreadsheetClick = {
+                            if (rootBackStack.lastOrNull() != RootKey.CreateSpreadsheet) {
+                                rootBackStack.add(RootKey.CreateSpreadsheet)
+                            }
+                        },
+                        onLinkSpreadsheetClick = {
+                            if (rootBackStack.lastOrNull() != RootKey.LinkSpreadsheet) {
+                                rootBackStack.add(RootKey.LinkSpreadsheet)
+                            }
+                        },
+                        onContinueToApp = {
+                            if (uiState.hasDriveAccess) {
+                                rootBackStack.replaceAll(RootKey.Main)
+                            } else {
+                                onRequestGoogleAuth {
+                                    rootBackStack.replaceAll(RootKey.Main)
                                 }
                             }
                         }
-                    }
-                )
-            }
+                    )
+                }
 
-            composable(Routes.DEMO) {
-                DemoModeScreen(
-                    onBackToWelcome = { navController.popBackStack() },
-                    onConnectGoogleSheets = {
-                        onboardingViewModel.onConnectSheetsClicked(
-                            ConnectSheetsSource.DEMO_BANNER
-                        )
-                        navController.popBackStack(Routes.LOGIN, inclusive = false)
-                        onRequestBasicSignIn {}
-                    }
-                )
-            }
+                entry<RootKey.Demo> {
+                    DemoModeScreen(
+                        onBackToWelcome = {
+                            if (rootBackStack.size > 1) {
+                                rootBackStack.removeLastOrNull()
+                            }
+                        },
+                        onConnectGoogleSheets = {
+                            onboardingViewModel.onConnectSheetsClicked(
+                                ConnectSheetsSource.DEMO_BANNER
+                            )
+                            rootBackStack.replaceAll(RootKey.Login)
+                            onRequestBasicSignIn {}
+                        }
+                    )
+                }
 
-            composable(Routes.CREATE_SPREADSHEET) {
-                CreateSpreadsheetScreen(
-                    uiState = uiState,
-                    onBack = { navController.popBackStack() },
-                    onUpdateHouseName = onboardingViewModel::updateHouseName,
-                    onAddAdditionalMember = onboardingViewModel::addAdditionalMemberField,
-                    onRemoveAdditionalMember = onboardingViewModel::removeAdditionalMemberField,
-                    onUpdateAdditionalEmail = onboardingViewModel::updateAdditionalEmail,
-                    onOpenManualEmail = { onboardingViewModel.openManualEmailDialog() },
-                    onDismissManualEmail = onboardingViewModel::dismissManualEmailDialog,
-                    onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
-                    onCreateClick = {
-                        onboardingViewModel.createSpreadsheet(onRequireReauth = onRequestGoogleAuth)
-                    }
-                )
-            }
-
-            composable(Routes.LINK_SPREADSHEET) {
-                LinkSpreadsheetScreen(
-                    uiState = uiState,
-                    onBack = { navController.popBackStack() },
-                    onUpdateLinkUrl = onboardingViewModel::updateLinkUrl,
-                    onDismissManualEmail = onboardingViewModel::dismissManualEmailDialog,
-                    onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
-                    onPickFromDrive = { preselectedFileId ->
-                        onPickDriveSpreadsheet(preselectedFileId) { pickedId ->
-                            onboardingViewModel.linkSpreadsheetById(
-                                spreadsheetId = pickedId,
+                entry<RootKey.CreateSpreadsheet> {
+                    CreateSpreadsheetScreen(
+                        uiState = uiState,
+                        onBack = {
+                            if (rootBackStack.size > 1) {
+                                rootBackStack.removeLastOrNull()
+                            }
+                        },
+                        onUpdateHouseName = onboardingViewModel::updateHouseName,
+                        onAddAdditionalMember = onboardingViewModel::addAdditionalMemberField,
+                        onRemoveAdditionalMember = onboardingViewModel::removeAdditionalMemberField,
+                        onUpdateAdditionalEmail = onboardingViewModel::updateAdditionalEmail,
+                        onOpenManualEmail = { onboardingViewModel.openManualEmailDialog() },
+                        onDismissManualEmail = onboardingViewModel::dismissManualEmailDialog,
+                        onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
+                        onCreateClick = {
+                            onboardingViewModel.createSpreadsheet(
                                 onRequireReauth = onRequestGoogleAuth
                             )
                         }
-                    }
-                )
-            }
+                    )
+                }
 
-            composable(Routes.MAIN) {
-                MainTabsScaffold(
-                    spreadsheetId = uiState.spreadsheetId,
-                    initialStartTabRoute = uiState.initialStartTabRoute,
-                    userName = uiState.userName,
-                    userEmail = uiState.userEmail,
-                    syncStatus = syncStatus,
-                    pendingCount = pendingCount,
-                    sharedPurchaseTextFlow = sharedPurchaseTextFlow,
-                    sharedPurchaseImageFlow = sharedPurchaseImageFlow,
-                    onShowSnackbar = showSnackbar,
-                    onShowActionSnackbar = showActionSnackbar,
-                    onRequireReauth = onRequestGoogleAuth,
-                    onPickDriveSpreadsheet = onPickDriveSpreadsheet,
-                    onRetryManualSync = onRetryManualSync,
-                    onOpenSpreadsheet = onOpenSpreadsheet,
-                    onShareSpreadsheet = onShareSpreadsheet,
-                    onSignOut = onboardingViewModel::signOut,
-                    onCompleteAppReset = onboardingViewModel::completeAppReset
-                )
+                entry<RootKey.LinkSpreadsheet> {
+                    LinkSpreadsheetScreen(
+                        uiState = uiState,
+                        onBack = {
+                            if (rootBackStack.size > 1) {
+                                rootBackStack.removeLastOrNull()
+                            }
+                        },
+                        onUpdateLinkUrl = onboardingViewModel::updateLinkUrl,
+                        onDismissManualEmail = onboardingViewModel::dismissManualEmailDialog,
+                        onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
+                        onPickFromDrive = { preselectedFileId ->
+                            onPickDriveSpreadsheet(preselectedFileId) { pickedId ->
+                                onboardingViewModel.linkSpreadsheetById(
+                                    spreadsheetId = pickedId,
+                                    onRequireReauth = onRequestGoogleAuth
+                                )
+                            }
+                        }
+                    )
+                }
+
+                entry<RootKey.Main> {
+                    MainTabsScaffold(
+                        spreadsheetId = uiState.spreadsheetId,
+                        initialStartTabRoute = uiState.initialStartTabRoute,
+                        userName = uiState.userName,
+                        userEmail = uiState.userEmail,
+                        syncStatus = syncStatus,
+                        pendingCount = pendingCount,
+                        sharedPurchaseTextFlow = sharedPurchaseTextFlow,
+                        sharedPurchaseImageFlow = sharedPurchaseImageFlow,
+                        onShowSnackbar = showSnackbar,
+                        onShowActionSnackbar = showActionSnackbar,
+                        onRequireReauth = onRequestGoogleAuth,
+                        onPickDriveSpreadsheet = onPickDriveSpreadsheet,
+                        onRetryManualSync = onRetryManualSync,
+                        onOpenSpreadsheet = onOpenSpreadsheet,
+                        onShareSpreadsheet = onShareSpreadsheet,
+                        onSignOut = onboardingViewModel::signOut,
+                        onCompleteAppReset = onboardingViewModel::completeAppReset
+                    )
+                }
             }
-        }
+        )
     }
 }
 
@@ -398,11 +417,18 @@ private fun MainTabsScaffold(
     val isCompactHeight = rememberIsCompactHeight()
 
     // Fija el destino inicial al entrar a Main para que cambiar la pantalla inicial en Ajustes
-    // no reinicie el NavHost mientras el usuario sigue editando preferencias.
+    // no reinicie el estado de navegación mientras el usuario sigue editando preferencias.
     val fixedStartDestination = rememberSaveable { initialStartTabRoute }
-    val tabNavController = rememberNavController()
-    val backStackEntry by tabNavController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: fixedStartDestination
+    val startTabKey = remember(fixedStartDestination) {
+        MainTabKey.fromRoute(fixedStartDestination)
+    }
+    val navigationState = rememberNavigationState(
+        startRoute = startTabKey,
+        topLevelRoutes = MainTabKey.allKeys
+    )
+    val navigator = remember(navigationState) { Navigator(navigationState) }
+    val currentRoute = (navigationState.topLevelRoute as? MainTabKey)?.route
+        ?: fixedStartDestination
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
     val topBarState by topBarViewModel.uiState.collectAsStateWithLifecycle()
@@ -440,13 +466,7 @@ private fun MainTabsScaffold(
     )
 
     val navigateToTab: (String) -> Unit = { route ->
-        tabNavController.navigate(route) {
-            popUpTo(tabNavController.graph.findStartDestination().id) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
-        }
+        navigator.navigate(MainTabKey.fromRoute(route))
     }
 
     LaunchedEffect(sharedPurchaseTextFlow) {
@@ -722,16 +742,8 @@ private fun MainTabsScaffold(
                 } else {
                     WindowInsetsSides.Horizontal
                 }
-                NavHost(
-                    navController = tabNavController,
-                    startDestination = fixedStartDestination,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .consumeWindowInsets(innerPadding)
-                        .windowInsetsPadding(WindowInsets.displayCutout.only(cutoutSides))
-                ) {
-                    composable(Routes.TAB_RESUMEN) {
+                val tabEntryProvider = entryProvider<NavKey> {
+                    entry<MainTabKey.Resumen> {
                         ResumenScreen(
                             onRequireReauth = onRequireReauth,
                             onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
@@ -750,14 +762,14 @@ private fun MainTabsScaffold(
                             sectionLayout = layoutConfig.resumenSections
                         )
                     }
-                    composable(Routes.TAB_REGISTRAR) {
+                    entry<MainTabKey.Registrar> {
                         NuevoGastoScreen(
                             onShowSnackbar = onShowSnackbar,
                             onShowActionSnackbar = onShowActionSnackbar,
                             onRequireReauth = onRequireReauth
                         )
                     }
-                    composable(Routes.TAB_PRESUPUESTO) {
+                    entry<MainTabKey.Presupuesto> {
                         PresupuestoScreen(
                             onShowSnackbar = onShowSnackbar,
                             onRequireReauth = onRequireReauth,
@@ -769,7 +781,7 @@ private fun MainTabsScaffold(
                             sectionLayout = layoutConfig.presupuestoSections
                         )
                     }
-                    composable(Routes.TAB_SALDOS) {
+                    entry<MainTabKey.Saldos> {
                         SaldosMovimientosScreen(
                             onShowSnackbar = onShowSnackbar,
                             onRequireReauth = onRequireReauth,
@@ -781,7 +793,7 @@ private fun MainTabsScaffold(
                             sectionLayout = layoutConfig.saldosSections
                         )
                     }
-                    composable(Routes.TAB_BALANCE_PERSONAL) {
+                    entry<MainTabKey.BalancePersonal> {
                         BalancePersonalScreen(
                             onRequireReauth = onRequireReauth,
                             onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
@@ -796,13 +808,13 @@ private fun MainTabsScaffold(
                             sectionLayout = layoutConfig.balancePersonalSections
                         )
                     }
-                    composable(Routes.TAB_CATEGORIAS) {
+                    entry<MainTabKey.Categorias> {
                         CategoriasScreen(
                             onShowSnackbar = onShowSnackbar,
                             onRequireReauth = onRequireReauth
                         )
                     }
-                    composable(Routes.TAB_DATOS) {
+                    entry<MainTabKey.Datos> {
                         DatosScreen(
                             onShowSnackbar = onShowSnackbar,
                             onShowActionSnackbar = onShowActionSnackbar,
@@ -817,13 +829,13 @@ private fun MainTabsScaffold(
                             }
                         )
                     }
-                    composable(Routes.TAB_IMPORTAR) {
+                    entry<MainTabKey.Importar> {
                         ImportarCartolaScreen(
                             onShowSnackbar = onShowSnackbar,
                             onRequireReauth = onRequireReauth
                         )
                     }
-                    composable(Routes.TAB_CONFIGURACION) {
+                    entry<MainTabKey.Configuracion> {
                         ConfiguracionScreen(
                             pendingCount = pendingCount,
                             spreadsheetId = spreadsheetId,
@@ -836,6 +848,15 @@ private fun MainTabsScaffold(
                         )
                     }
                 }
+                NavDisplay(
+                    entries = navigationState.toEntries(tabEntryProvider),
+                    onBack = { navigator.goBack() },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(cutoutSides))
+                )
             }
         }
     }
