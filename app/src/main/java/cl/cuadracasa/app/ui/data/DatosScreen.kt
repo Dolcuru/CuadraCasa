@@ -80,6 +80,7 @@ import cl.cuadracasa.app.ui.settings.formatArchiveCount
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.semanticColors
+import kotlinx.coroutines.launch
 
 private data class EditingRecord(val movimiento: Movimiento, val isPending: Boolean)
 
@@ -133,40 +134,39 @@ fun DatosScreen(
 
     LaunchedEffect(Unit) {
         viewModel.refresh(force = false)
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.snackbarMessages.collect { message ->
-            currentOnShowSnackbar(message)
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.undoableDeletes.collect { deleted ->
-            val label = deleted.descripcion.ifBlank { deleted.categoria }
-            currentOnShowActionSnackbar(
-                resources.getString(R.string.datos_deleted_snackbar, label),
-                resources.getString(R.string.common_undo)
-            ) {
-                viewModel.restoreDeletedMovimiento(deleted)
+        launch {
+            viewModel.snackbarMessages.collect { message ->
+                currentOnShowSnackbar(message)
             }
         }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.exportedCsvFiles.collect { exported ->
-            runCatching {
-                ShareCompat.IntentBuilder(context)
-                    .setType("text/csv")
-                    .setStream(exported.uri)
-                    .setSubject(resources.getString(R.string.datos_csv_subject, exported.fileName))
-                    .setChooserTitle(resources.getString(R.string.datos_csv_chooser_title))
-                    .startChooser()
-            }.onFailure { error ->
-                val detail = error.message ?: resources.getString(R.string.datos_unknown_error)
-                currentOnShowSnackbar(
-                    resources.getString(R.string.datos_csv_share_error, detail)
-                )
+        launch {
+            viewModel.undoableDeletes.collect { deleted ->
+                val label = deleted.descripcion.ifBlank { deleted.categoria }
+                currentOnShowActionSnackbar(
+                    resources.getString(R.string.datos_deleted_snackbar, label),
+                    resources.getString(R.string.common_undo)
+                ) {
+                    viewModel.restoreDeletedMovimiento(deleted)
+                }
+            }
+        }
+        launch {
+            viewModel.exportedCsvFiles.collect { exported ->
+                runCatching {
+                    ShareCompat.IntentBuilder(context)
+                        .setType("text/csv")
+                        .setStream(exported.uri)
+                        .setSubject(
+                            resources.getString(R.string.datos_csv_subject, exported.fileName)
+                        )
+                        .setChooserTitle(resources.getString(R.string.datos_csv_chooser_title))
+                        .startChooser()
+                }.onFailure { error ->
+                    val detail = error.message ?: resources.getString(R.string.datos_unknown_error)
+                    currentOnShowSnackbar(
+                        resources.getString(R.string.datos_csv_share_error, detail)
+                    )
+                }
             }
         }
     }

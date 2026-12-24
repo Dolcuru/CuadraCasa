@@ -642,26 +642,44 @@ private fun RecurringExpenseCard(
             if (item.status == RecurringMonthStatus.DUE_NOW ||
                 item.status == RecurringMonthStatus.UPCOMING
             ) {
+                val registerA11y = stringResource(
+                    R.string.recurring_register_a11y,
+                    entity.descripcion
+                )
+                val editAmountA11y = stringResource(
+                    R.string.recurring_edit_amount_a11y,
+                    entity.descripcion
+                )
+                val skipA11y = stringResource(
+                    R.string.recurring_skip_a11y,
+                    entity.descripcion
+                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     FilledTonalButton(
                         onClick = onRegisterNow,
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics { contentDescription = registerA11y }
                     ) {
                         Text(stringResource(R.string.recurring_action_register))
                     }
                     OutlinedButton(
                         onClick = onEditAndPrefill,
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics { contentDescription = editAmountA11y }
                     ) {
                         Text(stringResource(R.string.recurring_action_edit_amount))
                     }
                     if (item.status == RecurringMonthStatus.DUE_NOW) {
                         TextButton(
                             onClick = onSkipMonth,
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics { contentDescription = skipA11y }
                         ) {
                             Text(stringResource(R.string.recurring_action_skip))
                         }

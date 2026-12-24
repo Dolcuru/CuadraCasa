@@ -75,6 +75,7 @@ import cl.cuadracasa.app.ui.components.MovimientoCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
 import cl.cuadracasa.app.ui.theme.semanticColors
+import kotlinx.coroutines.launch
 
 private sealed interface SettlementConfirmation {
     data class Single(val transferencia: TransferenciaSugerida) : SettlementConfirmation
@@ -137,11 +138,10 @@ fun SaldosMovimientosScreen(
 
     LaunchedEffect(Unit) {
         viewModel.refresh(force = false)
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.snackbarMessages.collect { message ->
-            currentOnShowSnackbar(message)
+        launch {
+            viewModel.snackbarMessages.collect { message ->
+                currentOnShowSnackbar(message)
+            }
         }
     }
 

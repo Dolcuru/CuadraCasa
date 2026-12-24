@@ -77,13 +77,11 @@ fun LoginScreen(
     onSignInClick: () -> Unit,
     onExploreDemoClick: () -> Unit,
     onCarouselCompleted: () -> Unit,
-    onRetryMissingScopes: () -> Unit,
     onRetryUserInfo: () -> Unit,
     onSaveManualName: (String) -> Unit,
     onOpenManualEmail: () -> Unit,
     onDismissManualEmail: () -> Unit,
     onSaveManualEmailAndName: (String, String) -> Unit,
-    onDismissMissingScopes: () -> Unit,
     onCreateSpreadsheetClick: () -> Unit,
     onLinkSpreadsheetClick: () -> Unit,
     onContinueToApp: () -> Unit,
@@ -100,52 +98,6 @@ fun LoginScreen(
             initialName = uiState.userName,
             onDismiss = onDismissManualEmail,
             onConfirm = onSaveManualEmailAndName
-        )
-    }
-
-    if (uiState.missingScopes.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = onDismissMissingScopes,
-            title = { Text(stringResource(R.string.onboarding_missing_scopes_title)) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.onboarding_missing_scopes_intro),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    uiState.missingScopes.forEach { scope ->
-                        val scopeDescription = googleScopeDescriptionRes(scope)?.let { resId ->
-                            stringResource(resId)
-                        } ?: stringResource(R.string.onboarding_scope_other, scope)
-                        Text(
-                            text = stringResource(
-                                R.string.onboarding_missing_scopes_bullet,
-                                scopeDescription
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDismissMissingScopes()
-                        onRetryMissingScopes()
-                    }
-                ) {
-                    Text(stringResource(R.string.onboarding_missing_scopes_retry))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissMissingScopes) {
-                    Text(stringResource(R.string.common_close))
-                }
-            }
         )
     }
 
@@ -777,6 +729,57 @@ private fun SheetsOwnershipPreviewSlide() {
             )
         }
     }
+}
+
+@Composable
+internal fun MissingScopesDialog(
+    missingScopes: List<String>,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.onboarding_missing_scopes_title)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.onboarding_missing_scopes_intro),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                missingScopes.forEach { scope ->
+                    val scopeDescription = googleScopeDescriptionRes(scope)?.let { resId ->
+                        stringResource(resId)
+                    } ?: stringResource(R.string.onboarding_scope_other, scope)
+                    Text(
+                        text = stringResource(
+                            R.string.onboarding_missing_scopes_bullet,
+                            scopeDescription
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    onRetry()
+                }
+            ) {
+                Text(stringResource(R.string.onboarding_missing_scopes_retry))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_close))
+            }
+        }
+    )
 }
 
 @StringRes

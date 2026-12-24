@@ -58,6 +58,7 @@ import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import kotlinx.coroutines.launch
 
 private val CategoriasTipoOptions = listOf(
     TipoMovimiento.GASTO to R.string.demo_mov_filter_expenses,
@@ -77,11 +78,10 @@ fun CategoriasScreen(
 
     LaunchedEffect(Unit) {
         viewModel.loadCategories(force = false)
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.snackbarMessages.collect { message ->
-            currentOnShowSnackbar(message)
+        launch {
+            viewModel.snackbarMessages.collect { message ->
+                currentOnShowSnackbar(message)
+            }
         }
     }
 

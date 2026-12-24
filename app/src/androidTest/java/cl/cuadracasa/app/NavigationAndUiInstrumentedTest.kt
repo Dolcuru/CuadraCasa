@@ -18,16 +18,19 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.data.local.db.RecurringExpenseEntity
 import cl.cuadracasa.app.domain.logic.RecurringExpensePlanner
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
+import cl.cuadracasa.app.ui.components.ManualEmailDialog
 import cl.cuadracasa.app.ui.expense.RecurringExpensesSheetContent
 import cl.cuadracasa.app.ui.navigation.MainTabKey
 import cl.cuadracasa.app.ui.navigation.Navigator
 import cl.cuadracasa.app.ui.navigation.rememberNavigationState
 import cl.cuadracasa.app.ui.navigation.toEntries
 import cl.cuadracasa.app.ui.onboarding.DemoModeScreen
+import cl.cuadracasa.app.ui.onboarding.MissingScopesDialog
 import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -179,5 +182,59 @@ class NavigationAndUiInstrumentedTest {
         assertEquals("Agua", savedDesc)
         assertEquals(18_500L, savedMonto)
         assertEquals(null, registeredId)
+    }
+
+    @Test
+    fun manualEmailDialog_validatesEmailAndSubmitsCleanValues() {
+        var submittedEmail: String? = null
+        var submittedName: String? = null
+
+        composeRule.setContent {
+            CuadraCasaTheme(dynamicColor = false) {
+                ManualEmailDialog(
+                    message = "Ingresa tu correo de prueba.",
+                    onDismiss = {},
+                    onConfirm = { email, name ->
+                        submittedEmail = email
+                        submittedName = name
+                    }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Correo electrónico").performTextInput("correo-invalido")
+        composeRule.onNodeWithText("Guardar").performClick()
+        composeRule.onNodeWithText("Ingresa un correo electrónico válido.").assertIsDisplayed()
+        assertEquals(null, submittedEmail)
+
+        composeRule.onNodeWithText("correo-invalido").performTextInput("@hogar.cl")
+        composeRule.onNodeWithText("Nombre para mostrar (opcional)").performTextInput(" Ana ")
+        composeRule.onNodeWithText("Guardar").performClick()
+        assertEquals("correo-invalido@hogar.cl", submittedEmail)
+        assertEquals("Ana", submittedName)
+    }
+
+    @Test
+    fun missingScopesDialog_rendersHumanReadableScopesAndTriggersRetry() {
+        var retried = false
+        var dismissed = false
+
+        composeRule.setContent {
+            CuadraCasaTheme {
+                MissingScopesDialog(
+                    missingScopes = listOf(
+                        Constants.SCOPE_DRIVE_FILE,
+                        Constants.SCOPE_USERINFO_EMAIL
+                    ),
+                    onRetry = { retried = true },
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Permisos incompletos").assertIsDisplayed()
+        composeRule.onNodeWithText("Reintentar autorización").performClick()
+        assertTrue(dismissed)
+        assertTrue(retried)
     }
 }

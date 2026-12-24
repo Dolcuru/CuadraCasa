@@ -180,11 +180,10 @@ fun ConfiguracionScreen(
 
     LaunchedEffect(Unit) {
         viewModel.loadMembers(force = false)
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.snackbarMessages.collect { message ->
-            currentOnShowSnackbar(message)
+        launch {
+            viewModel.snackbarMessages.collect { message ->
+                currentOnShowSnackbar(message)
+            }
         }
     }
 

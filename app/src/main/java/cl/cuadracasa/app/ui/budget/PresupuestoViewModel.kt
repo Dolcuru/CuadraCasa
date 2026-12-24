@@ -167,12 +167,13 @@ class PresupuestoViewModel @Inject constructor(
                 } else {
                     mapOf(result.currentMonth to result.currentMonthItems)
                 }
-                val previousSelected = _uiState.value.selectedMonth
-                val nextSelectedMonth = if (previousSelected in resolvedByMonth.keys) {
-                    previousSelected
-                } else {
-                    result.currentMonth
-                }
+                val nextSelectedMonth = resolveSelectedMonthAfterLoad(
+                    previousCurrentMonth = _uiState.value.currentMonth,
+                    previousSelectedMonth = _uiState.value.selectedMonth,
+                    loadedCurrentMonth = result.currentMonth,
+                    availableMonths = resolvedByMonth.keys,
+                    offerCopyPrevious = offerCopyPrevious
+                )
                 val visibleItems = resolvedByMonth[nextSelectedMonth].orEmpty()
                 topBarStateRepository.updateBudgetCopyAvailability(
                     hasPreviousBudgets && nextSelectedMonth == result.currentMonth
@@ -271,9 +272,11 @@ class PresupuestoViewModel @Inject constructor(
             }
             _uiState.update { it.copy(isLoading = true) }
             try {
+                val currentMonthItems =
+                    state.itemsByMonth[state.currentMonth].orEmpty().ifEmpty { state.items }
                 sheetsRepository.copyPreviousMonthBudgets(
                     spreadsheetId = spreadsheetId,
-                    currentItems = state.items,
+                    currentItems = currentMonthItems,
                     previousItems = state.previousMonthItems
                 )
                 val reloaded = sheetsRepository.loadPresupuesto(spreadsheetId)
@@ -516,6 +519,25 @@ class PresupuestoViewModel @Inject constructor(
         } catch (e: Exception) {
             _uiState.update { it.copy(isSavingRow = null) }
             _snackbarMessages.trySend("Error al guardar presupuesto: ${e.message}")
+        }
+    }
+
+    companion object {
+        internal fun resolveSelectedMonthAfterLoad(
+            previousCurrentMonth: String,
+            previousSelectedMonth: String,
+            loadedCurrentMonth: String,
+            availableMonths: Set<String>,
+            offerCopyPrevious: Boolean
+        ): String = when {
+            offerCopyPrevious -> loadedCurrentMonth
+
+            previousCurrentMonth.isNotBlank() && previousCurrentMonth != loadedCurrentMonth ->
+                loadedCurrentMonth
+
+            previousSelectedMonth in availableMonths -> previousSelectedMonth
+
+            else -> loadedCurrentMonth
         }
     }
 }

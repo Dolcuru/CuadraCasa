@@ -285,60 +285,27 @@ class AuthOnboardingViewModel @Inject constructor(
 
     private suspend fun fetchUserProfile(accessToken: String) {
         _uiState.update { it.copy(isLoading = true) }
-        when (val result = googleAuthManager.fetchUserInfo(accessToken)) {
-            is UserInfoResult.Success -> {
-                consecutiveUserInfo403Count = 0
-                preferencesRepository.saveUserProfile(
-                    email = result.email,
-                    name = result.name
-                )
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        needsManualName = false
-                    )
-                }
-            }
-
-            is UserInfoResult.HttpError -> {
-                if (result.statusCode == 403) {
-                    consecutiveUserInfo403Count++
-                    if (consecutiveUserInfo403Count >= 2) {
-                        _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                needsManualName = true,
-                                showManualEmailDialog = true,
-                                manualEmailDialogMessage =
-                                    AuthOnboardingUiState.USERINFO_403_MANUAL_EMAIL_MESSAGE
-                            )
-                        }
-                    } else {
-                        _uiState.update { it.copy(isLoading = false, needsManualName = true) }
-                        _events.trySend(
-                            OnboardingEvent.ShowSnackbar(
-                                "No pudimos obtener tu perfil de Google (403). Puedes ingresar tu nombre o reintentar."
-                            )
-                        )
-                    }
-                } else {
-                    _uiState.update { it.copy(isLoading = false, needsManualName = true) }
-                    _events.trySend(
-                        OnboardingEvent.ShowSnackbar(
-                            "No pudimos consultar tu perfil (${result.statusCode}). Puedes continuar ingresando tu nombre."
-                        )
-                    )
-                }
-            }
-
-            is UserInfoResult.NetworkError -> {
-                _uiState.update { it.copy(isLoading = false, needsManualName = true) }
-                _events.trySend(
-                    OnboardingEvent.ShowSnackbar(
-                        "Error de red al consultar tu perfil. Puedes continuar ingresando tu nombre."
-                    )
-                )
-            }
+        val result = googleAuthManager.fetchUserInfo(accessToken)
+        val outcome = resolveUserInfoOutcome(consecutiveUserInfo403Count, result)
+        consecutiveUserInfo403Count = outcome.nextConsecutive403Count
+        if (result is UserInfoResult.Success) {
+            preferencesRepository.saveUserProfile(
+                email = result.email,
+                name = result.name
+            )
+        }
+        _uiState.update { state ->
+            state.copy(
+                isLoading = false,
+                needsManualName = outcome.needsManualName,
+                showManualEmailDialog = outcome.openManualEmailDialog ||
+                    state.showManualEmailDialog,
+                manualEmailDialogMessage = outcome.manualEmailDialogMessage
+                    ?: state.manualEmailDialogMessage
+            )
+        }
+        outcome.snackbarMessage?.let { message ->
+            _events.trySend(OnboardingEvent.ShowSnackbar(message))
         }
     }
 
@@ -639,7 +606,71 @@ class AuthOnboardingViewModel @Inject constructor(
             _events.trySend(OnboardingEvent.ShowSnackbar(snackbarMessage))
         }
     }
+
+    companion object {
+        internal fun resolveUserInfoOutcome(
+            consecutive403Count: Int,
+            result: UserInfoResult
+        ): UserInfoOutcome = when (result) {
+            is UserInfoResult.Success -> UserInfoOutcome(
+                nextConsecutive403Count = 0,
+                needsManualName = false,
+                openManualEmailDialog = false,
+                manualEmailDialogMessage = null,
+                snackbarMessage = null
+            )
+
+            is UserInfoResult.HttpError -> if (result.statusCode == 403) {
+                val nextCount = consecutive403Count + 1
+                if (nextCount >= 2) {
+                    UserInfoOutcome(
+                        nextConsecutive403Count = nextCount,
+                        needsManualName = true,
+                        openManualEmailDialog = true,
+                        manualEmailDialogMessage =
+                            AuthOnboardingUiState.USERINFO_403_MANUAL_EMAIL_MESSAGE,
+                        snackbarMessage = null
+                    )
+                } else {
+                    UserInfoOutcome(
+                        nextConsecutive403Count = nextCount,
+                        needsManualName = true,
+                        openManualEmailDialog = false,
+                        manualEmailDialogMessage = null,
+                        snackbarMessage = "No pudimos obtener tu perfil de Google (403). " +
+                            "Puedes ingresar tu nombre o reintentar."
+                    )
+                }
+            } else {
+                UserInfoOutcome(
+                    nextConsecutive403Count = 0,
+                    needsManualName = true,
+                    openManualEmailDialog = false,
+                    manualEmailDialogMessage = null,
+                    snackbarMessage = "No pudimos consultar tu perfil (${result.statusCode}). " +
+                        "Puedes continuar ingresando tu nombre."
+                )
+            }
+
+            is UserInfoResult.NetworkError -> UserInfoOutcome(
+                nextConsecutive403Count = 0,
+                needsManualName = true,
+                openManualEmailDialog = false,
+                manualEmailDialogMessage = null,
+                snackbarMessage = "Error de red al consultar tu perfil. " +
+                    "Puedes continuar ingresando tu nombre."
+            )
+        }
+    }
 }
+
+internal data class UserInfoOutcome(
+    val nextConsecutive403Count: Int,
+    val needsManualName: Boolean,
+    val openManualEmailDialog: Boolean,
+    val manualEmailDialogMessage: String?,
+    val snackbarMessage: String?
+)
 
 internal class AuthResolutionQueue {
     private val callbacks = mutableListOf<(Boolean) -> Unit>()

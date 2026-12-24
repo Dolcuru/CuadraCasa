@@ -13,6 +13,7 @@ import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import com.google.api.client.http.GenericUrl
 import com.google.api.client.http.HttpResponseException
+import com.google.api.client.http.HttpTransport
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.gson.JsonParser
 import javax.inject.Inject
@@ -164,9 +165,12 @@ class GoogleAuthManager @Inject constructor(
         AuthScopeMode.DRIVE_FILE -> Constants.DRIVE_FILE_SCOPES
     }
 
-    suspend fun fetchUserInfo(accessToken: String): UserInfoResult = withContext(ioDispatcher) {
+    suspend fun fetchUserInfo(
+        accessToken: String,
+        transport: HttpTransport = httpTransport
+    ): UserInfoResult = withContext(ioDispatcher) {
         try {
-            val requestFactory = httpTransport.createRequestFactory { request ->
+            val requestFactory = transport.createRequestFactory { request ->
                 request.connectTimeout = Constants.HTTP_CONNECT_TIMEOUT_MS
                 request.readTimeout = Constants.HTTP_READ_TIMEOUT_MS
                 request.headers.authorization = "Bearer $accessToken"

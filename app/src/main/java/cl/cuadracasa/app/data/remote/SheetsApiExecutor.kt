@@ -247,8 +247,22 @@ class SheetsApiExecutor @Inject constructor(
         val msg = message ?: "Error HTTP $statusCode"
         return when (statusCode) {
             401 -> UnauthorizedException(msg, cause)
-            403, 404 -> SheetAccessDeniedException(statusCode, msg, cause)
+
+            403 -> SheetAccessDeniedException(
+                statusCode = statusCode,
+                message = "No tienes permisos de Editor en esta planilla de Google Sheets. " +
+                    "Pide al propietario que te comparta con permiso de Editor.",
+                cause = cause
+            )
+
+            404 -> SheetAccessDeniedException(
+                statusCode = statusCode,
+                message = "No se encontró la planilla en Google Drive o no tienes acceso a ella.",
+                cause = cause
+            )
+
             429, 500, 502, 503 -> RetryableApiException(statusCode, msg, cause)
+
             else -> ApiHttpException(statusCode, msg, cause)
         }
     }

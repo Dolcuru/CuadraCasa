@@ -88,7 +88,7 @@ fun ResumenScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            item(key = "period_last_12m") {
+                            item(key = "period_last_12m", contentType = "period_chip") {
                                 FilterChip(
                                     selected = data.selectedYear == null,
                                     onClick = viewModel::onSelectLast12Months,
@@ -103,7 +103,8 @@ fun ResumenScreen(
                             }
                             items(
                                 items = data.availableYears,
-                                key = { "period_year_$it" }
+                                key = { "period_year_$it" },
+                                contentType = { "period_chip" }
                             ) { year ->
                                 FilterChip(
                                     selected = data.selectedYear == year,

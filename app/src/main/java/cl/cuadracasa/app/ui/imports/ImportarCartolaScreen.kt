@@ -77,6 +77,7 @@ import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.semanticColors
+import kotlinx.coroutines.launch
 
 @Composable
 fun ImportarCartolaScreen(
@@ -102,11 +103,10 @@ fun ImportarCartolaScreen(
 
     LaunchedEffect(Unit) {
         viewModel.loadContext()
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.snackbarMessages.collect { message ->
-            currentOnShowSnackbar(message)
+        launch {
+            viewModel.snackbarMessages.collect { message ->
+                currentOnShowSnackbar(message)
+            }
         }
     }
 

@@ -68,6 +68,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -76,6 +77,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -107,7 +109,10 @@ import cl.cuadracasa.app.ui.theme.semanticColors
 import java.io.File
 import java.time.LocalDate
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val NuevoGastoTipoOptions = listOf(
     TipoMovimiento.GASTO to R.string.expense_type_expense,
@@ -129,6 +134,7 @@ fun NuevoGastoScreen(
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val windowInfo = LocalWindowInfo.current
     val coroutineScope = rememberCoroutineScope()
 
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
@@ -171,17 +177,21 @@ fun NuevoGastoScreen(
     val filePickerUnavailableMsg = stringResource(R.string.expense_file_picker_unavailable)
 
     val launchReceiptCamera: () -> Unit = {
-        val photoUri = createTempReceiptUri(context)
-        if (photoUri != null) {
-            pendingCameraUriString = photoUri.toString()
-            try {
-                takePictureLauncher.launch(photoUri)
-            } catch (_: ActivityNotFoundException) {
-                pendingCameraUriString = null
-                onShowSnackbar(cameraUnavailableMsg)
+        coroutineScope.launch {
+            val photoUri = withContext(Dispatchers.IO) {
+                createTempReceiptUri(context)
             }
-        } else {
-            onShowSnackbar(tempPhotoErrorMsg)
+            if (photoUri != null) {
+                pendingCameraUriString = photoUri.toString()
+                try {
+                    takePictureLauncher.launch(photoUri)
+                } catch (_: ActivityNotFoundException) {
+                    pendingCameraUriString = null
+                    currentOnShowSnackbar(cameraUnavailableMsg)
+                }
+            } else {
+                currentOnShowSnackbar(tempPhotoErrorMsg)
+            }
         }
     }
 
@@ -205,45 +215,49 @@ fun NuevoGastoScreen(
 
     val isIngreso = uiState.tipoMovimiento == TipoMovimiento.INGRESO
     val isTransferencia = uiState.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
+    val currentTipoMovimiento by rememberUpdatedState(uiState.tipoMovimiento)
     val undoLabel = stringResource(R.string.common_undo)
+    val currentUndoLabel by rememberUpdatedState(undoLabel)
 
     LaunchedEffect(Unit) {
         viewModel.loadMembers(force = false)
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.snackbarMessages.collect { message ->
-            currentOnShowSnackbar(message)
+        launch {
+            viewModel.snackbarMessages.collect { message ->
+                currentOnShowSnackbar(message)
+            }
         }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.saveCompletedEvents.collect {
-            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        launch {
+            viewModel.saveCompletedEvents.collect {
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+            }
         }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.recurringUndoEvents.collect { action ->
-            when (action) {
-                is RecurringUndoAction.UndoRegister -> {
-                    currentOnShowActionSnackbar(action.message, undoLabel) {
-                        viewModel.undoRegisterRecurringExpense(action)
+        launch {
+            viewModel.recurringUndoEvents.collect { action ->
+                when (action) {
+                    is RecurringUndoAction.UndoRegister -> {
+                        currentOnShowActionSnackbar(action.message, currentUndoLabel) {
+                            viewModel.undoRegisterRecurringExpense(action)
+                        }
                     }
-                }
 
-                is RecurringUndoAction.UndoSkip -> {
-                    currentOnShowActionSnackbar(action.message, undoLabel) {
-                        viewModel.undoSkipRecurringExpense(action)
+                    is RecurringUndoAction.UndoSkip -> {
+                        currentOnShowActionSnackbar(action.message, currentUndoLabel) {
+                            viewModel.undoSkipRecurringExpense(action)
+                        }
                     }
                 }
             }
         }
     }
 
-    LaunchedEffect(viewModel) {
-        viewModel.autoPasteRequest.collect { shouldPaste ->
-            if (shouldPaste && viewModel.consumeAutoPasteRequest()) {
+    LaunchedEffect(viewModel, windowInfo) {
+        combine(
+            viewModel.autoPasteRequest,
+            snapshotFlow { windowInfo.isWindowFocused }
+        ) { shouldPaste, isFocused ->
+            shouldPaste && isFocused
+        }.collect { readyToPaste ->
+            if (readyToPaste && viewModel.consumeAutoPasteRequest()) {
                 val clip = clipboard.getClipEntry()
                     ?.clipData
                     ?.takeIf { it.itemCount > 0 }
@@ -259,7 +273,7 @@ fun NuevoGastoScreen(
     LaunchedEffect(viewModel) {
         viewModel.openReceiptScannerRequest.collect { shouldOpen ->
             if (shouldOpen && viewModel.consumeOpenReceiptScannerRequest()) {
-                if (uiState.tipoMovimiento != TipoMovimiento.GASTO) {
+                if (currentTipoMovimiento != TipoMovimiento.GASTO) {
                     viewModel.onTipoMovimientoSelected(TipoMovimiento.GASTO)
                 }
                 showReceiptSourceSheet = true

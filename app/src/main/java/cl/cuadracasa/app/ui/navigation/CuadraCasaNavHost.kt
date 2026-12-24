@@ -95,6 +95,7 @@ import cl.cuadracasa.app.ui.onboarding.CreateSpreadsheetScreen
 import cl.cuadracasa.app.ui.onboarding.DemoModeScreen
 import cl.cuadracasa.app.ui.onboarding.LinkSpreadsheetScreen
 import cl.cuadracasa.app.ui.onboarding.LoginScreen
+import cl.cuadracasa.app.ui.onboarding.MissingScopesDialog
 import cl.cuadracasa.app.ui.onboarding.OnboardingEvent
 import cl.cuadracasa.app.ui.personal.BalancePersonalScreen
 import cl.cuadracasa.app.ui.settings.ConfiguracionScreen
@@ -226,6 +227,20 @@ fun CuadraCasaAppRoot(
         return
     }
 
+    if (uiState.missingScopes.isNotEmpty()) {
+        MissingScopesDialog(
+            missingScopes = uiState.missingScopes,
+            onRetry = {
+                if (uiState.missingScopesMode == AuthScopeMode.DRIVE_FILE) {
+                    onRequestGoogleAuth {}
+                } else {
+                    onRequestBasicSignIn {}
+                }
+            },
+            onDismiss = onboardingViewModel::dismissMissingScopesDialog
+        )
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         snackbarHost = {
@@ -271,19 +286,11 @@ fun CuadraCasaAppRoot(
                             }
                         },
                         onCarouselCompleted = onboardingViewModel::onOnboardingCarouselCompleted,
-                        onRetryMissingScopes = {
-                            if (uiState.missingScopesMode == AuthScopeMode.DRIVE_FILE) {
-                                onRequestGoogleAuth {}
-                            } else {
-                                onRequestBasicSignIn {}
-                            }
-                        },
                         onRetryUserInfo = onboardingViewModel::retryFetchUserInfo,
                         onSaveManualName = onboardingViewModel::saveManualName,
                         onOpenManualEmail = { onboardingViewModel.openManualEmailDialog() },
                         onDismissManualEmail = onboardingViewModel::dismissManualEmailDialog,
                         onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
-                        onDismissMissingScopes = onboardingViewModel::dismissMissingScopesDialog,
                         onCreateSpreadsheetClick = {
                             if (rootBackStack.lastOrNull() != RootKey.CreateSpreadsheet) {
                                 rootBackStack.add(RootKey.CreateSpreadsheet)
