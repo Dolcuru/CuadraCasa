@@ -6,12 +6,14 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
+import cl.cuadracasa.app.di.IoDispatcher
 import cl.cuadracasa.app.domain.logic.ParsedReceipt
 import cl.cuadracasa.app.domain.logic.ReceiptTextParser
 import com.google.mlkit.genai.common.FeatureStatus
@@ -35,7 +37,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -49,11 +51,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 @Singleton
 class ReceiptImageAnalyzer @Inject constructor(
-    @param:ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) {
 
     suspend fun analyze(imageUri: Uri, availableCategories: List<String>): ParsedReceipt? =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             try {
                 if (isPdfUri(imageUri)) {
                     analyzePdf(imageUri, availableCategories)
@@ -69,7 +72,7 @@ class ReceiptImageAnalyzer @Inject constructor(
      * Copia una imagen o PDF recibido vía ACTION_SEND a cache/receipts/ para que el permiso
      * temporal del Intent no expire antes de terminar la lectura en la pestaña Registrar.
      */
-    suspend fun copySharedImageToTempFile(sourceUri: Uri): Uri? = withContext(Dispatchers.IO) {
+    suspend fun copySharedImageToTempFile(sourceUri: Uri): Uri? = withContext(ioDispatcher) {
         val extension = if (isPdfUri(sourceUri)) ".pdf" else ".img"
         copyUriToTempFile(sourceUri, prefix = "shared_", extension = extension)?.let(Uri::fromFile)
     }
@@ -314,32 +317,34 @@ class ReceiptImageAnalyzer @Inject constructor(
     private fun reconstructVisualLines(visionText: Text): String {
         val allLines = visionText.textBlocks
             .flatMap { it.lines }
-            .filter { it.text.isNotBlank() && it.boundingBox != null }
+            .mapNotNull { line ->
+                val box = line.boundingBox
+                if (line.text.isNotBlank() && box != null) line to box else null
+            }
         if (allLines.isEmpty()) return visionText.text
 
-        val sortedByY = allLines.sortedBy { it.boundingBox!!.centerY() }
-        val rows = mutableListOf<MutableList<Text.Line>>()
+        val sortedByY = allLines.sortedBy { (_, box) -> box.centerY() }
+        val rows = mutableListOf<MutableList<Pair<Text.Line, Rect>>>()
 
-        for (line in sortedByY) {
-            val box = line.boundingBox ?: continue
+        for ((line, box) in sortedByY) {
             val centerY = box.centerY()
             val height = max(box.height(), 12)
             val tolerance = (height * 0.6f).roundToInt()
 
             val targetRow = rows.lastOrNull { row ->
-                val refBox = row.first().boundingBox ?: return@lastOrNull false
+                val refBox = row.first().second
                 abs(centerY - refBox.centerY()) <= tolerance
             }
             if (targetRow != null) {
-                targetRow += line
+                targetRow += line to box
             } else {
-                rows += mutableListOf(line)
+                rows += mutableListOf(line to box)
             }
         }
 
         return rows.joinToString("\n") { row ->
-            row.sortedBy { it.boundingBox?.left ?: 0 }
-                .joinToString(" ") { it.text.trim() }
+            row.sortedBy { (_, box) -> box.left }
+                .joinToString(" ") { (line, _) -> line.text.trim() }
         }
     }
 

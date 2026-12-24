@@ -3,12 +3,15 @@ package cl.cuadracasa.app.ui.summary
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.DateTimeUtils
+import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
+import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
+import cl.cuadracasa.app.di.DefaultDispatcher
 import cl.cuadracasa.app.domain.logic.ResumenCalculator
 import cl.cuadracasa.app.domain.logic.ResumenFamiliarData
 import cl.cuadracasa.app.domain.logic.ResumenMensual
@@ -23,6 +26,7 @@ import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -72,7 +76,10 @@ class ResumenViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     pendingMovimientoDao: PendingMovimientoDao,
     syncStatusRepository: SyncStatusRepository,
-    private val topBarStateRepository: TopBarStateRepository
+    private val topBarStateRepository: TopBarStateRepository,
+    private val reauthCoordinator: ReauthCoordinator,
+    @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher =
+        Dispatchers.Default
 ) : ViewModel() {
 
     private val remoteState = MutableStateFlow(ResumenRemoteState())
@@ -81,16 +88,20 @@ class ResumenViewModel @Inject constructor(
     private val refreshGate = RefreshGate()
     private var userPickedPeriod: Boolean = false
 
-    @Volatile
-    private var latestPendingMovimientos: List<Movimiento> = emptyList()
+    private val pendingMovimientosState: StateFlow<List<Movimiento>> = pendingMovimientoDao
+        .observePending()
+        .map { entities -> entities.map(PendingMovimientoEntity::toDomain) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
 
     val uiState: StateFlow<ResumenUiState> = combine(
         remoteState,
-        pendingMovimientoDao.observePending(),
+        pendingMovimientosState,
         periodSelection
-    ) { remote, pendingEntities, selection ->
-        val pendingMovimientos = pendingEntities.map { it.toDomain() }
-        latestPendingMovimientos = pendingMovimientos
+    ) { remote, pendingMovimientos, selection ->
         val mergedMovimientos = ResumenCalculator.mergeMovimientos(
             sheetMovimientos = remote.sheetMovimientos,
             pendingMovimientos = pendingMovimientos
@@ -131,7 +142,7 @@ class ResumenViewModel @Inject constructor(
             selectedMonth = resumenData.currentMonth,
             selectedMonthDetail = selectedDetail
         )
-    }.flowOn(Dispatchers.Default)
+    }.flowOn(defaultDispatcher)
         .onEach { state ->
             topBarStateRepository.updateFromResumen(
                 currentMonthLabel = state.data.currentMonthLabel,
@@ -181,7 +192,7 @@ class ResumenViewModel @Inject constructor(
                 }
         }
         viewModelScope.observeSyncCompletion(syncStatusRepository) {
-            refreshInternal(onRequireReauth = null, force = true)
+            refreshInternal(allowInteractiveReauth = false, force = true)
         }
     }
 
@@ -190,7 +201,7 @@ class ResumenViewModel @Inject constructor(
         val currentMonth = DateTimeUtils.currentMonthSantiago()
         val movs = ResumenCalculator.mergeMovimientos(
             sheetMovimientos = remoteState.value.sheetMovimientos,
-            pendingMovimientos = latestPendingMovimientos
+            pendingMovimientos = pendingMovimientosState.value
         )
         val base = ResumenCalculator.calcular(
             movimientos = movs,
@@ -239,14 +250,11 @@ class ResumenViewModel @Inject constructor(
         topBarStateRepository.selectResumenMonth(mesAnio)
     }
 
-    fun refresh(onRequireReauth: (onAuthorized: () -> Unit) -> Unit, force: Boolean = true) {
-        refreshInternal(onRequireReauth = onRequireReauth, force = force)
+    fun refresh(force: Boolean = true) {
+        refreshInternal(allowInteractiveReauth = true, force = force)
     }
 
-    private fun refreshInternal(
-        onRequireReauth: ((onAuthorized: () -> Unit) -> Unit)?,
-        force: Boolean
-    ) {
+    private fun refreshInternal(allowInteractiveReauth: Boolean, force: Boolean) {
         if (!userPickedPeriod) {
             val currentMonth = DateTimeUtils.currentMonthSantiago()
             if (periodSelection.value.selectedMonth != currentMonth &&
@@ -264,7 +272,7 @@ class ResumenViewModel @Inject constructor(
             return
         }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = if (allowInteractiveReauth) reauthCoordinator else null,
             onBeforeRetryOrExpire = { remoteState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
                 remoteState.update {
@@ -304,7 +312,7 @@ class ResumenViewModel @Inject constructor(
                     val currentMonth = DateTimeUtils.currentMonthSantiago()
                     val mergedForFocus = ResumenCalculator.mergeMovimientos(
                         sheetMovimientos = movimientos,
-                        pendingMovimientos = latestPendingMovimientos
+                        pendingMovimientos = pendingMovimientosState.value
                     )
                     val preview = ResumenCalculator.calcular(
                         movimientos = mergedForFocus,

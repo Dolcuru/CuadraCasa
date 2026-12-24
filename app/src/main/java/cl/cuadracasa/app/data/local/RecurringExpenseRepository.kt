@@ -1,0 +1,248 @@
+package cl.cuadracasa.app.data.local
+
+import cl.cuadracasa.app.core.DateTimeUtils
+import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
+import cl.cuadracasa.app.data.local.db.RecurringExpenseDao
+import cl.cuadracasa.app.data.local.db.RecurringExpenseEntity
+import cl.cuadracasa.app.data.sync.SyncScheduler
+import cl.cuadracasa.app.domain.logic.EvaluatedRecurringExpense
+import cl.cuadracasa.app.domain.logic.RecurringExpensePlanner
+import cl.cuadracasa.app.domain.logic.RecurringMonthSummary
+import cl.cuadracasa.app.domain.model.Integrante
+import cl.cuadracasa.app.domain.model.ModoReparto
+import cl.cuadracasa.app.domain.model.Moneda
+import java.time.LocalDate
+import java.time.YearMonth
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+
+sealed interface SaveRecurringOutcome {
+    data class ValidationError(val message: String) : SaveRecurringOutcome
+    data class Saved(val descripcion: String, val isUpdate: Boolean) : SaveRecurringOutcome
+}
+
+sealed interface RegisterRecurringOutcome {
+    data object RequiresUsdConfirmation : RegisterRecurringOutcome
+    data class ValidationError(val message: String) : RegisterRecurringOutcome
+    data class Registered(
+        val entityId: String,
+        val descripcion: String,
+        val previousAppliedMesAnio: String?,
+        val pendingUuid: String
+    ) : RegisterRecurringOutcome
+}
+
+sealed interface RegisterAllDueOutcome {
+    data object NothingToRegister : RegisterAllDueOutcome
+    data class RequiresUsdConfirmation(val firstItem: EvaluatedRecurringExpense) :
+        RegisterAllDueOutcome
+
+    data class Registered(val count: Int) : RegisterAllDueOutcome
+}
+
+data class SkipRecurringOutcome(
+    val entityId: String,
+    val descripcion: String,
+    val previousSkippedMesAnio: String?
+)
+
+/**
+ * Repositorio local de cuentas fijas mensuales (Room) que centraliza observación por hogar,
+ * validaciones CRUD, registro rápido con encolado de sincronización y acciones de deshacer.
+ */
+@Singleton
+class RecurringExpenseRepository internal constructor(
+    private val recurringExpenseDao: RecurringExpenseDao,
+    private val pendingMovimientoDao: PendingMovimientoDao,
+    private val preferencesRepository: PreferencesRepository,
+    private val onEnqueueSync: () -> Unit
+) {
+
+    @Inject
+    constructor(
+        recurringExpenseDao: RecurringExpenseDao,
+        pendingMovimientoDao: PendingMovimientoDao,
+        preferencesRepository: PreferencesRepository,
+        syncScheduler: SyncScheduler
+    ) : this(
+        recurringExpenseDao = recurringExpenseDao,
+        pendingMovimientoDao = pendingMovimientoDao,
+        preferencesRepository = preferencesRepository,
+        onEnqueueSync = syncScheduler::enqueueSync
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeSummaryForActiveHousehold(
+        todayProvider: () -> LocalDate = DateTimeUtils::todaySantiago
+    ): Flow<RecurringMonthSummary> = preferencesRepository.spreadsheetIdFlow
+        .map { resolveScopeKey(it) }
+        .distinctUntilChanged()
+        .flatMapLatest { scopeKey ->
+            recurringExpenseDao.observeByHousehold(scopeKey).map { items ->
+                RecurringExpensePlanner.evaluateForMonth(items, today = todayProvider())
+            }
+        }
+
+    suspend fun save(
+        existingId: String?,
+        descripcion: String,
+        categoria: String,
+        fallbackCategory: String,
+        montoClp: Long,
+        dayOfMonth: Int,
+        modoReparto: ModoReparto,
+        pagadoPor: String
+    ): SaveRecurringOutcome {
+        val cleanDesc = descripcion.trim()
+        if (cleanDesc.isBlank()) {
+            return SaveRecurringOutcome.ValidationError(
+                "Ingresa una descripción para la cuenta fija."
+            )
+        }
+        if (montoClp <= 0L) {
+            return SaveRecurringOutcome.ValidationError("Ingresa un monto válido mayor a \$0.")
+        }
+        val clampedDay = dayOfMonth.coerceIn(1, 31)
+        val safeModo = when (modoReparto) {
+            ModoReparto.IGUALES, ModoReparto.CIEN_COMUN, ModoReparto.PERSONAL -> modoReparto
+            else -> ModoReparto.IGUALES
+        }
+        val cleanCat = categoria.trim().ifBlank { fallbackCategory }
+        val scopeKey = resolveScopeKey(preferencesRepository.getSpreadsheetId())
+        val existing = existingId?.let { id ->
+            recurringExpenseDao.getByHousehold(scopeKey).firstOrNull { it.id == id }
+        }
+        val entity = RecurringExpenseEntity(
+            id = existing?.id ?: UUID.randomUUID().toString(),
+            spreadsheetId = scopeKey,
+            descripcion = cleanDesc,
+            categoria = cleanCat,
+            moneda = Moneda.CLP.code,
+            montoOriginal = montoClp.toDouble(),
+            modoReparto = safeModo.sheetValue,
+            dayOfMonth = clampedDay,
+            pagadoPor = pagadoPor.trim(),
+            lastAppliedMesAnio = existing?.lastAppliedMesAnio,
+            lastSkippedMesAnio = existing?.lastSkippedMesAnio,
+            isActive = existing?.isActive ?: true,
+            createdAt = existing?.createdAt ?: System.currentTimeMillis()
+        )
+        recurringExpenseDao.upsert(entity)
+        return SaveRecurringOutcome.Saved(descripcion = cleanDesc, isUpdate = existing != null)
+    }
+
+    suspend fun setActive(id: String, active: Boolean) {
+        recurringExpenseDao.setActive(id, active)
+    }
+
+    suspend fun delete(id: String) {
+        recurringExpenseDao.deleteById(id)
+    }
+
+    suspend fun markApplied(id: String, mesAnio: String?) {
+        recurringExpenseDao.markApplied(id, mesAnio)
+    }
+
+    suspend fun registerNow(
+        item: EvaluatedRecurringExpense,
+        integrantes: List<Integrante>,
+        userEmail: String,
+        today: LocalDate = DateTimeUtils.todaySantiago()
+    ): RegisterRecurringOutcome {
+        if (Moneda.fromCode(item.entity.moneda) != Moneda.CLP) {
+            return RegisterRecurringOutcome.RequiresUsdConfirmation
+        }
+        val yearMonth = YearMonth.from(today)
+        val mesAnio = yearMonth.toString()
+        val pendingEntity = try {
+            RecurringExpensePlanner.buildPendingMovimiento(
+                entity = item.entity,
+                yearMonth = yearMonth,
+                integrantes = integrantes,
+                currentUserEmail = userEmail
+            )
+        } catch (e: IllegalArgumentException) {
+            return RegisterRecurringOutcome.ValidationError(
+                e.message ?: "No se pudo registrar la cuenta fija."
+            )
+        }
+        pendingMovimientoDao.insert(pendingEntity)
+        recurringExpenseDao.markApplied(item.entity.id, mesAnio)
+        onEnqueueSync()
+        return RegisterRecurringOutcome.Registered(
+            entityId = item.entity.id,
+            descripcion = item.entity.descripcion,
+            previousAppliedMesAnio = item.entity.lastAppliedMesAnio,
+            pendingUuid = pendingEntity.idUuid
+        )
+    }
+
+    suspend fun undoRegister(
+        entityId: String,
+        previousAppliedMesAnio: String?,
+        pendingUuid: String
+    ) {
+        pendingMovimientoDao.deleteByUuid(pendingUuid)
+        recurringExpenseDao.markApplied(entityId, previousAppliedMesAnio)
+    }
+
+    suspend fun registerAllDue(
+        dueItems: List<EvaluatedRecurringExpense>,
+        integrantes: List<Integrante>,
+        userEmail: String,
+        today: LocalDate = DateTimeUtils.todaySantiago()
+    ): RegisterAllDueOutcome {
+        if (dueItems.isEmpty()) return RegisterAllDueOutcome.NothingToRegister
+        val clpItems = dueItems.filter { Moneda.fromCode(it.entity.moneda) == Moneda.CLP }
+        if (clpItems.isEmpty()) {
+            return RegisterAllDueOutcome.RequiresUsdConfirmation(dueItems.first())
+        }
+        val yearMonth = YearMonth.from(today)
+        val mesAnio = yearMonth.toString()
+        val builtPairs = clpItems.mapNotNull { item ->
+            runCatching {
+                item to RecurringExpensePlanner.buildPendingMovimiento(
+                    entity = item.entity,
+                    yearMonth = yearMonth,
+                    integrantes = integrantes,
+                    currentUserEmail = userEmail
+                )
+            }.getOrNull()
+        }
+        if (builtPairs.isEmpty()) return RegisterAllDueOutcome.NothingToRegister
+        pendingMovimientoDao.insertAll(builtPairs.map { it.second })
+        builtPairs.forEach { (item, _) ->
+            recurringExpenseDao.markApplied(item.entity.id, mesAnio)
+        }
+        onEnqueueSync()
+        return RegisterAllDueOutcome.Registered(count = builtPairs.size)
+    }
+
+    suspend fun skipForMonth(
+        item: EvaluatedRecurringExpense,
+        today: LocalDate = DateTimeUtils.todaySantiago()
+    ): SkipRecurringOutcome {
+        val mesAnio = YearMonth.from(today).toString()
+        recurringExpenseDao.markSkipped(item.entity.id, mesAnio)
+        return SkipRecurringOutcome(
+            entityId = item.entity.id,
+            descripcion = item.entity.descripcion,
+            previousSkippedMesAnio = item.entity.lastSkippedMesAnio
+        )
+    }
+
+    suspend fun undoSkip(entityId: String, previousSkippedMesAnio: String?) {
+        recurringExpenseDao.markSkipped(entityId, previousSkippedMesAnio)
+    }
+
+    companion object {
+        internal fun resolveScopeKey(spreadsheetId: String?): String =
+            spreadsheetId?.trim().orEmpty().ifBlank { PreferencesRepository.LOCAL_SCOPE_KEY }
+    }
+}

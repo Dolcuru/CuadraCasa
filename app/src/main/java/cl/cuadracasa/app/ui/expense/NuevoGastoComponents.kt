@@ -34,11 +34,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
 import cl.cuadracasa.app.domain.logic.AmountExpressionEvaluator
@@ -60,10 +62,10 @@ internal fun ExpenseTemplatesRow(
     pendingDeleteTemplate?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDeleteTemplate = null },
-            title = { Text("Eliminar gasto frecuente") },
+            title = { Text(stringResource(R.string.expense_template_delete_title)) },
             text = {
                 Text(
-                    "¿Quieres quitar \"${target.descripcion}\" de tus gastos frecuentes?"
+                    stringResource(R.string.expense_template_delete_message, target.descripcion)
                 )
             },
             confirmButton = {
@@ -73,12 +75,15 @@ internal fun ExpenseTemplatesRow(
                         pendingDeleteTemplate = null
                     }
                 ) {
-                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                    Text(
+                        stringResource(R.string.common_delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteTemplate = null }) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -86,14 +91,17 @@ internal fun ExpenseTemplatesRow(
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            text = "Gastos frecuentes",
+            text = stringResource(R.string.expense_templates_heading),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(items = templates, key = { it.id }) { plantilla ->
                 val amountLabel = if (Moneda.fromCode(plantilla.moneda) == Moneda.USD) {
-                    "US$${String.format(Locale.US, "%.2f", plantilla.montoOriginal)}"
+                    stringResource(
+                        R.string.common_usd_amount,
+                        String.format(Locale.US, "%.2f", plantilla.montoOriginal)
+                    )
                 } else {
                     ValidationUtils.formatClp(plantilla.montoOriginal.roundToLong())
                 }
@@ -106,7 +114,11 @@ internal fun ExpenseTemplatesRow(
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text(
-                            text = "${plantilla.descripcion} · $amountLabel",
+                            text = stringResource(
+                                R.string.expense_template_chip_text,
+                                plantilla.descripcion,
+                                amountLabel
+                            ),
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -114,7 +126,10 @@ internal fun ExpenseTemplatesRow(
                                 .clip(MaterialTheme.shapes.small)
                                 .clickable(
                                     role = Role.Button,
-                                    onClickLabel = "Usar plantilla ${plantilla.descripcion}",
+                                    onClickLabel = stringResource(
+                                        R.string.expense_template_use_a11y,
+                                        plantilla.descripcion
+                                    ),
                                     onClick = { onApply(plantilla) }
                                 )
                                 .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
@@ -125,7 +140,10 @@ internal fun ExpenseTemplatesRow(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Eliminar plantilla ${plantilla.descripcion}",
+                                contentDescription = stringResource(
+                                    R.string.expense_template_delete_a11y,
+                                    plantilla.descripcion
+                                ),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -158,7 +176,10 @@ internal fun MultiRecipientTransferCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Monto por receptor (${moneda.code})",
+                text = stringResource(
+                    R.string.expense_transfer_amount_per_recipient,
+                    moneda.code
+                ),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -168,7 +189,11 @@ internal fun MultiRecipientTransferCard(
                     AmountOutlinedTextField(
                         value = amountsByEmail[recipient.email].orEmpty(),
                         onValueChange = { onAmountChanged(recipient.email, it) },
-                        label = "Para ${recipient.displayName} (${moneda.code})",
+                        label = stringResource(
+                            R.string.expense_transfer_for_recipient,
+                            recipient.displayName,
+                            moneda.code
+                        ),
                         formatClp = isClp,
                         inputFilter = if (isClp) {
                             AmountExpressionEvaluator::sanitizeClpExpression
@@ -202,7 +227,10 @@ internal fun BankSuggestionBanner(
     onDismiss: () -> Unit
 ) {
     val formattedAmount = if (Moneda.fromCode(suggestion.moneda) == Moneda.USD) {
-        "US$${String.format(Locale.US, "%.2f", suggestion.montoOriginal)}"
+        stringResource(
+            R.string.common_usd_amount,
+            String.format(Locale.US, "%.2f", suggestion.montoOriginal)
+        )
     } else {
         ValidationUtils.formatClp(suggestion.montoOriginal.roundToLong())
     }
@@ -231,7 +259,10 @@ internal fun BankSuggestionBanner(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Compra detectada · ${suggestion.bankName}",
+                    text = stringResource(
+                        R.string.expense_bank_suggestion_header,
+                        suggestion.bankName
+                    ),
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -239,13 +270,19 @@ internal fun BankSuggestionBanner(
                 )
                 if (total > 1) {
                     Text(
-                        text = "$position/$total",
+                        text = stringResource(
+                            R.string.expense_bank_suggestion_position,
+                            position,
+                            total
+                        ),
                         style = MaterialTheme.typography.labelMedium
                     )
                     IconButton(onClick = onNext) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Ver siguiente compra detectada"
+                            contentDescription = stringResource(
+                                R.string.expense_bank_suggestion_next_a11y
+                            )
                         )
                     }
                 }
@@ -268,7 +305,10 @@ internal fun BankSuggestionBanner(
                     )
                     Text(
                         text = if (isApplied) {
-                            "${suggestion.fechaIso} · Cargado en el formulario"
+                            stringResource(
+                                R.string.expense_bank_suggestion_loaded,
+                                suggestion.fechaIso
+                            )
                         } else {
                             suggestion.fechaIso
                         },
@@ -296,13 +336,13 @@ internal fun BankSuggestionBanner(
                         .weight(1f)
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("Rellenar")
+                    Text(stringResource(R.string.expense_bank_suggestion_apply))
                 }
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Descartar")
+                    Text(stringResource(R.string.expense_bank_suggestion_dismiss))
                 }
             }
         }

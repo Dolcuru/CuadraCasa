@@ -19,15 +19,15 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -54,8 +54,8 @@ class MainTopBarViewModel @Inject constructor(
     private val usdRate = MutableStateFlow<Double?>(null)
     private val isRefreshingUsd = MutableStateFlow(false)
 
-    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    private val _snackbarMessages = Channel<String>(capacity = Channel.BUFFERED)
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
     val uiState: StateFlow<MainTopBarUiState> = combine(
         combine(
@@ -144,9 +144,9 @@ class MainTopBarViewModel @Inject constructor(
                     usdRate.value = result.rate
                     val formatted = ValidationUtils.formatClp(result.rate.roundToLong())
                     val suffix = if (result.isStaleFallback) " (último valor en caché)" else ""
-                    _snackbarMessages.emit("Dólar observado: $formatted$suffix")
+                    _snackbarMessages.trySend("Dólar observado: $formatted$suffix")
                 } else {
-                    _snackbarMessages.emit("No se pudo obtener el valor del dólar.")
+                    _snackbarMessages.trySend("No se pudo obtener el valor del dólar.")
                 }
             } finally {
                 isRefreshingUsd.value = false

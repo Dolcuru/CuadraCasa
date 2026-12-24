@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.ResumenFamiliarData
 import cl.cuadracasa.app.domain.model.ResumenSection
@@ -53,7 +55,6 @@ import cl.cuadracasa.app.ui.theme.semanticColors
 
 @Composable
 fun ResumenScreen(
-    onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onNavigateToRegistrar: () -> Unit,
     onCategoryClick: (category: String, month: String) -> Unit = { _, _ -> },
     onKpiClick: (filter: MovimientoFilter, period: String) -> Unit = { _, _ -> },
@@ -65,14 +66,14 @@ fun ResumenScreen(
     val isExpanded = rememberIsExpandedWidth()
 
     LaunchedEffect(Unit) {
-        viewModel.refresh(onRequireReauth, force = false)
+        viewModel.refresh(force = false)
     }
 
     val data = uiState.data
 
     PullToRefreshBox(
         isRefreshing = uiState.isLoading,
-        onRefresh = { viewModel.refresh(onRequireReauth) },
+        onRefresh = { viewModel.refresh() },
         modifier = Modifier.fillMaxSize()
     ) {
         AdaptiveContentContainer(maxWidth = if (isExpanded) 1200.dp else 840.dp) {
@@ -93,7 +94,7 @@ fun ResumenScreen(
                                     onClick = viewModel::onSelectLast12Months,
                                     label = {
                                         Text(
-                                            text = "Últimos 12 meses",
+                                            text = stringResource(R.string.resumen_last_12_months),
                                             maxLines = 1,
                                             softWrap = false
                                         )
@@ -241,13 +242,12 @@ private fun EmptyResumenCard(onNavigateToRegistrar: () -> Unit) {
                 }
             }
             Text(
-                text = "Aún no hay movimientos este mes",
+                text = stringResource(R.string.resumen_empty_title),
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "Registra tu primer gasto o ingreso para ver el balance del hogar, " +
-                    "la evolución de 12 meses y el avance del presupuesto.",
+                text = stringResource(R.string.resumen_empty_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -262,7 +262,7 @@ private fun EmptyResumenCard(onNavigateToRegistrar: () -> Unit) {
                     contentDescription = null,
                     modifier = Modifier.padding(end = 8.dp)
                 )
-                Text("Registrar movimiento")
+                Text(stringResource(R.string.datos_register_movement))
             }
         }
     }
@@ -301,7 +301,7 @@ internal fun CurrentMonthKpiSection(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Ingresos",
+                        text = stringResource(R.string.demo_mov_filter_incomes),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -346,7 +346,7 @@ internal fun CurrentMonthKpiSection(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Gastos",
+                        text = stringResource(R.string.demo_mov_filter_expenses),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -406,17 +406,22 @@ internal fun CurrentMonthKpiSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (data.isWholeYear) {
-                            "Balance neto del año"
-                        } else {
-                            "Balance neto del mes"
-                        },
+                        text = stringResource(
+                            if (data.isWholeYear) {
+                                R.string.resumen_net_balance_year
+                            } else {
+                                R.string.resumen_net_balance_month
+                            }
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.weight(1f)
                     )
                     val savingsText = data.tasaAhorroPct?.let { pct ->
-                        "${ValidationUtils.formatPercent(pct)}% ahorro"
-                    } ?: "Sin ingresos"
+                        stringResource(
+                            R.string.resumen_savings_rate,
+                            ValidationUtils.formatPercent(pct)
+                        )
+                    } ?: stringResource(R.string.resumen_no_incomes)
                     Text(
                         text = savingsText,
                         style = MaterialTheme.typography.labelLarge,

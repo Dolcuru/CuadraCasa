@@ -6,11 +6,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.data.analytics.AnalyticsTracker
+import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.StatementFileReader
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
+import cl.cuadracasa.app.di.DefaultDispatcher
 import cl.cuadracasa.app.domain.logic.LiquidacionCalculator
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
 import cl.cuadracasa.app.domain.logic.statements.ParsedStatementMovement
@@ -26,15 +28,16 @@ import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,8 +67,8 @@ data class ImportarCartolaUiState(
     val lastImportSummary: String? = null,
     val errorMessage: String? = null
 ) {
-    val filteredItems: List<ParsedStatementMovement> by lazy {
-        when (filter) {
+    val filteredItems: List<ParsedStatementMovement>
+        get() = when (filter) {
             ImportMovementFilter.TODOS -> items
 
             ImportMovementFilter.GASTOS -> items.filter {
@@ -76,23 +79,19 @@ data class ImportarCartolaUiState(
                 it.tipoMovimiento == TipoMovimiento.INGRESO
             }
         }
-    }
 
-    val selectedItems: List<ParsedStatementMovement> by lazy {
-        items.filter { it.selected && !it.alreadyInSheet }
-    }
+    val selectedItems: List<ParsedStatementMovement>
+        get() = items.filter { it.selected && !it.alreadyInSheet }
 
-    val selectedExpenseTotalClp: Long by lazy {
-        selectedItems
+    val selectedExpenseTotalClp: Long
+        get() = selectedItems
             .filter { it.tipoMovimiento == TipoMovimiento.GASTO }
             .sumOf { it.montoClp }
-    }
 
-    val selectedIncomeTotalClp: Long by lazy {
-        selectedItems
+    val selectedIncomeTotalClp: Long
+        get() = selectedItems
             .filter { it.tipoMovimiento == TipoMovimiento.INGRESO }
             .sumOf { it.montoClp }
-    }
 }
 
 @HiltViewModel
@@ -102,7 +101,10 @@ class ImportarCartolaViewModel @Inject constructor(
     private val householdConfigRepository: HouseholdConfigRepository,
     private val preferencesRepository: PreferencesRepository,
     private val topBarStateRepository: TopBarStateRepository,
-    private val analyticsTracker: AnalyticsTracker
+    private val analyticsTracker: AnalyticsTracker,
+    private val reauthCoordinator: ReauthCoordinator,
+    @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher =
+        Dispatchers.Default
 ) : ViewModel() {
 
     fun onCsvGuideOpened() {
@@ -112,8 +114,8 @@ class ImportarCartolaViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(ImportarCartolaUiState())
     val uiState: StateFlow<ImportarCartolaUiState> = _uiState.asStateFlow()
 
-    private val _snackbarMessages = MutableSharedFlow<String>()
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    private val _snackbarMessages = Channel<String>(capacity = Channel.BUFFERED)
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
     private var lastConfigVersion: Long = -1L
 
@@ -148,14 +150,14 @@ class ImportarCartolaViewModel @Inject constructor(
         }
     }
 
-    fun loadContext(onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+    fun loadContext() {
         if (lastConfigVersion == householdConfigRepository.configVersion &&
             _uiState.value.integrantes.isNotEmpty()
         ) {
             return
         }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = {},
             onAuthExpired = {}
         ) {
@@ -214,7 +216,7 @@ class ImportarCartolaViewModel @Inject constructor(
                 )
             }
             val currentState = _uiState.value
-            val parseOutcome = withContext(Dispatchers.Default) {
+            val parseOutcome = withContext(defaultDispatcher) {
                 val parsedByUuid = LinkedHashMap<String, ParsedStatementMovement>()
                 val allSkipped = mutableListOf<SkippedStatementLine>()
                 val allWarnings = mutableListOf<String>()
@@ -347,7 +349,7 @@ class ImportarCartolaViewModel @Inject constructor(
         }
     }
 
-    fun importSelected(onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+    fun importSelected() {
         val snapshot = _uiState.value
         val toImport = snapshot.selectedItems
         if (snapshot.isImporting || toImport.isEmpty()) return
@@ -361,12 +363,12 @@ class ImportarCartolaViewModel @Inject constructor(
         }
 
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = {
                 _uiState.update { it.copy(isImporting = false, importProgressText = null) }
             },
             onAuthExpired = {
-                _snackbarMessages.emit("Sesión expirada. Reautoriza para importar la cartola.")
+                _snackbarMessages.trySend("Sesión expirada. Reautoriza para importar la cartola.")
             }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -506,7 +508,7 @@ class ImportarCartolaViewModel @Inject constructor(
                         }
                     )
                 }
-                _snackbarMessages.emit(summary)
+                _snackbarMessages.trySend(summary)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnauthorizedException) {

@@ -5,6 +5,7 @@ import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.local.PreferencesRepository
+import cl.cuadracasa.app.di.IoDispatcher
 import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.domain.model.Integrante
 import com.google.api.services.drive.Drive
@@ -20,6 +21,7 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -46,7 +48,8 @@ data class CreateSpreadsheetResult(val spreadsheetId: String, val unsharedEmails
 class HouseholdConfigRepository @Inject constructor(
     private val apiExecutor: SheetsApiExecutor,
     private val preferencesRepository: PreferencesRepository,
-    private val sheetsRepository: SheetsRepository
+    private val sheetsRepository: SheetsRepository,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val _configVersion = AtomicLong(0L)
     val configVersion: Long
@@ -54,79 +57,6 @@ class HouseholdConfigRepository @Inject constructor(
 
     private fun bumpConfigVersion() {
         _configVersion.incrementAndGet()
-    }
-
-    companion object {
-        private const val TAG = "HouseholdConfigRepo"
-
-        /**
-         * Construye exactamente MAX_HOUSEHOLD_MEMBERS filas para Configuracion!A2:C12
-         * (Email, Nombre, Porcentaje_Default = 0). Limpia espacios, elimina correos vacíos
-         * o duplicados y rellena huecos hasta 11 filas.
-         */
-        internal fun buildConfiguracionDataRows(integrantes: List<Integrante>): List<List<Any>> {
-            val cleaned = integrantes
-                .mapNotNull { member ->
-                    val cleanEmail = member.email.trim()
-                    if (cleanEmail.isBlank()) return@mapNotNull null
-                    val cleanName = member.nombre.trim()
-                        .ifBlank { ValidationUtils.localPartOfEmail(cleanEmail) }
-                    Integrante(email = cleanEmail, nombre = cleanName)
-                }
-                .distinctBy { it.email.lowercase() }
-                .take(Constants.MAX_HOUSEHOLD_MEMBERS)
-
-            require(cleaned.isNotEmpty()) {
-                "Debe existir al menos un integrante en la configuración del hogar."
-            }
-
-            return List(Constants.MAX_HOUSEHOLD_MEMBERS) { index ->
-                val member = cleaned.getOrNull(index)
-                if (member != null) {
-                    listOf(member.email, member.nombre, 0)
-                } else {
-                    listOf("", "", 0)
-                }
-            }
-        }
-
-        /**
-         * Construye encabezado + MAX_CATEGORIES_PER_TYPE filas para Configuracion!E1:F51.
-         */
-        internal fun buildCategoryRows(
-            gastos: List<String>,
-            ingresos: List<String>
-        ): List<List<Any>> {
-            val cleanGastos = gastos
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .distinctBy { it.lowercase() }
-                .take(Constants.MAX_CATEGORIES_PER_TYPE)
-            val cleanIngresos = ingresos
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .distinctBy { it.lowercase() }
-                .take(Constants.MAX_CATEGORIES_PER_TYPE)
-
-            require(cleanGastos.isNotEmpty()) {
-                "Debe existir al menos una categoría de gasto."
-            }
-            require(cleanIngresos.isNotEmpty()) {
-                "Debe existir al menos una categoría de ingreso."
-            }
-
-            val rows = ArrayList<List<Any>>(1 + Constants.MAX_CATEGORIES_PER_TYPE)
-            rows.add(Constants.CONFIGURACION_CATEGORIAS_HEADERS)
-            for (index in 0 until Constants.MAX_CATEGORIES_PER_TYPE) {
-                rows.add(
-                    listOf(
-                        cleanGastos.getOrNull(index).orEmpty(),
-                        cleanIngresos.getOrNull(index).orEmpty()
-                    )
-                )
-            }
-            return rows
-        }
     }
 
     /**
@@ -253,7 +183,7 @@ class HouseholdConfigRepository @Inject constructor(
                 error
             )
             try {
-                withContext(NonCancellable + Dispatchers.IO) {
+                withContext(NonCancellable + ioDispatcher) {
                     drive.files().delete(createdId).execute()
                 }
             } catch (deleteError: Exception) {
@@ -622,7 +552,7 @@ class HouseholdConfigRepository @Inject constructor(
 
         for (email in uniqueEmails) {
             try {
-                withContext(Dispatchers.IO) {
+                withContext(ioDispatcher) {
                     val permission = Permission()
                         .setType("user")
                         .setRole("writer")
@@ -641,5 +571,78 @@ class HouseholdConfigRepository @Inject constructor(
             }
         }
         return unsharedEmails
+    }
+
+    companion object {
+        private const val TAG = "HouseholdConfigRepo"
+
+        /**
+         * Construye exactamente MAX_HOUSEHOLD_MEMBERS filas para Configuracion!A2:C12
+         * (Email, Nombre, Porcentaje_Default = 0). Limpia espacios, elimina correos vacíos
+         * o duplicados y rellena huecos hasta 11 filas.
+         */
+        internal fun buildConfiguracionDataRows(integrantes: List<Integrante>): List<List<Any>> {
+            val cleaned = integrantes
+                .mapNotNull { member ->
+                    val cleanEmail = member.email.trim()
+                    if (cleanEmail.isBlank()) return@mapNotNull null
+                    val cleanName = member.nombre.trim()
+                        .ifBlank { ValidationUtils.localPartOfEmail(cleanEmail) }
+                    Integrante(email = cleanEmail, nombre = cleanName)
+                }
+                .distinctBy { it.email.lowercase() }
+                .take(Constants.MAX_HOUSEHOLD_MEMBERS)
+
+            require(cleaned.isNotEmpty()) {
+                "Debe existir al menos un integrante en la configuración del hogar."
+            }
+
+            return List(Constants.MAX_HOUSEHOLD_MEMBERS) { index ->
+                val member = cleaned.getOrNull(index)
+                if (member != null) {
+                    listOf(member.email, member.nombre, 0)
+                } else {
+                    listOf("", "", 0)
+                }
+            }
+        }
+
+        /**
+         * Construye encabezado + MAX_CATEGORIES_PER_TYPE filas para Configuracion!E1:F51.
+         */
+        internal fun buildCategoryRows(
+            gastos: List<String>,
+            ingresos: List<String>
+        ): List<List<Any>> {
+            val cleanGastos = gastos
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }
+                .take(Constants.MAX_CATEGORIES_PER_TYPE)
+            val cleanIngresos = ingresos
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }
+                .take(Constants.MAX_CATEGORIES_PER_TYPE)
+
+            require(cleanGastos.isNotEmpty()) {
+                "Debe existir al menos una categoría de gasto."
+            }
+            require(cleanIngresos.isNotEmpty()) {
+                "Debe existir al menos una categoría de ingreso."
+            }
+
+            val rows = ArrayList<List<Any>>(1 + Constants.MAX_CATEGORIES_PER_TYPE)
+            rows.add(Constants.CONFIGURACION_CATEGORIAS_HEADERS)
+            for (index in 0 until Constants.MAX_CATEGORIES_PER_TYPE) {
+                rows.add(
+                    listOf(
+                        cleanGastos.getOrNull(index).orEmpty(),
+                        cleanIngresos.getOrNull(index).orEmpty()
+                    )
+                )
+            }
+            return rows
+        }
     }
 }

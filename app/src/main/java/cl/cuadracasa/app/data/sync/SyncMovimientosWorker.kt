@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
+import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
 import cl.cuadracasa.app.data.auth.TokenRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
@@ -32,8 +33,7 @@ internal data class PendingBatchPlan(
 
 internal sealed interface SyncStepOutcome<out T> {
     data class Success<T>(val value: T) : SyncStepOutcome<T>
-    data class Terminal(val result: androidx.work.ListenableWorker.Result) :
-        SyncStepOutcome<Nothing>
+    data class Terminal(val result: ListenableWorker.Result) : SyncStepOutcome<Nothing>
 }
 
 @HiltWorker
@@ -48,84 +48,6 @@ class SyncMovimientosWorker @AssistedInject constructor(
     private val syncStatusRepository: SyncStatusRepository,
     private val syncScheduler: SyncScheduler
 ) : CoroutineWorker(appContext, params) {
-
-    companion object {
-        private const val TAG = "SyncMovimientosWorker"
-        private const val BATCH_DELAY_MS = 1_200L
-        private const val INITIAL_BATCH_SIZE = 100
-        private const val RETRY_BATCH_SIZE = 25
-        internal const val MAX_RETRY_ATTEMPTS = 3
-
-        internal fun shouldRetry(runAttemptCount: Int): Boolean =
-            runAttemptCount < MAX_RETRY_ATTEMPTS
-
-        internal fun planPendingBatch(
-            batch: List<PendingMovimientoEntity>,
-            existingUuids: Set<String>
-        ): PendingBatchPlan {
-            val normalizedExisting = existingUuids
-                .map { it.trim().lowercase() }
-                .filter { it.isNotBlank() }
-                .toHashSet()
-            val alreadyInSheet = mutableListOf<String>()
-            val toSend = mutableListOf<PendingMovimientoEntity>()
-            for (entity in batch) {
-                if (entity.idUuid.trim().lowercase() in normalizedExisting) {
-                    alreadyInSheet.add(entity.idUuid)
-                } else {
-                    toSend.add(entity)
-                }
-            }
-            return PendingBatchPlan(
-                alreadyInSheetUuids = alreadyInSheet,
-                toSendEntities = toSend
-            )
-        }
-
-        internal suspend fun <T> runSyncStep(
-            stepName: String,
-            runAttemptCount: Int,
-            setStatus: suspend (SyncStatus) -> Unit,
-            logWarn: (String, Throwable) -> Unit = { msg, t -> Log.w(TAG, msg, t) },
-            logError: (String, Throwable) -> Unit = { msg, t -> Log.e(TAG, msg, t) },
-            block: suspend () -> T
-        ): SyncStepOutcome<T> = try {
-            SyncStepOutcome.Success(block())
-        } catch (e: CancellationException) {
-            withContext(NonCancellable) {
-                setStatus(SyncStatus.INACTIVO)
-            }
-            throw e
-        } catch (e: UnauthorizedException) {
-            logWarn("401 en $stepName", e)
-            setStatus(SyncStatus.REQUIERE_REAUTORIZACION)
-            SyncStepOutcome.Terminal(Result.failure())
-        } catch (e: RetryableApiException) {
-            if (shouldRetry(runAttemptCount)) {
-                logWarn(
-                    "Error retryable ${e.statusCode} en $stepName (intento $runAttemptCount); reintentando.",
-                    e
-                )
-                setStatus(SyncStatus.INACTIVO)
-                SyncStepOutcome.Terminal(Result.retry())
-            } else {
-                logError(
-                    "Error ${e.statusCode} en $stepName agotó reintentos ($runAttemptCount).",
-                    e
-                )
-                setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
-                SyncStepOutcome.Terminal(Result.failure())
-            }
-        } catch (e: ApiHttpException) {
-            logError("Error HTTP ${e.statusCode} en $stepName", e)
-            setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
-            SyncStepOutcome.Terminal(Result.failure())
-        } catch (e: Exception) {
-            logError("Error inesperado en $stepName", e)
-            setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
-            SyncStepOutcome.Terminal(Result.failure())
-        }
-    }
 
     override suspend fun doWork(): Result {
         val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -256,4 +178,82 @@ class SyncMovimientosWorker @AssistedInject constructor(
         setStatus = { syncStatusRepository.setSyncStatus(it) },
         block = block
     )
+
+    companion object {
+        private const val TAG = "SyncMovimientosWorker"
+        private const val BATCH_DELAY_MS = 1_200L
+        private const val INITIAL_BATCH_SIZE = 100
+        private const val RETRY_BATCH_SIZE = 25
+        internal const val MAX_RETRY_ATTEMPTS = 3
+
+        internal fun shouldRetry(runAttemptCount: Int): Boolean =
+            runAttemptCount < MAX_RETRY_ATTEMPTS
+
+        internal fun planPendingBatch(
+            batch: List<PendingMovimientoEntity>,
+            existingUuids: Set<String>
+        ): PendingBatchPlan {
+            val normalizedExisting = existingUuids
+                .map { it.trim().lowercase() }
+                .filter { it.isNotBlank() }
+                .toHashSet()
+            val alreadyInSheet = mutableListOf<String>()
+            val toSend = mutableListOf<PendingMovimientoEntity>()
+            for (entity in batch) {
+                if (entity.idUuid.trim().lowercase() in normalizedExisting) {
+                    alreadyInSheet.add(entity.idUuid)
+                } else {
+                    toSend.add(entity)
+                }
+            }
+            return PendingBatchPlan(
+                alreadyInSheetUuids = alreadyInSheet,
+                toSendEntities = toSend
+            )
+        }
+
+        internal suspend fun <T> runSyncStep(
+            stepName: String,
+            runAttemptCount: Int,
+            setStatus: suspend (SyncStatus) -> Unit,
+            logWarn: (String, Throwable) -> Unit = { msg, t -> Log.w(TAG, msg, t) },
+            logError: (String, Throwable) -> Unit = { msg, t -> Log.e(TAG, msg, t) },
+            block: suspend () -> T
+        ): SyncStepOutcome<T> = try {
+            SyncStepOutcome.Success(block())
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) {
+                setStatus(SyncStatus.INACTIVO)
+            }
+            throw e
+        } catch (e: UnauthorizedException) {
+            logWarn("401 en $stepName", e)
+            setStatus(SyncStatus.REQUIERE_REAUTORIZACION)
+            SyncStepOutcome.Terminal(Result.failure())
+        } catch (e: RetryableApiException) {
+            if (shouldRetry(runAttemptCount)) {
+                logWarn(
+                    "Error retryable ${e.statusCode} en $stepName (intento $runAttemptCount); reintentando.",
+                    e
+                )
+                setStatus(SyncStatus.INACTIVO)
+                SyncStepOutcome.Terminal(Result.retry())
+            } else {
+                logError(
+                    "Error ${e.statusCode} en $stepName agotó reintentos ($runAttemptCount).",
+                    e
+                )
+                setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
+                SyncStepOutcome.Terminal(Result.failure())
+            }
+        } catch (e: ApiHttpException) {
+            logError("Error HTTP ${e.statusCode} en $stepName", e)
+            setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
+            SyncStepOutcome.Terminal(Result.failure())
+        } catch (e: Exception) {
+            logError("Error inesperado en $stepName", e)
+            setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
+            SyncStepOutcome.Terminal(Result.failure())
+        }
+    }
 }

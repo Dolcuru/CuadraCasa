@@ -46,6 +46,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.AporteIntegranteResumen
 import cl.cuadracasa.app.domain.logic.CategoriaGastoResumen
@@ -75,8 +79,8 @@ internal fun TwelveMonthHistoryCard(
     selectedMonthDetail: ResumenMensual?,
     onSelectWholeYear: () -> Unit,
     onMonthSelected: (String) -> Unit,
-    incomeLabel: String = "Ingresos",
-    expenseLabel: String = "Gastos"
+    incomeLabel: String = stringResource(R.string.demo_mov_filter_incomes),
+    expenseLabel: String = stringResource(R.string.demo_mov_filter_expenses)
 ) {
     val semanticColors = MaterialTheme.semanticColors
     val gridColor = MaterialTheme.colorScheme.outlineVariant
@@ -122,7 +126,11 @@ internal fun TwelveMonthHistoryCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = if (selectedYear != null) "Año $selectedYear" else "Últimos 12 meses",
+                    text = if (selectedYear != null) {
+                        stringResource(R.string.resumen_chart_year_title, selectedYear)
+                    } else {
+                        stringResource(R.string.resumen_last_12_months)
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier
                         .align(Alignment.CenterVertically)
@@ -145,7 +153,10 @@ internal fun TwelveMonthHistoryCard(
 
                 if (historial.any { it.ingresosClp > 0L || it.gastosClp > 0L }) {
                     Text(
-                        text = "Escala máx.: ${ValidationUtils.formatClp(maxValue)}",
+                        text = stringResource(
+                            R.string.resumen_chart_max_scale,
+                            ValidationUtils.formatClp(maxValue)
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.End,
@@ -153,26 +164,34 @@ internal fun TwelveMonthHistoryCard(
                     )
                 }
 
-                val chartScope = selectedYear?.let { "del año $it" }
-                    ?: "de los últimos ${historial.size} meses"
-                val selectedLabelPrefix = if (isWholeYear) {
-                    "Período seleccionado"
-                } else {
-                    "Mes seleccionado"
-                }
+                val chartScope = selectedYear?.let {
+                    stringResource(R.string.resumen_chart_scope_year, it)
+                } ?: stringResource(R.string.resumen_chart_scope_months, historial.size)
+                val selectedLabelPrefix = stringResource(
+                    if (isWholeYear) {
+                        R.string.resumen_chart_selected_period
+                    } else {
+                        R.string.resumen_chart_selected_month
+                    }
+                )
                 val chartDescription = selectedMonthDetail?.let { detail ->
-                    "Gráfico de ${incomeLabel.lowercase()} y ${expenseLabel.lowercase()} " +
-                        "$chartScope. $selectedLabelPrefix: ${detail.fullLabel}, " +
-                        "${incomeLabel.lowercase()} " +
-                        "${ValidationUtils.formatClp(detail.ingresosClp)}, " +
-                        "${expenseLabel.lowercase()} " +
-                        "${ValidationUtils.formatClp(detail.gastosClp)}, balance " +
-                        "${formatSignedClp(detail.balanceClp)}. " +
-                        "Usa los botones debajo para cambiar la selección."
-                } ?: (
-                    "Gráfico de ${incomeLabel.lowercase()} y ${expenseLabel.lowercase()} " +
-                        "$chartScope."
+                    stringResource(
+                        R.string.resumen_chart_a11y_with_detail,
+                        incomeLabel.lowercase(),
+                        expenseLabel.lowercase(),
+                        chartScope,
+                        selectedLabelPrefix,
+                        detail.fullLabel,
+                        ValidationUtils.formatClp(detail.ingresosClp),
+                        ValidationUtils.formatClp(detail.gastosClp),
+                        formatSignedClp(detail.balanceClp)
                     )
+                } ?: stringResource(
+                    R.string.resumen_chart_a11y_empty,
+                    incomeLabel.lowercase(),
+                    expenseLabel.lowercase(),
+                    chartScope
+                )
 
                 // Gráfico de barras pareadas en Canvas nativo
                 Canvas(
@@ -273,7 +292,10 @@ internal fun TwelveMonthHistoryCard(
                                 onClick = onSelectWholeYear,
                                 label = {
                                     Text(
-                                        text = "Todo $selectedYear",
+                                        text = stringResource(
+                                            R.string.resumen_chart_whole_year_chip,
+                                            selectedYear
+                                        ),
                                         maxLines = 1,
                                         softWrap = false
                                     )
@@ -283,11 +305,14 @@ internal fun TwelveMonthHistoryCard(
                     }
                     items(items = historial, key = { it.mesAnio }) { month ->
                         val isSelected = !isWholeYear && month.mesAnio == selectedMonth
-                        val chipDescription =
-                            "${month.fullLabel}: ${incomeLabel.lowercase()} " +
-                                "${ValidationUtils.formatClp(month.ingresosClp)}, " +
-                                "${expenseLabel.lowercase()} " +
-                                ValidationUtils.formatClp(month.gastosClp)
+                        val chipDescription = stringResource(
+                            R.string.resumen_chart_month_chip_a11y,
+                            month.fullLabel,
+                            incomeLabel.lowercase(),
+                            ValidationUtils.formatClp(month.ingresosClp),
+                            expenseLabel.lowercase(),
+                            ValidationUtils.formatClp(month.gastosClp)
+                        )
                         FilterChip(
                             selected = isSelected,
                             onClick = { onMonthSelected(month.mesAnio) },
@@ -306,7 +331,19 @@ internal fun TwelveMonthHistoryCard(
                 }
 
                 // Detalle tonal del mes seleccionado
+                val stackMonthDetail = LocalDensity.current.fontScale >= 1.2f
                 selectedMonthDetail?.let { detail ->
+                    val expenseColor = if (detail.gastosClp > 0L) {
+                        semanticColors.negative
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                    val balanceColor = when {
+                        detail.balanceClp > 0L -> semanticColors.positive
+                        detail.balanceClp < 0L -> semanticColors.negative
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
+                    val balanceLabel = stringResource(R.string.resumen_chart_balance_label)
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = MaterialTheme.shapes.small,
@@ -320,68 +357,84 @@ internal fun TwelveMonthHistoryCard(
                                 text = detail.fullLabel,
                                 style = MaterialTheme.typography.labelLarge
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = incomeLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                            if (stackMonthDetail) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    MonthDetailRow(
+                                        label = incomeLabel,
+                                        value = ValidationUtils.formatClp(detail.ingresosClp),
+                                        valueColor = semanticColors.positive
                                     )
-                                    Text(
-                                        text = ValidationUtils.formatClp(detail.ingresosClp),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = semanticColors.positive
+                                    MonthDetailRow(
+                                        label = expenseLabel,
+                                        value = ValidationUtils.formatClp(detail.gastosClp),
+                                        valueColor = expenseColor
+                                    )
+                                    MonthDetailRow(
+                                        label = balanceLabel,
+                                        value = formatSignedClp(detail.balanceClp),
+                                        valueColor = balanceColor,
+                                        bold = true
                                     )
                                 }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    horizontalAlignment = Alignment.CenterHorizontally
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = expenseLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = ValidationUtils.formatClp(detail.gastosClp),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = if (detail.gastosClp > 0L) {
-                                            semanticColors.negative
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        }
-                                    )
-                                }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    horizontalAlignment = Alignment.End
-                                ) {
-                                    Text(
-                                        text = "Balance",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = formatSignedClp(detail.balanceClp),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = when {
-                                            detail.balanceClp > 0L -> semanticColors.positive
-                                            detail.balanceClp < 0L -> semanticColors.negative
-                                            else -> MaterialTheme.colorScheme.onSurface
-                                        }
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = incomeLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = ValidationUtils.formatClp(detail.ingresosClp),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = semanticColors.positive
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = expenseLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = ValidationUtils.formatClp(detail.gastosClp),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = expenseColor
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalAlignment = Alignment.End
+                                    ) {
+                                        Text(
+                                            text = balanceLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = formatSignedClp(detail.balanceClp),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = balanceColor
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -389,6 +442,27 @@ internal fun TwelveMonthHistoryCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MonthDetailRow(label: String, value: String, valueColor: Color, bold: Boolean = false) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+            color = valueColor
+        )
     }
 }
 
@@ -430,11 +504,13 @@ internal fun BudgetIndicatorsCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = if (data.isWholeYear) {
-                    "Gastos por categoría y comparativa"
-                } else {
-                    "Indicadores del presupuesto"
-                },
+                text = stringResource(
+                    if (data.isWholeYear) {
+                        R.string.resumen_budget_card_title_year
+                    } else {
+                        R.string.resumen_budget_card_title_month
+                    }
+                ),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() }
             )
@@ -464,18 +540,29 @@ internal fun BudgetIndicatorsCard(
                     ) {
                         Text(
                             text = if (execPct != null) {
-                                "Ejecutado ${ValidationUtils.formatPercent(execPct)}%"
+                                stringResource(
+                                    R.string.resumen_budget_executed,
+                                    ValidationUtils.formatPercent(execPct)
+                                )
                             } else {
-                                "Sin presupuesto definido este mes"
+                                stringResource(R.string.resumen_budget_none_defined)
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         val dayText = if (execPct != null) {
-                            "Día ${data.dayOfMonth}/${data.daysInMonth} " +
-                                "(${ValidationUtils.formatPercent(data.monthTimeProgressPct)}%)"
+                            stringResource(
+                                R.string.resumen_budget_day_with_pct,
+                                data.dayOfMonth,
+                                data.daysInMonth,
+                                ValidationUtils.formatPercent(data.monthTimeProgressPct)
+                            )
                         } else {
-                            "Día ${data.dayOfMonth} de ${data.daysInMonth}"
+                            stringResource(
+                                R.string.resumen_budget_day_plain,
+                                data.dayOfMonth,
+                                data.daysInMonth
+                            )
                         }
                         Text(
                             text = dayText,
@@ -485,13 +572,11 @@ internal fun BudgetIndicatorsCard(
                     }
 
                     if (execPct != null) {
-                        val progressDescription =
-                            "Ejecución del presupuesto: ${ValidationUtils.formatPercent(
-                                execPct
-                            )}%. " +
-                                "Avance del mes: ${ValidationUtils.formatPercent(
-                                    data.monthTimeProgressPct
-                                )}%."
+                        val progressDescription = stringResource(
+                            R.string.resumen_budget_progress_a11y,
+                            ValidationUtils.formatPercent(execPct),
+                            ValidationUtils.formatPercent(data.monthTimeProgressPct)
+                        )
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -537,22 +622,27 @@ internal fun BudgetIndicatorsCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Presupuestado: ${ValidationUtils.formatClp(
-                                    data.totalPresupuestadoClp
-                                )}",
+                                text = stringResource(
+                                    R.string.resumen_budget_budgeted,
+                                    ValidationUtils.formatClp(data.totalPresupuestadoClp)
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
                                 text = if (data.disponiblePresupuestoClp >= 0L) {
-                                    "Disponible: ${ValidationUtils.formatClp(
-                                        data.disponiblePresupuestoClp
-                                    )}"
+                                    stringResource(
+                                        R.string.resumen_budget_available,
+                                        ValidationUtils.formatClp(data.disponiblePresupuestoClp)
+                                    )
                                 } else {
-                                    "Excedido: ${ValidationUtils.formatClp(
-                                        abs(data.disponiblePresupuestoClp)
-                                    )}"
+                                    stringResource(
+                                        R.string.resumen_budget_exceeded,
+                                        ValidationUtils.formatClp(
+                                            abs(data.disponiblePresupuestoClp)
+                                        )
+                                    )
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
@@ -586,9 +676,9 @@ internal fun BudgetIndicatorsCard(
             ) {
                 Text(
                     text = if (showAllCategories) {
-                        "Todas las categorías (${allCategories.size})"
+                        stringResource(R.string.resumen_categories_all_title, allCategories.size)
                     } else {
-                        "Top 3 categorías de gasto"
+                        stringResource(R.string.resumen_categories_top3_title)
                     },
                     style = MaterialTheme.typography.labelLarge
                 )
@@ -596,9 +686,12 @@ internal fun BudgetIndicatorsCard(
                     TextButton(onClick = { showAllCategories = !showAllCategories }) {
                         Text(
                             text = if (showAllCategories) {
-                                "Ver top 3"
+                                stringResource(R.string.resumen_categories_view_top3)
                             } else {
-                                "Ver todas (${allCategories.size})"
+                                stringResource(
+                                    R.string.resumen_categories_view_all,
+                                    allCategories.size
+                                )
                             }
                         )
                     }
@@ -606,7 +699,7 @@ internal fun BudgetIndicatorsCard(
             }
             if (visibleCategories.isEmpty()) {
                 Text(
-                    text = "Sin gastos registrados en este período.",
+                    text = stringResource(R.string.resumen_categories_empty_period),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -639,7 +732,13 @@ internal fun BudgetIndicatorsCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = if (data.isWholeYear) "Vs. año anterior" else "Vs. mes anterior",
+                        text = stringResource(
+                            if (data.isWholeYear) {
+                                R.string.resumen_vs_prev_year
+                            } else {
+                                R.string.resumen_vs_prev_month
+                            }
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -657,13 +756,19 @@ internal fun BudgetIndicatorsCard(
                     Text(
                         text = data.variacionVsMesAnteriorPct?.let { pct ->
                             val sign = if (pct > 0.0) "+" else ""
-                            "$sign${ValidationUtils.formatPercent(pct)}% " +
-                                "(ant: ${ValidationUtils.formatClp(data.gastosMesAnteriorClp)})"
-                        } ?: if (data.isWholeYear) {
-                            "Sin gastos el año anterior"
-                        } else {
-                            "Sin gastos el mes anterior"
-                        },
+                            stringResource(
+                                R.string.resumen_vs_prev_pct,
+                                sign,
+                                ValidationUtils.formatPercent(pct),
+                                ValidationUtils.formatClp(data.gastosMesAnteriorClp)
+                            )
+                        } ?: stringResource(
+                            if (data.isWholeYear) {
+                                R.string.resumen_no_expenses_prev_year
+                            } else {
+                                R.string.resumen_no_expenses_prev_month
+                            }
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -676,9 +781,9 @@ internal fun BudgetIndicatorsCard(
                 ) {
                     Text(
                         text = if (data.selectedYear != null) {
-                            "Promedio mensual (${data.selectedYear})"
+                            stringResource(R.string.resumen_monthly_avg_year, data.selectedYear)
                         } else {
-                            "Promedio mensual (12m)"
+                            stringResource(R.string.resumen_monthly_avg_12m)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -690,10 +795,14 @@ internal fun BudgetIndicatorsCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = when (data.mesesConActividadGastos) {
-                            0 -> "Sin meses con gastos"
-                            1 -> "1 mes con actividad"
-                            else -> "${data.mesesConActividadGastos} meses con actividad"
+                        text = if (data.mesesConActividadGastos == 0) {
+                            stringResource(R.string.resumen_no_active_expense_months)
+                        } else {
+                            pluralStringResource(
+                                R.plurals.resumen_active_expense_months,
+                                data.mesesConActividadGastos,
+                                data.mesesConActividadGastos
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -717,7 +826,7 @@ internal fun TopCategoryRow(
             .defaultMinSize(minHeight = 48.dp)
             .clip(MaterialTheme.shapes.small)
             .clickable(
-                onClickLabel = "Ver movimientos de ${item.categoria}",
+                onClickLabel = stringResource(R.string.resumen_category_click_a11y, item.categoria),
                 onClick = onClick
             )
             .semantics(mergeDescendants = true) {}
@@ -755,7 +864,7 @@ internal fun TopCategoryRow(
                                 modifier = Modifier.size(12.dp)
                             )
                             Text(
-                                text = "Excedido",
+                                text = stringResource(R.string.demo_budget_status_exceeded),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -764,8 +873,14 @@ internal fun TopCategoryRow(
                 }
             }
             Text(
-                text = "${ValidationUtils.formatPercent(item.porcentajeDelGastoTotal)}% " +
-                    if (isWholeYear) "del gasto del año" else "del gasto del mes",
+                text = stringResource(
+                    if (isWholeYear) {
+                        R.string.resumen_category_share_year
+                    } else {
+                        R.string.resumen_category_share_month
+                    },
+                    ValidationUtils.formatPercent(item.porcentajeDelGastoTotal)
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -804,7 +919,7 @@ internal fun MemberIncomesCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Aportes / Ingresos por integrante",
+                text = stringResource(R.string.resumen_member_incomes_title),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() }
             )
@@ -816,7 +931,7 @@ internal fun MemberIncomesCard(
 
             if (aportes.isEmpty()) {
                 Text(
-                    text = "Aún no hay integrantes activos cargados desde Configuración.",
+                    text = stringResource(R.string.resumen_member_incomes_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -831,7 +946,10 @@ internal fun MemberIncomesCard(
                             .defaultMinSize(minHeight = 48.dp)
                             .clip(MaterialTheme.shapes.small)
                             .clickable(
-                                onClickLabel = "Ver balance personal de ${aporte.displayName}",
+                                onClickLabel = stringResource(
+                                    R.string.saldos_member_click_a11y,
+                                    aporte.displayName
+                                ),
                                 onClick = { onMemberClick(aporte.email) }
                             )
                             .semantics(mergeDescendants = true) {}

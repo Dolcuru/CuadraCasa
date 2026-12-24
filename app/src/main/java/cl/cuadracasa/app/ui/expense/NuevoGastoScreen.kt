@@ -65,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,6 +76,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -86,6 +88,7 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
@@ -107,9 +110,9 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 
 private val NuevoGastoTipoOptions = listOf(
-    TipoMovimiento.GASTO to "Gasto",
-    TipoMovimiento.INGRESO to "Ingreso",
-    TipoMovimiento.TRANSFERENCIA to "Transferencia"
+    TipoMovimiento.GASTO to R.string.expense_type_expense,
+    TipoMovimiento.INGRESO to R.string.expense_type_income,
+    TipoMovimiento.TRANSFERENCIA to R.string.expense_type_transfer
 )
 
 @Composable
@@ -118,10 +121,11 @@ fun NuevoGastoScreen(
     onShowActionSnackbar: (String, String, () -> Unit) -> Unit = { msg, _, _ ->
         onShowSnackbar(msg)
     },
-    onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     viewModel: NuevoGastoViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentOnShowSnackbar by rememberUpdatedState(onShowSnackbar)
+    val currentOnShowActionSnackbar by rememberUpdatedState(onShowActionSnackbar)
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -161,6 +165,11 @@ fun NuevoGastoScreen(
         }
     }
 
+    val cameraUnavailableMsg = stringResource(R.string.expense_camera_unavailable)
+    val tempPhotoErrorMsg = stringResource(R.string.expense_temp_photo_error)
+    val galleryUnavailableMsg = stringResource(R.string.expense_gallery_unavailable)
+    val filePickerUnavailableMsg = stringResource(R.string.expense_file_picker_unavailable)
+
     val launchReceiptCamera: () -> Unit = {
         val photoUri = createTempReceiptUri(context)
         if (photoUri != null) {
@@ -169,10 +178,10 @@ fun NuevoGastoScreen(
                 takePictureLauncher.launch(photoUri)
             } catch (_: ActivityNotFoundException) {
                 pendingCameraUriString = null
-                onShowSnackbar("No se encontró una app de cámara disponible.")
+                onShowSnackbar(cameraUnavailableMsg)
             }
         } else {
-            onShowSnackbar("No se pudo preparar el archivo temporal para la foto.")
+            onShowSnackbar(tempPhotoErrorMsg)
         }
     }
 
@@ -182,7 +191,7 @@ fun NuevoGastoScreen(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
             )
         } catch (_: ActivityNotFoundException) {
-            onShowSnackbar("No se encontró un selector de imágenes disponible.")
+            onShowSnackbar(galleryUnavailableMsg)
         }
     }
 
@@ -190,20 +199,21 @@ fun NuevoGastoScreen(
         try {
             pickPdfLauncher.launch(arrayOf(ReceiptImageAnalyzer.PDF_MIME_TYPE))
         } catch (_: ActivityNotFoundException) {
-            onShowSnackbar("No se encontró un selector de archivos disponible.")
+            onShowSnackbar(filePickerUnavailableMsg)
         }
     }
 
     val isIngreso = uiState.tipoMovimiento == TipoMovimiento.INGRESO
     val isTransferencia = uiState.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
+    val undoLabel = stringResource(R.string.common_undo)
 
     LaunchedEffect(Unit) {
-        viewModel.loadMembers(onRequireReauth, force = false)
+        viewModel.loadMembers(force = false)
     }
 
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { message ->
-            onShowSnackbar(message)
+            currentOnShowSnackbar(message)
         }
     }
 
@@ -217,13 +227,13 @@ fun NuevoGastoScreen(
         viewModel.recurringUndoEvents.collect { action ->
             when (action) {
                 is RecurringUndoAction.UndoRegister -> {
-                    onShowActionSnackbar(action.message, "Deshacer") {
+                    currentOnShowActionSnackbar(action.message, undoLabel) {
                         viewModel.undoRegisterRecurringExpense(action)
                     }
                 }
 
                 is RecurringUndoAction.UndoSkip -> {
-                    onShowActionSnackbar(action.message, "Deshacer") {
+                    currentOnShowActionSnackbar(action.message, undoLabel) {
                         viewModel.undoSkipRecurringExpense(action)
                     }
                 }
@@ -260,22 +270,25 @@ fun NuevoGastoScreen(
     uiState.pendingDuplicateWarning?.let { warning ->
         AlertDialog(
             onDismissRequest = viewModel::dismissDuplicateWarning,
-            title = { Text("Posible registro duplicado") },
+            title = { Text(stringResource(R.string.expense_duplicate_title)) },
             text = {
                 Text(
-                    "Ya registraste \"${warning.descripcion}\" por " +
-                        "${ValidationUtils.formatClp(warning.montoClp)} el ${warning.fechaIso}. " +
-                        "¿Quieres guardarlo igualmente?"
+                    stringResource(
+                        R.string.expense_duplicate_message,
+                        warning.descripcion,
+                        ValidationUtils.formatClp(warning.montoClp),
+                        warning.fechaIso
+                    )
                 )
             },
             confirmButton = {
                 TextButton(onClick = viewModel::confirmDuplicateSave) {
-                    Text("Guardar igual")
+                    Text(stringResource(R.string.expense_duplicate_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = viewModel::dismissDuplicateWarning) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -283,8 +296,7 @@ fun NuevoGastoScreen(
 
     if (uiState.showManualEmailDialog) {
         ManualEmailDialog(
-            message = "Necesitamos tu correo electrónico para registrar gastos en la " +
-                "planilla del hogar.",
+            message = stringResource(R.string.expense_manual_email_message),
             initialEmail = uiState.userEmail,
             initialName = uiState.userName,
             onDismiss = viewModel::dismissManualEmailDialog,
@@ -294,14 +306,26 @@ fun NuevoGastoScreen(
 
     if (showAddCategoryDialog) {
         CategoryEditorDialog(
-            title = if (isIngreso) "Nueva categoría de ingreso" else "Nueva categoría de gasto",
+            title = stringResource(
+                if (isIngreso) {
+                    R.string.expense_new_income_category_title
+                } else {
+                    R.string.expense_new_expense_category_title
+                }
+            ),
             initialName = "",
             existingNames = uiState.availableCategories,
             isEditing = false,
-            placeholder = if (isIngreso) "Ej: Freelance" else "Ej: Mascotas",
+            placeholder = stringResource(
+                if (isIngreso) {
+                    R.string.expense_new_income_category_placeholder
+                } else {
+                    R.string.expense_new_expense_category_placeholder
+                }
+            ),
             onDismiss = { showAddCategoryDialog = false },
             onConfirm = { newName ->
-                viewModel.addCategory(newName, onRequireReauth)
+                viewModel.addCategory(newName)
                 showAddCategoryDialog = false
             }
         )
@@ -309,7 +333,7 @@ fun NuevoGastoScreen(
 
     if (showAddMemberDialog) {
         MemberEditorDialog(
-            title = "Agregar persona",
+            title = stringResource(R.string.expense_add_member),
             initialName = "",
             initialEmail = "",
             existingEmails = uiState.integrantes.map { it.email },
@@ -318,8 +342,7 @@ fun NuevoGastoScreen(
             onConfirm = { nombre, email ->
                 viewModel.addMember(
                     email = email,
-                    nombre = nombre,
-                    onRequireReauth = onRequireReauth
+                    nombre = nombre
                 )
                 showAddMemberDialog = false
             }
@@ -379,18 +402,25 @@ fun NuevoGastoScreen(
                         showDatePicker = false
                     }
                 ) {
-                    Text("Aceptar")
+                    Text(stringResource(R.string.common_accept))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         ) {
             DatePicker(state = pickerState)
         }
     }
+
+    val scanningReceiptA11y = stringResource(R.string.expense_scanning_receipt_a11y)
+    val loadingMembersA11y = stringResource(R.string.expense_loading_members_a11y)
+    val savingMemberA11y = stringResource(R.string.expense_saving_member_a11y)
+    val savingCategoryA11y = stringResource(R.string.expense_saving_category_a11y)
+    val loadingRateA11y = stringResource(R.string.expense_loading_exchange_rate_a11y)
+    val savingMovementA11y = stringResource(R.string.expense_saving_movement_a11y)
 
     AdaptiveContentContainer(maxWidth = 640.dp) {
         Column(
@@ -421,12 +451,12 @@ fun NuevoGastoScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Configura tu correo para poder guardar movimientos.",
+                                text = stringResource(R.string.expense_missing_email_banner),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(onClick = viewModel::openManualEmailDialog) {
-                                Text("Ingresar")
+                                Text(stringResource(R.string.expense_enter_action))
                             }
                         }
                     }
@@ -439,6 +469,7 @@ fun NuevoGastoScreen(
                     }
                     val safeIndex = activeIndex.coerceIn(0, uiState.bankSuggestions.lastIndex)
                     val suggestion = uiState.bankSuggestions[safeIndex]
+                    val dismissedMsg = stringResource(R.string.expense_suggestion_dismissed)
                     BankSuggestionBanner(
                         suggestion = suggestion,
                         position = safeIndex + 1,
@@ -450,7 +481,7 @@ fun NuevoGastoScreen(
                         onApply = { viewModel.applyBankSuggestion(suggestion) },
                         onDismiss = {
                             viewModel.dismissBankSuggestion(suggestion.id)
-                            onShowActionSnackbar("Sugerencia descartada.", "Deshacer") {
+                            onShowActionSnackbar(dismissedMsg, undoLabel) {
                                 viewModel.restoreBankSuggestion(suggestion)
                             }
                         }
@@ -461,7 +492,7 @@ fun NuevoGastoScreen(
                 SingleChoiceSegmentedButtonRow(
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    NuevoGastoTipoOptions.forEachIndexed { index, (tipo, label) ->
+                    NuevoGastoTipoOptions.forEachIndexed { index, (tipo, labelRes) ->
                         SegmentedButton(
                             selected = uiState.tipoMovimiento == tipo,
                             onClick = { viewModel.onTipoMovimientoSelected(tipo) },
@@ -471,7 +502,7 @@ fun NuevoGastoScreen(
                             ),
                             label = {
                                 Text(
-                                    text = label,
+                                    text = stringResource(labelRes),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -508,9 +539,12 @@ fun NuevoGastoScreen(
                             label = {
                                 Text(
                                     if (dueRecurring.isEmpty()) {
-                                        "Cuentas fijas"
+                                        stringResource(R.string.expense_recurring_chip)
                                     } else {
-                                        "Cuentas fijas (${dueRecurring.size})"
+                                        stringResource(
+                                            R.string.expense_recurring_chip_count,
+                                            dueRecurring.size
+                                        )
                                     }
                                 )
                             }
@@ -525,7 +559,7 @@ fun NuevoGastoScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
-                            label = { Text("Escanear boleta") }
+                            label = { Text(stringResource(R.string.expense_scan_receipt)) }
                         )
                         AssistChip(
                             onClick = {
@@ -547,7 +581,7 @@ fun NuevoGastoScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
-                            label = { Text("Pegar compra") }
+                            label = { Text(stringResource(R.string.expense_paste_purchase)) }
                         )
                     }
 
@@ -570,12 +604,14 @@ fun NuevoGastoScreen(
                                     modifier = Modifier
                                         .size(18.dp)
                                         .semantics {
-                                            contentDescription = "Analizando boleta"
+                                            contentDescription = scanningReceiptA11y
                                         },
                                     strokeWidth = 2.dp
                                 )
                                 Text(
-                                    text = "Leyendo boleta localmente en tu teléfono…",
+                                    text = stringResource(
+                                        R.string.expense_scanning_receipt_message
+                                    ),
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
@@ -612,7 +648,9 @@ fun NuevoGastoScreen(
                                 IconButton(onClick = viewModel::dismissReceiptScanBadge) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Cerrar aviso de boleta",
+                                        contentDescription = stringResource(
+                                            R.string.expense_dismiss_receipt_badge_a11y
+                                        ),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -641,11 +679,13 @@ fun NuevoGastoScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = when {
-                                isTransferencia -> "Remitente"
-                                isIngreso -> "Aportado por"
-                                else -> "Pagado por"
-                            },
+                            text = stringResource(
+                                when {
+                                    isTransferencia -> R.string.expense_sender_label
+                                    isIngreso -> R.string.expense_contributed_by_label
+                                    else -> R.string.common_paid_by
+                                }
+                            ),
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -656,13 +696,13 @@ fun NuevoGastoScreen(
                                 modifier = Modifier
                                     .size(18.dp)
                                     .semantics {
-                                        contentDescription = "Cargando integrantes del hogar"
+                                        contentDescription = loadingMembersA11y
                                     },
                                 strokeWidth = 2.dp
                             )
                         } else if (uiState.membersError != null || uiState.integrantes.isEmpty()) {
-                            TextButton(onClick = { viewModel.loadMembers(onRequireReauth) }) {
-                                Text("Reintentar")
+                            TextButton(onClick = { viewModel.loadMembers() }) {
+                                Text(stringResource(R.string.common_retry))
                             }
                         }
                     }
@@ -719,7 +759,7 @@ fun NuevoGastoScreen(
                                         modifier = Modifier
                                             .size(16.dp)
                                             .semantics {
-                                                contentDescription = "Guardando integrante"
+                                                contentDescription = savingMemberA11y
                                             },
                                         strokeWidth = 2.dp
                                     )
@@ -731,7 +771,7 @@ fun NuevoGastoScreen(
                                     )
                                 }
                             },
-                            label = { Text("Agregar persona") }
+                            label = { Text(stringResource(R.string.expense_add_member)) }
                         )
                     }
                 }
@@ -740,13 +780,13 @@ fun NuevoGastoScreen(
                 if (isTransferencia) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Receptor (quien recibe)",
+                            text = stringResource(R.string.expense_recipient_heading),
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.semantics { heading() }
                         )
                         if (uiState.availableTransferRecipients.size >= 2) {
                             Text(
-                                text = "Puedes seleccionar una o más personas.",
+                                text = stringResource(R.string.expense_recipient_multi_hint),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -755,8 +795,7 @@ fun NuevoGastoScreen(
 
                     if (uiState.availableTransferRecipients.isEmpty()) {
                         Text(
-                            text = "Agrega al menos otra persona al hogar para registrar " +
-                                "una transferencia.",
+                            text = stringResource(R.string.expense_recipient_empty_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -787,7 +826,7 @@ fun NuevoGastoScreen(
                         value = uiState.categoria,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Categoría") },
+                        label = { Text(stringResource(R.string.common_category)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -800,14 +839,14 @@ fun NuevoGastoScreen(
                             value = uiState.categoria,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Categoría") },
+                            label = { Text(stringResource(R.string.common_category)) },
                             trailingIcon = {
                                 if (uiState.isSavingCategory) {
                                     CircularProgressIndicator(
                                         modifier = Modifier
                                             .size(18.dp)
                                             .semantics {
-                                                contentDescription = "Guardando categoría"
+                                                contentDescription = savingCategoryA11y
                                             },
                                         strokeWidth = 2.dp
                                     )
@@ -835,7 +874,7 @@ fun NuevoGastoScreen(
                                 },
                                 text = {
                                     Text(
-                                        text = "Agregar nueva categoría",
+                                        text = stringResource(R.string.expense_add_new_category),
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 },
@@ -864,15 +903,28 @@ fun NuevoGastoScreen(
                     value = uiState.descripcion,
                     onValueChange = viewModel::onDescriptionChanged,
                     label = {
-                        Text(if (isTransferencia) "Descripción (opcional)" else "Descripción")
+                        Text(
+                            stringResource(
+                                if (isTransferencia) {
+                                    R.string.expense_description_optional
+                                } else {
+                                    R.string.common_description
+                                }
+                            )
+                        )
                     },
                     placeholder = {
                         Text(
-                            when {
-                                isTransferencia -> "Ej: Pago cuentas del mes"
-                                isIngreso -> "Ej: Sueldo mensual"
-                                else -> "Ej: Compras semanales"
-                            }
+                            stringResource(
+                                when {
+                                    isTransferencia ->
+                                        R.string.expense_description_placeholder_transfer
+
+                                    isIngreso -> R.string.expense_description_placeholder_income
+
+                                    else -> R.string.expense_description_placeholder_expense
+                                }
+                            )
                         )
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -894,7 +946,7 @@ fun NuevoGastoScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Moneda",
+                            text = stringResource(R.string.common_currency),
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier
                                 .weight(1f)
@@ -920,7 +972,10 @@ fun NuevoGastoScreen(
                         AmountOutlinedTextField(
                             value = uiState.montoInput,
                             onValueChange = viewModel::onAmountChanged,
-                            label = "Monto (${uiState.moneda.code})",
+                            label = stringResource(
+                                R.string.expense_amount_currency_label,
+                                uiState.moneda.code
+                            ),
                             formatClp = isClp,
                             inputFilter = if (isClp) {
                                 AmountExpressionEvaluator::sanitizeClpExpression
@@ -936,7 +991,9 @@ fun NuevoGastoScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Add,
-                                            contentDescription = "Sumar otro monto"
+                                            contentDescription = stringResource(
+                                                R.string.expense_add_another_amount_a11y
+                                            )
                                         )
                                     }
                                 }
@@ -946,9 +1003,10 @@ fun NuevoGastoScreen(
                             supportingText = if (hasInlineSum) {
                                 {
                                     Text(
-                                        text = "Suma: ${ValidationUtils.formatClp(
-                                            uiState.montoClpPreview
-                                        )}",
+                                        text = stringResource(
+                                            R.string.expense_inline_sum_preview,
+                                            ValidationUtils.formatClp(uiState.montoClpPreview)
+                                        ),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -1003,7 +1061,7 @@ fun NuevoGastoScreen(
                     OutlinedTextField(
                         value = uiState.tipoCambioInput,
                         onValueChange = viewModel::onTipoCambioChanged,
-                        label = { Text("Tipo de cambio (CLP por USD)") },
+                        label = { Text(stringResource(R.string.expense_exchange_rate_label)) },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Decimal,
                             imeAction = ImeAction.Done
@@ -1015,7 +1073,7 @@ fun NuevoGastoScreen(
                                     modifier = Modifier
                                         .size(18.dp)
                                         .semantics {
-                                            contentDescription = "Cargando tipo de cambio"
+                                            contentDescription = loadingRateA11y
                                         },
                                     strokeWidth = 2.dp
                                 )
@@ -1031,7 +1089,7 @@ fun NuevoGastoScreen(
                 // Modo de reparto (solo Gasto; oculto en Transferencia e Ingreso)
                 if (!isTransferencia && !isIngreso) {
                     Text(
-                        text = "Modo de reparto",
+                        text = stringResource(R.string.common_split_mode),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { heading() }
                     )
@@ -1068,10 +1126,15 @@ fun NuevoGastoScreen(
                                 )
                                 Text(
                                     text = if (uiState.hasNegativePorcentaje) {
-                                        "Los porcentajes no pueden ser negativos " +
-                                            "(suma: $formattedSum%)"
+                                        stringResource(
+                                            R.string.expense_percentage_negative_error,
+                                            formattedSum
+                                        )
                                     } else {
-                                        "Porcentaje por integrante (suma actual: $formattedSum%)"
+                                        stringResource(
+                                            R.string.expense_percentage_sum_label,
+                                            formattedSum
+                                        )
                                     },
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (uiState.isPorcentajeSumValid) {
@@ -1086,7 +1149,14 @@ fun NuevoGastoScreen(
                                         onValueChange = {
                                             viewModel.onPorcentajeChanged(member.email, it)
                                         },
-                                        label = { Text("${member.displayName} (%)") },
+                                        label = {
+                                            Text(
+                                                stringResource(
+                                                    R.string.expense_percentage_member_label,
+                                                    member.displayName
+                                                )
+                                            )
+                                        },
                                         keyboardOptions = KeyboardOptions(
                                             keyboardType = KeyboardType.Decimal
                                         ),
@@ -1114,20 +1184,25 @@ fun NuevoGastoScreen(
             } else {
                 MaterialTheme.colorScheme.onSurface
             }
-            val totalCaption = if (uiState.moneda == Moneda.USD) {
-                "Equivalente en CLP"
-            } else {
-                "Total"
-            }
+            val totalCaption = stringResource(
+                if (uiState.moneda == Moneda.USD) {
+                    R.string.expense_clp_equivalent
+                } else {
+                    R.string.common_total
+                }
+            )
             val ctaLabel = when {
                 isTransferencia && uiState.selectedTransferRecipients.size >= 2 ->
-                    "Guardar transferencias (${uiState.selectedTransferRecipients.size})"
+                    stringResource(
+                        R.string.expense_save_transfers_count,
+                        uiState.selectedTransferRecipients.size
+                    )
 
-                isTransferencia -> "Guardar transferencia"
+                isTransferencia -> stringResource(R.string.expense_save_transfer)
 
-                isIngreso -> "Guardar ingreso"
+                isIngreso -> stringResource(R.string.expense_save_income)
 
-                else -> "Guardar gasto"
+                else -> stringResource(R.string.expense_save_expense)
             }
 
             Surface(
@@ -1172,7 +1247,9 @@ fun NuevoGastoScreen(
                             ) {
                                 Icon(
                                     imageVector = CuadraCasaIcons.BookmarkAdd,
-                                    contentDescription = "Guardar gasto frecuente",
+                                    contentDescription = stringResource(
+                                        R.string.expense_save_template_a11y
+                                    ),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -1188,7 +1265,7 @@ fun NuevoGastoScreen(
                                     modifier = Modifier
                                         .size(20.dp)
                                         .semantics {
-                                            contentDescription = "Guardando movimiento"
+                                            contentDescription = savingMovementA11y
                                         },
                                     strokeWidth = 2.dp,
                                     color = MaterialTheme.colorScheme.onPrimary
@@ -1246,32 +1323,31 @@ private fun ReceiptSourceBottomSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Escanear boleta",
+                text = stringResource(R.string.expense_scan_receipt),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.semantics { heading() }
             )
             Text(
-                text = "La imagen o PDF se analiza 100% en tu teléfono para sugerir comercio, " +
-                    "monto y fecha. Nada se guarda sin tu confirmación.",
+                text = stringResource(R.string.expense_receipt_sheet_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             ReceiptSourceOptionCard(
                 icon = CuadraCasaIcons.PhotoCamera,
-                title = "Tomar foto de boleta",
-                subtitle = "Usa la cámara del sistema sin permisos permanentes",
+                title = stringResource(R.string.expense_receipt_take_photo_title),
+                subtitle = stringResource(R.string.expense_receipt_take_photo_subtitle),
                 onClick = onTakePhoto
             )
             ReceiptSourceOptionCard(
                 icon = CuadraCasaIcons.PhotoLibrary,
-                title = "Elegir foto de galería",
-                subtitle = "Selecciona una foto o captura de pantalla guardada",
+                title = stringResource(R.string.expense_receipt_gallery_title),
+                subtitle = stringResource(R.string.expense_receipt_gallery_subtitle),
                 onClick = onPickFromGallery
             )
             ReceiptSourceOptionCard(
                 icon = CuadraCasaIcons.PictureAsPdf,
-                title = "Elegir archivo PDF",
-                subtitle = "Selecciona una boleta electrónica en formato PDF",
+                title = stringResource(R.string.expense_receipt_pdf_title),
+                subtitle = stringResource(R.string.expense_receipt_pdf_subtitle),
                 onClick = onPickPdf
             )
         }

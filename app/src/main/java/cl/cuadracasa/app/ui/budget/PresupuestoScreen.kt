@@ -38,11 +38,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.BudgetMonthPace
 import cl.cuadracasa.app.domain.logic.BudgetPaceCalculator
@@ -75,13 +78,13 @@ import kotlinx.coroutines.flow.emptyFlow
 @Composable
 fun PresupuestoScreen(
     onShowSnackbar: (String) -> Unit,
-    onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onCategoryClick: (category: String, month: String) -> Unit = { _, _ -> },
     copyPreviousMonthEvents: Flow<Unit> = emptyFlow(),
     sectionLayout: SectionLayout<PresupuestoSection> = SectionLayout(PresupuestoSection.entries),
     viewModel: PresupuestoViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentOnShowSnackbar by rememberUpdatedState(onShowSnackbar)
     val isExpanded = rememberIsExpandedWidth()
     var editingItemRowNumber by rememberSaveable { mutableStateOf<Int?>(null) }
     val editingItem = editingItemRowNumber?.let { row ->
@@ -89,7 +92,7 @@ fun PresupuestoScreen(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.loadOrInitializeCurrentMonth(onRequireReauth, force = false)
+        viewModel.loadOrInitializeCurrentMonth(force = false)
     }
 
     LaunchedEffect(copyPreviousMonthEvents) {
@@ -100,7 +103,7 @@ fun PresupuestoScreen(
 
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { message ->
-            onShowSnackbar(message)
+            currentOnShowSnackbar(message)
         }
     }
 
@@ -115,23 +118,22 @@ fun PresupuestoScreen(
     if (uiState.showCopyPreviousMonthDialog) {
         AlertDialog(
             onDismissRequest = viewModel::dismissCopyPreviousMonthDialog,
-            title = { Text("Nuevo mes ($currentMonthLabel)") },
+            title = {
+                Text(stringResource(R.string.budget_copy_dialog_title, currentMonthLabel))
+            },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        "Se crearon las categorías para $currentMonthLabel en \$0. " +
-                            "¿Quieres copiar los montos presupuestados del mes anterior?"
-                    )
+                    Text(stringResource(R.string.budget_copy_dialog_message, currentMonthLabel))
                 }
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.confirmCopyPreviousMonth(onRequireReauth) }) {
-                    Text("Copiar montos")
+                TextButton(onClick = viewModel::confirmCopyPreviousMonth) {
+                    Text(stringResource(R.string.budget_copy_dialog_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = viewModel::dismissCopyPreviousMonthDialog) {
-                    Text("Dejar en \$0")
+                    Text(stringResource(R.string.budget_copy_dialog_dismiss))
                 }
             }
         )
@@ -141,26 +143,25 @@ fun PresupuestoScreen(
     uiState.conflictState?.let { conflict ->
         AlertDialog(
             onDismissRequest = viewModel::dismissConflictDialog,
-            title = { Text("Cambio remoto detectado") },
+            title = { Text(stringResource(R.string.budget_conflict_dialog_title)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "Otro integrante modificó el presupuesto de " +
-                            "\"${conflict.item.categoria}\" más recientemente en Google Sheets. " +
-                            "¿Qué deseas hacer?"
+                        stringResource(
+                            R.string.budget_conflict_dialog_message,
+                            conflict.item.categoria
+                        )
                     )
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    viewModel.overwriteConflictedRowOnServer(onRequireReauth)
-                }) {
-                    Text("Sobrescribir servidor")
+                TextButton(onClick = viewModel::overwriteConflictedRowOnServer) {
+                    Text(stringResource(R.string.budget_conflict_overwrite))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { viewModel.reloadConflictedRowFromServer(onRequireReauth) }) {
-                    Text("Recargar del servidor")
+                TextButton(onClick = viewModel::reloadConflictedRowFromServer) {
+                    Text(stringResource(R.string.budget_conflict_reload))
                 }
             }
         )
@@ -175,7 +176,7 @@ fun PresupuestoScreen(
 
         AlertDialog(
             onDismissRequest = { editingItemRowNumber = null },
-            title = { Text("Editar presupuesto") },
+            title = { Text(stringResource(R.string.budget_edit_dialog_title)) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -185,7 +186,7 @@ fun PresupuestoScreen(
                     AmountOutlinedTextField(
                         value = amountText,
                         onValueChange = { amountText = it },
-                        label = "Presupuesto mensual (CLP)",
+                        label = stringResource(R.string.budget_edit_dialog_label),
                         formatClp = true,
                         inputFilter = { raw -> raw.filter { ch -> ch.isDigit() }.take(12) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -198,17 +199,17 @@ fun PresupuestoScreen(
                     enabled = parsed != null && parsed >= 0L,
                     onClick = {
                         if (parsed != null) {
-                            viewModel.saveBudgetAmount(item, parsed, onRequireReauth)
+                            viewModel.saveBudgetAmount(item, parsed)
                             editingItemRowNumber = null
                         }
                     }
                 ) {
-                    Text("Guardar")
+                    Text(stringResource(R.string.common_save))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { editingItemRowNumber = null }) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -218,7 +219,7 @@ fun PresupuestoScreen(
 
     PullToRefreshBox(
         isRefreshing = uiState.isLoading && !isInitialLoading,
-        onRefresh = { viewModel.loadOrInitializeCurrentMonth(onRequireReauth) },
+        onRefresh = { viewModel.loadOrInitializeCurrentMonth() },
         modifier = Modifier.fillMaxSize()
     ) {
         val visibleSections = sectionLayout.visibleSections
@@ -233,7 +234,7 @@ fun PresupuestoScreen(
                 ) {
                     CircularProgressIndicator()
                     Text(
-                        text = "Cargando presupuesto de $selectedMonthLabel…",
+                        text = stringResource(R.string.budget_loading_month, selectedMonthLabel),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -362,7 +363,7 @@ private fun LazyListScope.presupuestoHeaderItems(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Presupuesto",
+                    text = stringResource(R.string.top_bar_title_presupuesto),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.semantics { heading() }
                 )
@@ -380,7 +381,7 @@ private fun LazyListScope.presupuestoHeaderItems(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Mes anterior"
+                            contentDescription = stringResource(R.string.budget_prev_month_a11y)
                         )
                     }
                     IconButton(
@@ -389,7 +390,7 @@ private fun LazyListScope.presupuestoHeaderItems(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Mes siguiente"
+                            contentDescription = stringResource(R.string.budget_next_month_a11y)
                         )
                     }
                 }
@@ -439,6 +440,7 @@ private fun LazyListScope.presupuestoSummaryCardItem(
             totalPercent >= 80 -> semanticColors.warning
             else -> MaterialTheme.colorScheme.primary
         }
+        val totalUsageA11y = stringResource(R.string.budget_total_usage_a11y, totalPercent)
 
         Card(
             shape = MaterialTheme.shapes.large,
@@ -460,17 +462,24 @@ private fun LazyListScope.presupuestoSummaryCardItem(
                 ) {
                     Text(
                         text = when {
-                            isOverBudget && uiState.isViewingCurrentMonth -> "Excedido este mes"
-                            isOverBudget -> "Excedido ($selectedMonthLabel)"
-                            uiState.isViewingCurrentMonth -> "Disponible este mes"
-                            else -> "Disponible ($selectedMonthLabel)"
+                            isOverBudget && uiState.isViewingCurrentMonth ->
+                                stringResource(R.string.budget_over_this_month)
+
+                            isOverBudget ->
+                                stringResource(R.string.budget_over_month, selectedMonthLabel)
+
+                            uiState.isViewingCurrentMonth ->
+                                stringResource(R.string.budget_available_this_month)
+
+                            else ->
+                                stringResource(R.string.budget_available_month, selectedMonthLabel)
                         },
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.weight(1f)
                     )
                     if (uiState.totalPresupuestado > 0L) {
                         Text(
-                            text = "$totalPercent% usado",
+                            text = stringResource(R.string.budget_percent_used, totalPercent),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -488,8 +497,12 @@ private fun LazyListScope.presupuestoSummaryCardItem(
                 )
                 uiState.monthPace?.let { pace ->
                     Text(
-                        text = "Día ${pace.dayOfMonth} de ${pace.daysInMonth} · " +
-                            "${pace.elapsedPercent}% del mes transcurrido",
+                        text = stringResource(
+                            R.string.budget_month_pace,
+                            pace.dayOfMonth,
+                            pace.daysInMonth,
+                            pace.elapsedPercent
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = heroContentColor.copy(alpha = 0.85f)
                     )
@@ -504,8 +517,7 @@ private fun LazyListScope.presupuestoSummaryCardItem(
                             .fillMaxWidth()
                             .height(8.dp)
                             .semantics {
-                                contentDescription =
-                                    "Uso total del presupuesto: $totalPercent%"
+                                contentDescription = totalUsageA11y
                             }
                     )
                 }
@@ -515,7 +527,7 @@ private fun LazyListScope.presupuestoSummaryCardItem(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Presupuestado",
+                            stringResource(R.string.budget_budgeted_label),
                             style = MaterialTheme.typography.bodySmall
                         )
                         Text(
@@ -529,7 +541,10 @@ private fun LazyListScope.presupuestoSummaryCardItem(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.End
                     ) {
-                        Text("Gastado", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            stringResource(R.string.budget_spent_label),
+                            style = MaterialTheme.typography.bodySmall
+                        )
                         Text(
                             ValidationUtils.formatClp(uiState.totalGastado),
                             style = MaterialTheme.typography.titleMedium,
@@ -573,7 +588,7 @@ private fun LazyListScope.presupuestoCategoryItems(
                         modifier = Modifier.size(28.dp)
                     )
                     Text(
-                        text = "No hay categorías presupuestadas para $selectedMonthLabel.",
+                        text = stringResource(R.string.budget_empty_month, selectedMonthLabel),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -625,13 +640,20 @@ private fun PresupuestoCategoryCard(
         item.porcentajeUso >= 0.8 || isOverPace -> semanticColors.warning
         else -> semanticColors.positive
     }
+    val cardClickLabel = stringResource(R.string.resumen_category_click_a11y, item.categoria)
+    val savingCategoryA11y = stringResource(R.string.budget_saving_category_a11y, item.categoria)
+    val categoryUsageA11y = stringResource(
+        R.string.budget_category_usage_a11y,
+        item.categoria,
+        percentInt
+    )
 
     Card(
         onClick = onCardClick,
         modifier = Modifier
             .fillMaxWidth()
             .semantics {
-                onClick(label = "Ver movimientos de ${item.categoria}", action = null)
+                onClick(label = cardClickLabel, action = null)
             },
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
@@ -669,7 +691,7 @@ private fun PresupuestoCategoryCard(
                             shape = MaterialTheme.shapes.extraSmall
                         ) {
                             Text(
-                                text = "Excedido",
+                                text = stringResource(R.string.demo_budget_status_exceeded),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -682,7 +704,7 @@ private fun PresupuestoCategoryCard(
                             shape = MaterialTheme.shapes.extraSmall
                         ) {
                             Text(
-                                text = "Sobre ritmo",
+                                text = stringResource(R.string.demo_budget_status_over_pace),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -695,7 +717,7 @@ private fun PresupuestoCategoryCard(
                         modifier = Modifier
                             .size(20.dp)
                             .semantics {
-                                contentDescription = "Guardando presupuesto de ${item.categoria}"
+                                contentDescription = savingCategoryA11y
                             },
                         strokeWidth = 2.dp
                     )
@@ -703,7 +725,10 @@ private fun PresupuestoCategoryCard(
                     IconButton(onClick = onEditClick, enabled = editEnabled) {
                         Icon(
                             Icons.Default.Edit,
-                            contentDescription = "Editar presupuesto de ${item.categoria}"
+                            contentDescription = stringResource(
+                                R.string.budget_edit_category_a11y,
+                                item.categoria
+                            )
                         )
                     }
                 }
@@ -718,8 +743,7 @@ private fun PresupuestoCategoryCard(
                     .fillMaxWidth()
                     .height(8.dp)
                     .semantics {
-                        contentDescription =
-                            "Uso de presupuesto de ${item.categoria}: $percentInt%"
+                        contentDescription = categoryUsageA11y
                     }
             )
 
@@ -728,12 +752,18 @@ private fun PresupuestoCategoryCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Gastado: ${ValidationUtils.formatClp(item.gastadoMesClp)}",
+                    text = stringResource(
+                        R.string.demo_budget_spent_value,
+                        ValidationUtils.formatClp(item.gastadoMesClp)
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "Presupuesto: ${ValidationUtils.formatClp(item.presupuestoMensualClp)}",
+                    text = stringResource(
+                        R.string.budget_category_amount_value,
+                        ValidationUtils.formatClp(item.presupuestoMensualClp)
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.End,
                     modifier = Modifier.weight(1f)
@@ -746,7 +776,10 @@ private fun PresupuestoCategoryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Disponible: ${ValidationUtils.formatClp(item.disponibleClp)}",
+                    text = stringResource(
+                        R.string.resumen_budget_available,
+                        ValidationUtils.formatClp(item.disponibleClp)
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (item.disponibleClp < 0) {
                         semanticColors.negative
@@ -760,7 +793,7 @@ private fun PresupuestoCategoryCard(
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "$percentInt%",
+                        text = stringResource(R.string.budget_percent_value, percentInt),
                         style = MaterialTheme.typography.labelLarge,
                         color = progressColor
                     )

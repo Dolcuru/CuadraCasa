@@ -50,12 +50,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -65,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.statements.ParsedStatementMovement
 import cl.cuadracasa.app.domain.logic.statements.SkippedStatementLine
@@ -78,11 +81,14 @@ import cl.cuadracasa.app.ui.theme.semanticColors
 @Composable
 fun ImportarCartolaScreen(
     onShowSnackbar: (String) -> Unit,
-    onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     viewModel: ImportarCartolaViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var editingCategoryItem by remember { mutableStateOf<ParsedStatementMovement?>(null) }
+    val currentOnShowSnackbar by rememberUpdatedState(onShowSnackbar)
+    var editingCategoryItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingCategoryItem = editingCategoryItemId?.let { id ->
+        uiState.items.firstOrNull { it.idUuid == id }
+    }
     var showSkippedDialog by rememberSaveable { mutableStateOf(false) }
     var showCsvHelpSheet by rememberSaveable { mutableStateOf(false) }
 
@@ -95,12 +101,12 @@ fun ImportarCartolaScreen(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.loadContext(onRequireReauth)
+        viewModel.loadContext()
     }
 
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { message ->
-            onShowSnackbar(message)
+            currentOnShowSnackbar(message)
         }
     }
 
@@ -114,10 +120,10 @@ fun ImportarCartolaScreen(
             itemDescription = item.descripcion,
             currentCategory = item.categoria,
             categories = categories,
-            onDismiss = { editingCategoryItem = null },
+            onDismiss = { editingCategoryItemId = null },
             onSelect = { chosen ->
                 viewModel.updateItemCategory(item.idUuid, chosen)
-                editingCategoryItem = null
+                editingCategoryItemId = null
             }
         )
     }
@@ -137,6 +143,7 @@ fun ImportarCartolaScreen(
 
     val selectedCount = uiState.selectedItems.size
     val busy = uiState.isReadingFiles || uiState.isImporting
+    val readingA11y = stringResource(R.string.import_reading_a11y)
 
     AdaptiveContentContainer(maxWidth = 840.dp) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -162,23 +169,21 @@ fun ImportarCartolaScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "Importar cartolas y estados de cuenta",
+                                text = stringResource(R.string.import_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.semantics { heading() }
                             )
                             Text(
-                                text = "PDF nativo disponible para Banco Itaú y BCI (el " +
-                                    "soporte PDF para otros bancos está en desarrollo). Para " +
-                                    "Santander, Banco de Chile, BancoEstado, Falabella, " +
-                                    "Scotiabank y más, exporta tu cartola en CSV y súbela aquí. " +
-                                    "Los pagos de tarjeta, traspasos propios y duplicados se " +
-                                    "omiten automáticamente.",
+                                text = stringResource(R.string.import_intro),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (uiState.activeHouseName.isNotBlank()) {
                                 Text(
-                                    text = "Planilla destino: ${uiState.activeHouseName}",
+                                    text = stringResource(
+                                        R.string.import_target_sheet,
+                                        uiState.activeHouseName
+                                    ),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -211,11 +216,13 @@ fun ImportarCartolaScreen(
                                     )
                                     Spacer(modifier = Modifier.size(8.dp))
                                     Text(
-                                        if (uiState.items.isEmpty()) {
-                                            "Seleccionar PDF o CSV"
-                                        } else {
-                                            "Cargar otros archivos"
-                                        }
+                                        stringResource(
+                                            if (uiState.items.isEmpty()) {
+                                                R.string.import_select_files
+                                            } else {
+                                                R.string.import_load_other_files
+                                            }
+                                        )
                                     )
                                 }
                                 if (uiState.items.isNotEmpty() || uiState.warnings.isNotEmpty()) {
@@ -227,7 +234,9 @@ fun ImportarCartolaScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Delete,
-                                            contentDescription = "Limpiar lista",
+                                            contentDescription = stringResource(
+                                                R.string.import_clear_list_a11y
+                                            ),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -248,19 +257,18 @@ fun ImportarCartolaScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.size(8.dp))
-                                Text("¿Cómo exportar mi cartola en CSV?")
+                                Text(stringResource(R.string.import_csv_help_cta))
                             }
                             if (uiState.isReadingFiles) {
                                 LinearProgressIndicator(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .semantics {
-                                            contentDescription =
-                                                "Leyendo y clasificando movimientos"
+                                            contentDescription = readingA11y
                                         }
                                 )
                                 Text(
-                                    text = "Leyendo y clasificando movimientos…",
+                                    text = stringResource(R.string.import_reading_label),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -335,18 +343,22 @@ fun ImportarCartolaScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val filesText = if (uiState.loadedFileNames.size == 1) {
-                                        "1 archivo"
-                                    } else {
-                                        "${uiState.loadedFileNames.size} archivos"
-                                    }
-                                    val movementsText = if (uiState.items.size == 1) {
-                                        "1 movimiento"
-                                    } else {
-                                        "${uiState.items.size} movimientos"
-                                    }
+                                    val filesText = pluralStringResource(
+                                        R.plurals.import_files_count,
+                                        uiState.loadedFileNames.size,
+                                        uiState.loadedFileNames.size
+                                    )
+                                    val movementsText = pluralStringResource(
+                                        R.plurals.datos_filtered_count,
+                                        uiState.items.size,
+                                        uiState.items.size
+                                    )
                                     Text(
-                                        text = "$filesText · $movementsText",
+                                        text = stringResource(
+                                            R.string.import_batch_header,
+                                            filesText,
+                                            movementsText
+                                        ),
                                         style = MaterialTheme.typography.titleSmall,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -358,7 +370,12 @@ fun ImportarCartolaScreen(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.size(4.dp))
-                                            Text("${uiState.skippedLines.size} omitidos")
+                                            Text(
+                                                stringResource(
+                                                    R.string.import_skipped_count,
+                                                    uiState.skippedLines.size
+                                                )
+                                            )
                                         }
                                     }
                                 }
@@ -375,7 +392,9 @@ fun ImportarCartolaScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Gastos seleccionados",
+                                            text = stringResource(
+                                                R.string.import_selected_expenses
+                                            ),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -390,7 +409,7 @@ fun ImportarCartolaScreen(
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Ingresos seleccionados",
+                                            text = stringResource(R.string.import_selected_incomes),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -409,7 +428,7 @@ fun ImportarCartolaScreen(
 
                                 if (uiState.integrantes.size > 1) {
                                     Text(
-                                        text = "Pagado por",
+                                        text = stringResource(R.string.common_paid_by),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -439,7 +458,7 @@ fun ImportarCartolaScreen(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "Reparto:",
+                                        text = stringResource(R.string.import_split_prefix),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.align(Alignment.CenterVertically)
@@ -475,7 +494,15 @@ fun ImportarCartolaScreen(
                                         },
                                         enabled = !busy
                                     ) {
-                                        Text(if (anyUnselected) "Todos" else "Ninguno")
+                                        Text(
+                                            stringResource(
+                                                if (anyUnselected) {
+                                                    R.string.demo_mov_filter_all
+                                                } else {
+                                                    R.string.import_select_none
+                                                }
+                                            )
+                                        )
                                     }
                                 }
                             }
@@ -495,7 +522,7 @@ fun ImportarCartolaScreen(
                             item = item,
                             enabled = !busy,
                             onToggle = { viewModel.toggleItemSelected(item.idUuid) },
-                            onEditCategory = { editingCategoryItem = item }
+                            onEditCategory = { editingCategoryItemId = item.idUuid }
                         )
                     }
 
@@ -531,7 +558,7 @@ fun ImportarCartolaScreen(
                             )
                         }
                         Button(
-                            onClick = { viewModel.importSelected(onRequireReauth) },
+                            onClick = viewModel::importSelected,
                             enabled = selectedCount > 0 && !busy,
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier
@@ -545,10 +572,14 @@ fun ImportarCartolaScreen(
                             )
                             Spacer(modifier = Modifier.size(8.dp))
                             Text(
-                                text = when (selectedCount) {
-                                    0 -> "Sin movimientos nuevos seleccionados"
-                                    1 -> "Importar 1 movimiento a Sheets"
-                                    else -> "Importar $selectedCount movimientos a Sheets"
+                                text = if (selectedCount == 0) {
+                                    stringResource(R.string.import_button_none_selected)
+                                } else {
+                                    pluralStringResource(
+                                        R.plurals.import_button_confirm,
+                                        selectedCount,
+                                        selectedCount
+                                    )
                                 }
                             )
                         }
@@ -575,6 +606,15 @@ private fun ImportMovementRow(
     val prefix = if (isIncome) "+" else "-"
 
     val canInteract = enabled && !item.alreadyInSheet
+    val checkboxA11y = stringResource(
+        if (item.selected) {
+            R.string.import_row_remove_a11y
+        } else {
+            R.string.import_row_include_a11y
+        },
+        item.descripcion
+    )
+    val categoryA11y = stringResource(R.string.import_row_category_a11y, item.categoria)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -587,11 +627,7 @@ private fun ImportMovementRow(
             onCheckedChange = { onToggle() },
             enabled = canInteract,
             modifier = Modifier.semantics {
-                contentDescription = if (item.selected) {
-                    "Quitar ${item.descripcion} de la importación"
-                } else {
-                    "Incluir ${item.descripcion} en la importación"
-                }
+                contentDescription = checkboxA11y
             }
         )
         Column(
@@ -604,7 +640,7 @@ private fun ImportMovementRow(
                     .clip(MaterialTheme.shapes.small)
                     .clickable(
                         enabled = canInteract,
-                        onClickLabel = "Alternar selección"
+                        onClickLabel = stringResource(R.string.import_row_toggle_a11y)
                     ) { onToggle() }
                     .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.Top,
@@ -622,7 +658,11 @@ private fun ImportMovementRow(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${item.fechaIso} · ${item.sourceLabel}",
+                        text = stringResource(
+                            R.string.import_row_date_source,
+                            item.fechaIso,
+                            item.sourceLabel
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -653,12 +693,12 @@ private fun ImportMovementRow(
                         .clickable(
                             enabled = canInteract,
                             role = Role.Button,
-                            onClickLabel = "Cambiar categoría"
+                            onClickLabel = stringResource(R.string.import_change_category)
                         ) {
                             onEditCategory()
                         }
                         .semantics {
-                            contentDescription = "Categoría: ${item.categoria}"
+                            contentDescription = categoryA11y
                         }
                 ) {
                     Row(
@@ -683,7 +723,7 @@ private fun ImportMovementRow(
                 }
                 if (item.alreadyInSheet) {
                     Text(
-                        text = "Ya en planilla",
+                        text = stringResource(R.string.import_already_in_sheet),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -703,7 +743,7 @@ private fun CategoryPickerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Cambiar categoría") },
+        title = { Text(stringResource(R.string.import_change_category)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -752,7 +792,7 @@ private fun CategoryPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cerrar")
+                Text(stringResource(R.string.common_close))
             }
         }
     )
@@ -762,15 +802,14 @@ private fun CategoryPickerDialog(
 private fun SkippedLinesDialog(skipped: List<SkippedStatementLine>, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Registros omitidos (${skipped.size})") },
+        title = { Text(stringResource(R.string.import_skipped_dialog_title, skipped.size)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Se excluyeron automáticamente para evitar duplicar pagos de " +
-                        "tarjeta o inflar gastos con traspasos internos.",
+                    text = stringResource(R.string.import_skipped_dialog_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -782,7 +821,11 @@ private fun SkippedLinesDialog(skipped: List<SkippedStatementLine>, onDismiss: (
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "${entry.reason} (${entry.fileName})",
+                            text = stringResource(
+                                R.string.import_skipped_item_reason,
+                                entry.reason,
+                                entry.fileName
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -791,9 +834,13 @@ private fun SkippedLinesDialog(skipped: List<SkippedStatementLine>, onDismiss: (
                 }
                 if (skipped.size > 40) {
                     val remaining = skipped.size - 40
-                    val label = if (remaining == 1) "1 registro más" else "$remaining registros más"
+                    val label = pluralStringResource(
+                        R.plurals.import_skipped_more_count,
+                        remaining,
+                        remaining
+                    )
                     Text(
-                        text = "… y $label.",
+                        text = stringResource(R.string.import_skipped_more_ellipsis, label),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -802,7 +849,7 @@ private fun SkippedLinesDialog(skipped: List<SkippedStatementLine>, onDismiss: (
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Entendido")
+                Text(stringResource(R.string.import_understood))
             }
         }
     )
@@ -868,14 +915,12 @@ private fun CsvExportHelpBottomSheet(onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Cómo exportar tu cartola en CSV",
+                text = stringResource(R.string.import_csv_sheet_title),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.semantics { heading() }
             )
             Text(
-                text = "El archivo se lee 100% en tu teléfono (nunca se sube a servidores " +
-                    "externos). Si tu banco descarga Excel (.xlsx), ábrelo en Google Sheets o " +
-                    "Excel y usa Archivo → Descargar / Guardar como CSV (.csv).",
+                text = stringResource(R.string.import_csv_sheet_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -886,9 +931,7 @@ private fun CsvExportHelpBottomSheet(onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Banco Itaú y BCI: puedes subir directamente el PDF sin convertir a " +
-                        "CSV. El soporte de PDF nativo para otros bancos está en desarrollo y se " +
-                        "incluirá próximamente.",
+                    text = stringResource(R.string.import_csv_sheet_native_note),
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(12.dp)
                 )
@@ -918,7 +961,7 @@ private fun CsvExportHelpBottomSheet(onDismiss: () -> Unit) {
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
             ) {
-                Text("Entendido")
+                Text(stringResource(R.string.import_understood))
             }
         }
     }

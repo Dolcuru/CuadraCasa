@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
+import cl.cuadracasa.app.core.runCatchingNonFatal
+import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
@@ -23,7 +25,6 @@ import cl.cuadracasa.app.domain.model.TransferenciaSugerida
 import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
-import cl.cuadracasa.app.ui.common.runCatchingNonFatal
 import cl.cuadracasa.app.ui.components.buildStableMovimientoKeys
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -31,15 +32,15 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -66,7 +67,7 @@ data class SaldosMovimientosUiState(
     val pendingSettlementKeys: Set<String> = emptySet(),
     val errorMessage: String? = null
 ) {
-    val filteredMovimientos: List<Movimiento> by lazy {
+    val filteredMovimientos: List<Movimiento> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         when (selectedFilter) {
             MovimientoFilter.TODOS -> movimientos
 
@@ -84,7 +85,7 @@ data class SaldosMovimientosUiState(
         }
     }
 
-    val filteredMovimientoKeys: List<String> by lazy {
+    val filteredMovimientoKeys: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         buildStableMovimientoKeys(filteredMovimientos)
     }
 
@@ -116,14 +117,15 @@ class SaldosMovimientosViewModel @Inject constructor(
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val syncScheduler: SyncScheduler,
     syncStatusRepository: SyncStatusRepository,
-    private val topBarStateRepository: TopBarStateRepository
+    private val topBarStateRepository: TopBarStateRepository,
+    private val reauthCoordinator: ReauthCoordinator
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SaldosMovimientosUiState())
     val uiState: StateFlow<SaldosMovimientosUiState> = _uiState.asStateFlow()
 
-    private val _snackbarMessages = MutableSharedFlow<String>()
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    private val _snackbarMessages = Channel<String>(capacity = Channel.BUFFERED)
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
     private val refreshGate = RefreshGate()
 
@@ -165,7 +167,7 @@ class SaldosMovimientosViewModel @Inject constructor(
                 }
         }
         viewModelScope.observeSyncCompletion(syncStatusRepository) {
-            refreshInternal(onRequireReauth = null, force = true)
+            refreshInternal(allowInteractiveReauth = false, force = true)
         }
     }
 
@@ -222,12 +224,12 @@ class SaldosMovimientosViewModel @Inject constructor(
                 } else {
                     "${entities.size} transferencias registradas. Sincronizando saldos…"
                 }
-                _snackbarMessages.emit(message)
+                _snackbarMessages.trySend(message)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSettling = false) }
-                _snackbarMessages.emit("No se pudo registrar la transferencia: ${e.message}")
+                _snackbarMessages.trySend("No se pudo registrar la transferencia: ${e.message}")
             }
         }
     }
@@ -236,14 +238,11 @@ class SaldosMovimientosViewModel @Inject constructor(
      * Lee Liquidacion, Movimientos y Configuracion en paralelo desde Google Sheets.
      * No escribe en la planilla ni dispara el Worker.
      */
-    fun refresh(onRequireReauth: (onAuthorized: () -> Unit) -> Unit, force: Boolean = true) {
-        refreshInternal(onRequireReauth = onRequireReauth, force = force)
+    fun refresh(force: Boolean = true) {
+        refreshInternal(allowInteractiveReauth = true, force = force)
     }
 
-    private fun refreshInternal(
-        onRequireReauth: ((onAuthorized: () -> Unit) -> Unit)?,
-        force: Boolean
-    ) {
+    private fun refreshInternal(allowInteractiveReauth: Boolean, force: Boolean) {
         if (!force &&
             refreshGate.isFresh(
                 configVersion = householdConfigRepository.configVersion,
@@ -253,7 +252,7 @@ class SaldosMovimientosViewModel @Inject constructor(
             return
         }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = if (allowInteractiveReauth) reauthCoordinator else null,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
                 _uiState.update {
@@ -350,10 +349,10 @@ class SaldosMovimientosViewModel @Inject constructor(
         }
     }
 
-    fun applyEqualSplitFallback(onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+    fun applyEqualSplitFallback() {
         if (_uiState.value.isApplyingEqualSplitFallback) return
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = {
                 _uiState.update { it.copy(isApplyingEqualSplitFallback = false) }
             },
@@ -464,14 +463,14 @@ class SaldosMovimientosViewModel @Inject constructor(
                 } else {
                     "Se repartieron $updatedCount gastos en partes iguales y se actualizaron los saldos."
                 }
-                _snackbarMessages.emit(message)
+                _snackbarMessages.trySend(message)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isApplyingEqualSplitFallback = false) }
-                _snackbarMessages.emit(
+                _snackbarMessages.trySend(
                     "No se pudieron actualizar los gastos: ${e.message ?: "error desconocido"}"
                 )
             }

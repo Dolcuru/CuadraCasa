@@ -38,10 +38,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
@@ -57,41 +60,46 @@ import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 
 private val CategoriasTipoOptions = listOf(
-    TipoMovimiento.GASTO to "Gastos",
-    TipoMovimiento.INGRESO to "Ingresos"
+    TipoMovimiento.GASTO to R.string.demo_mov_filter_expenses,
+    TipoMovimiento.INGRESO to R.string.demo_mov_filter_incomes
 )
 
 @Composable
 fun CategoriasScreen(
     onShowSnackbar: (String) -> Unit,
-    onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     viewModel: CategoriasViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentOnShowSnackbar by rememberUpdatedState(onShowSnackbar)
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var editingCategory by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingCategory by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        viewModel.loadCategories(onRequireReauth, force = false)
+        viewModel.loadCategories(force = false)
     }
 
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { message ->
-            onShowSnackbar(message)
+            currentOnShowSnackbar(message)
         }
     }
 
     if (showAddDialog) {
-        val typeLabel = if (uiState.selectedTipo == TipoMovimiento.INGRESO) "ingreso" else "gasto"
         CategoryEditorDialog(
-            title = "Nueva categoría de $typeLabel",
+            title = stringResource(
+                if (uiState.selectedTipo == TipoMovimiento.INGRESO) {
+                    R.string.expense_new_income_category_title
+                } else {
+                    R.string.expense_new_expense_category_title
+                }
+            ),
             initialName = "",
             existingNames = uiState.activeCategories,
             isEditing = false,
             onDismiss = { showAddDialog = false },
             onConfirm = { newName ->
-                viewModel.addCategory(newName, onRequireReauth)
+                viewModel.addCategory(newName)
                 showAddDialog = false
             }
         )
@@ -99,7 +107,7 @@ fun CategoriasScreen(
 
     editingCategory?.let { original ->
         CategoryEditorDialog(
-            title = "Editar categoría",
+            title = stringResource(R.string.categories_edit_title),
             initialName = original,
             existingNames = uiState.activeCategories.filterNot {
                 it.equals(original, ignoreCase = true)
@@ -107,7 +115,7 @@ fun CategoriasScreen(
             isEditing = true,
             onDismiss = { editingCategory = null },
             onConfirm = { newName ->
-                viewModel.renameCategory(original, newName, onRequireReauth)
+                viewModel.renameCategory(original, newName)
                 editingCategory = null
             }
         )
@@ -116,36 +124,39 @@ fun CategoriasScreen(
     deletingCategory?.let { category ->
         AlertDialog(
             onDismissRequest = { deletingCategory = null },
-            title = { Text("Eliminar categoría") },
+            title = { Text(stringResource(R.string.categories_delete_title)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        "¿Seguro que deseas eliminar \"$category\"? " +
-                            "Los movimientos ya registrados mantendrán su categoría anterior."
-                    )
+                    Text(stringResource(R.string.categories_delete_message, category))
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.deleteCategory(category, onRequireReauth)
+                        viewModel.deleteCategory(category)
                         deletingCategory = null
                     }
                 ) {
-                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                    Text(
+                        stringResource(R.string.common_delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deletingCategory = null }) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
     }
 
+    val savingCategoriesA11y = stringResource(R.string.categories_saving_a11y)
+    val savingCategoryA11y = stringResource(R.string.expense_saving_category_a11y)
+
     PullToRefreshBox(
         isRefreshing = uiState.isLoading,
-        onRefresh = { viewModel.loadCategories(onRequireReauth) },
+        onRefresh = { viewModel.loadCategories() },
         modifier = Modifier.fillMaxSize()
     ) {
         AdaptiveContentContainer(maxWidth = 840.dp) {
@@ -163,13 +174,16 @@ fun CategoriasScreen(
                     item {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = "Categorías del hogar",
+                                text = stringResource(R.string.categories_header_title),
                                 style = MaterialTheme.typography.titleLarge,
                                 modifier = Modifier.semantics { heading() }
                             )
                             Text(
-                                text = "${uiState.activeCategories.size} de " +
-                                    "${Constants.MAX_CATEGORIES_PER_TYPE} categorías",
+                                text = stringResource(
+                                    R.string.categories_count_of_max,
+                                    uiState.activeCategories.size,
+                                    Constants.MAX_CATEGORIES_PER_TYPE
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -178,7 +192,7 @@ fun CategoriasScreen(
 
                     item {
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            CategoriasTipoOptions.forEachIndexed { index, (tipo, label) ->
+                            CategoriasTipoOptions.forEachIndexed { index, (tipo, labelRes) ->
                                 SegmentedButton(
                                     selected = uiState.selectedTipo == tipo,
                                     onClick = { viewModel.onTipoSelected(tipo) },
@@ -188,7 +202,7 @@ fun CategoriasScreen(
                                     ),
                                     label = {
                                         Text(
-                                            text = label,
+                                            text = stringResource(labelRes),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -204,7 +218,7 @@ fun CategoriasScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .semantics {
-                                        contentDescription = "Guardando categorías"
+                                        contentDescription = savingCategoriesA11y
                                     }
                             )
                         }
@@ -242,7 +256,7 @@ fun CategoriasScreen(
                                         modifier = Modifier.size(28.dp)
                                     )
                                     Text(
-                                        text = "Aún no hay categorías registradas en este tipo.",
+                                        text = stringResource(R.string.categories_empty),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center
@@ -298,7 +312,10 @@ fun CategoriasScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Edit,
-                                                    contentDescription = "Editar $category"
+                                                    contentDescription = stringResource(
+                                                        R.string.movimiento_card_action_edit,
+                                                        category
+                                                    )
                                                 )
                                             }
                                             if (uiState.canRemove) {
@@ -308,7 +325,10 @@ fun CategoriasScreen(
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Default.Delete,
-                                                        contentDescription = "Eliminar $category",
+                                                        contentDescription = stringResource(
+                                                            R.string.movimiento_card_action_delete,
+                                                            category
+                                                        ),
                                                         tint = MaterialTheme.colorScheme.error
                                                     )
                                                 }
@@ -323,8 +343,10 @@ fun CategoriasScreen(
                     if (!uiState.canAddMore) {
                         item {
                             Text(
-                                text = "Se alcanzó el límite de " +
-                                    "${Constants.MAX_CATEGORIES_PER_TYPE} categorías.",
+                                text = stringResource(
+                                    R.string.categories_limit_reached,
+                                    Constants.MAX_CATEGORIES_PER_TYPE
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -353,14 +375,22 @@ fun CategoriasScreen(
                             }
                         },
                         text = {
-                            Text(if (uiState.isSaving) "Guardando…" else "Agregar categoría")
+                            Text(
+                                stringResource(
+                                    if (uiState.isSaving) {
+                                        R.string.categories_fab_saving
+                                    } else {
+                                        R.string.categories_fab_add
+                                    }
+                                )
+                            )
                         },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(16.dp)
                             .let { mod ->
                                 if (uiState.isSaving) {
-                                    mod.semantics { contentDescription = "Guardando categoría" }
+                                    mod.semantics { contentDescription = savingCategoryA11y }
                                 } else {
                                     mod
                                 }
@@ -380,7 +410,7 @@ internal fun CategoryEditorDialog(
     isEditing: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
-    placeholder: String = "Ej: Mascotas"
+    placeholder: String = stringResource(R.string.expense_new_expense_category_placeholder)
 ) {
     var nameText by rememberSaveable(initialName) { mutableStateOf(initialName) }
     val trimmed = nameText.trim()
@@ -397,21 +427,17 @@ internal fun CategoryEditorDialog(
                 OutlinedTextField(
                     value = nameText,
                     onValueChange = { nameText = it },
-                    label = { Text("Nombre de categoría") },
+                    label = { Text(stringResource(R.string.categories_editor_name_label)) },
                     placeholder = { Text(placeholder) },
                     singleLine = true,
                     isError = trimmed.isNotEmpty() && isDuplicate,
                     supportingText = when {
                         isDuplicate -> {
-                            { Text("Ya existe una categoría con ese nombre") }
+                            { Text(stringResource(R.string.categories_editor_duplicate)) }
                         }
 
                         isEditing -> {
-                            {
-                                Text(
-                                    "Se actualizará en los movimientos y en el presupuesto del mes."
-                                )
-                            }
+                            { Text(stringResource(R.string.categories_editor_rename_hint)) }
                         }
 
                         else -> null
@@ -425,12 +451,12 @@ internal fun CategoryEditorDialog(
                 enabled = trimmed.isNotEmpty() && !isDuplicate,
                 onClick = { onConfirm(trimmed) }
             ) {
-                Text("Guardar")
+                Text(stringResource(R.string.common_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(stringResource(R.string.common_cancel))
             }
         }
     )

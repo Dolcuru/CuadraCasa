@@ -39,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
@@ -80,33 +83,37 @@ internal fun MemberEditorDialog(
                 OutlinedTextField(
                     value = nameText,
                     onValueChange = { nameText = it },
-                    label = { Text("Nombre") },
-                    placeholder = { Text("Ej: Camila") },
+                    label = { Text(stringResource(R.string.settings_member_name_label)) },
+                    placeholder = {
+                        Text(stringResource(R.string.settings_member_name_placeholder))
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = emailText,
                     onValueChange = { emailText = it },
-                    label = { Text("Correo electrónico") },
-                    placeholder = { Text("ejemplo@correo.cl") },
+                    label = { Text(stringResource(R.string.dialog_manual_email_label)) },
+                    placeholder = {
+                        Text(stringResource(R.string.onboarding_create_member_email_placeholder))
+                    },
                     singleLine = true,
                     isError = showEmailError,
                     supportingText = when {
                         trimmedEmail.isNotEmpty() && !emailValid -> {
-                            { Text("Formato de correo inválido") }
+                            {
+                                Text(
+                                    stringResource(R.string.onboarding_create_member_invalid_email)
+                                )
+                            }
                         }
 
                         isDuplicate -> {
-                            { Text("Ese correo ya pertenece a otro integrante") }
+                            { Text(stringResource(R.string.settings_member_duplicate_email)) }
                         }
 
                         isEditing && !trimmedEmail.equals(initialEmail, ignoreCase = true) -> {
-                            {
-                                Text(
-                                    "Los movimientos ya registrados conservarán el correo anterior."
-                                )
-                            }
+                            { Text(stringResource(R.string.settings_member_email_change_note)) }
                         }
 
                         else -> null
@@ -121,12 +128,12 @@ internal fun MemberEditorDialog(
                 enabled = emailValid && !isDuplicate,
                 onClick = { onConfirm(nameText.trim(), trimmedEmail) }
             ) {
-                Text("Guardar")
+                Text(stringResource(R.string.common_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(stringResource(R.string.common_cancel))
             }
         }
     )
@@ -145,6 +152,9 @@ internal fun HouseholdSourcesCard(
     onCreateHouseholdClick: () -> Unit
 ) {
     val canSwitch = !isBusy && pendingCount == 0
+    val switchingHouseA11y = stringResource(R.string.settings_households_switching_a11y)
+    val stateActiveText = stringResource(R.string.settings_households_state_active)
+    val stateInactiveText = stringResource(R.string.settings_households_state_inactive)
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -158,26 +168,27 @@ internal fun HouseholdSourcesCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Casas y origen de datos",
+                text = stringResource(R.string.settings_households_title),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() }
             )
             Text(
-                text = "Cambia entre planillas de Google Sheets para llevar los gastos de cada " +
-                    "casa por separado.",
+                text = stringResource(R.string.settings_households_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             if (pendingCount > 0) {
-                val pendingText = if (pendingCount == 1) {
-                    "1 movimiento pendiente"
-                } else {
-                    "$pendingCount movimientos pendientes"
-                }
+                val pendingText = pluralStringResource(
+                    R.plurals.sign_out_pending_movements,
+                    pendingCount,
+                    pendingCount
+                )
                 Text(
-                    text = "Tienes $pendingText. Sincroniza antes " +
-                        "de cambiar o agregar otra casa.",
+                    text = stringResource(
+                        R.string.settings_households_pending_warning,
+                        pendingText
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -188,7 +199,7 @@ internal fun HouseholdSourcesCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .semantics {
-                            contentDescription = "Cambiando de casa"
+                            contentDescription = switchingHouseA11y
                         }
                 )
             }
@@ -205,11 +216,14 @@ internal fun HouseholdSourcesCard(
                         .clip(MaterialTheme.shapes.small)
                         .clickable(
                             enabled = !isActive && canSwitch,
-                            onClickLabel = "Cambiar a ${house.nombre}",
+                            onClickLabel = stringResource(
+                                R.string.settings_households_switch_a11y,
+                                house.nombre
+                            ),
                             onClick = { onSelectHousehold(house) }
                         )
                         .semantics {
-                            stateDescription = if (isActive) "Casa activa" else "Inactiva"
+                            stateDescription = if (isActive) stateActiveText else stateInactiveText
                         }
                         .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -251,16 +265,17 @@ internal fun HouseholdSourcesCard(
                             )
                             if (isActive) {
                                 Text(
-                                    text = "Activa",
+                                    text = stringResource(R.string.recurring_status_active),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
                         Text(
-                            text = "Planilla ${HogarOrigen.shortSpreadsheetId(
-                                house.spreadsheetId
-                            )}",
+                            text = stringResource(
+                                R.string.settings_households_sheet_id,
+                                HogarOrigen.shortSpreadsheetId(house.spreadsheetId)
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -273,7 +288,10 @@ internal fun HouseholdSourcesCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
-                            contentDescription = "Renombrar ${house.nombre}"
+                            contentDescription = stringResource(
+                                R.string.settings_households_rename_a11y,
+                                house.nombre
+                            )
                         )
                     }
                     if (!isActive) {
@@ -283,7 +301,10 @@ internal fun HouseholdSourcesCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = "Quitar ${house.nombre} de la lista",
+                                contentDescription = stringResource(
+                                    R.string.settings_households_remove_a11y,
+                                    house.nombre
+                                ),
                                 tint = MaterialTheme.colorScheme.error
                             )
                         }
@@ -311,7 +332,7 @@ internal fun HouseholdSourcesCard(
                     )
                     Spacer(modifier = Modifier.size(6.dp))
                     Text(
-                        text = "Vincular",
+                        text = stringResource(R.string.settings_households_link_short),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -332,7 +353,7 @@ internal fun HouseholdSourcesCard(
                     )
                     Spacer(modifier = Modifier.size(6.dp))
                     Text(
-                        text = "Nueva casa",
+                        text = stringResource(R.string.settings_households_new_short),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -361,7 +382,7 @@ internal fun LinkHouseholdDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Vincular otra planilla") },
+        title = { Text(stringResource(R.string.settings_link_household_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -370,8 +391,10 @@ internal fun LinkHouseholdDialog(
                 OutlinedTextField(
                     value = nameText,
                     onValueChange = { nameText = it },
-                    label = { Text("Nombre de la casa") },
-                    placeholder = { Text("Ej: Casa playa") },
+                    label = { Text(stringResource(R.string.onboarding_create_house_name_label)) },
+                    placeholder = {
+                        Text(stringResource(R.string.settings_link_household_placeholder))
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -394,11 +417,13 @@ internal fun LinkHouseholdDialog(
                     )
                     Spacer(modifier = Modifier.size(8.dp))
                     Text(
-                        text = if (isAuthorizedFromPicker) {
-                            "Cambiar planilla"
-                        } else {
-                            "Elegir en Google Drive"
-                        },
+                        text = stringResource(
+                            if (isAuthorizedFromPicker) {
+                                R.string.settings_link_household_change
+                            } else {
+                                R.string.settings_link_household_pick
+                            }
+                        ),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -406,22 +431,27 @@ internal fun LinkHouseholdDialog(
                 OutlinedTextField(
                     value = urlText,
                     onValueChange = { urlText = it },
-                    label = { Text("Enlace de Google Sheets (opcional)") },
-                    placeholder = { Text("https://docs.google.com/spreadsheets/d/...") },
+                    label = {
+                        Text(stringResource(R.string.settings_link_household_url_optional))
+                    },
+                    placeholder = {
+                        Text(stringResource(R.string.onboarding_link_url_placeholder))
+                    },
                     minLines = 2,
                     maxLines = 3,
                     isError = showUrlError,
                     supportingText = when {
                         showUrlError -> {
-                            { Text("No se detectó un ID válido de Google Sheets.") }
+                            { Text(stringResource(R.string.settings_link_household_invalid_id)) }
                         }
 
                         isAuthorizedFromPicker -> {
                             {
                                 Text(
-                                    "Planilla autorizada (${
+                                    stringResource(
+                                        R.string.settings_link_household_authorized,
                                         HogarOrigen.shortSpreadsheetId(extractedId)
-                                    })"
+                                    )
                                 )
                             }
                         }
@@ -429,9 +459,10 @@ internal fun LinkHouseholdDialog(
                         extractedId != null -> {
                             {
                                 Text(
-                                    "Planilla ${
+                                    stringResource(
+                                        R.string.settings_link_household_pending_auth,
                                         HogarOrigen.shortSpreadsheetId(extractedId)
-                                    } · se autorizará en Google Drive"
+                                    )
                                 )
                             }
                         }
@@ -456,12 +487,20 @@ internal fun LinkHouseholdDialog(
                     }
                 }
             ) {
-                Text(if (isAuthorizedFromPicker) "Vincular y usar" else "Autorizar y vincular")
+                Text(
+                    stringResource(
+                        if (isAuthorizedFromPicker) {
+                            R.string.settings_link_household_confirm_ready
+                        } else {
+                            R.string.settings_link_household_confirm_auth
+                        }
+                    )
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(stringResource(R.string.common_cancel))
             }
         }
     )
@@ -474,30 +513,32 @@ internal fun CreateHouseholdDialog(onDismiss: () -> Unit, onConfirm: (nombre: St
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Crear nueva casa") },
+        title = { Text(stringResource(R.string.settings_create_household_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Se creará una nueva planilla de Google Sheets en tu Drive y " +
-                        "pasarás a trabajar en ella.",
+                    text = stringResource(R.string.settings_create_household_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = nameText,
                     onValueChange = { nameText = it },
-                    label = { Text("Nombre de la casa") },
-                    placeholder = { Text("Ej: Depto Santiago") },
+                    label = { Text(stringResource(R.string.onboarding_create_house_name_label)) },
+                    placeholder = {
+                        Text(stringResource(R.string.settings_create_household_placeholder))
+                    },
                     singleLine = true,
                     supportingText = if (trimmedName.isNotEmpty()) {
                         {
                             Text(
-                                "Archivo en Drive: \"${HogarOrigen.buildSpreadsheetTitle(
-                                    trimmedName
-                                )}\""
+                                stringResource(
+                                    R.string.settings_create_household_file_preview,
+                                    HogarOrigen.buildSpreadsheetTitle(trimmedName)
+                                )
                             )
                         }
                     } else {
@@ -512,12 +553,12 @@ internal fun CreateHouseholdDialog(onDismiss: () -> Unit, onConfirm: (nombre: St
                 enabled = trimmedName.isNotEmpty(),
                 onClick = { onConfirm(trimmedName) }
             ) {
-                Text("Crear y activar")
+                Text(stringResource(R.string.settings_create_household_confirm))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(stringResource(R.string.common_cancel))
             }
         }
     )
@@ -534,14 +575,16 @@ internal fun RenameHouseholdDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Renombrar casa") },
+        title = { Text(stringResource(R.string.settings_rename_household_title)) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = nameText,
                     onValueChange = { nameText = it },
-                    label = { Text("Nombre") },
-                    placeholder = { Text("Ej: Casa principal") },
+                    label = { Text(stringResource(R.string.settings_member_name_label)) },
+                    placeholder = {
+                        Text(stringResource(R.string.settings_rename_household_placeholder))
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -552,12 +595,12 @@ internal fun RenameHouseholdDialog(
                 enabled = trimmedName.isNotEmpty(),
                 onClick = { onConfirm(trimmedName) }
             ) {
-                Text("Guardar")
+                Text(stringResource(R.string.common_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(stringResource(R.string.common_cancel))
             }
         }
     )

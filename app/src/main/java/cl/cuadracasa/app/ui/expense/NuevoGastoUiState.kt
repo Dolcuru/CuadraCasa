@@ -83,61 +83,59 @@ data class NuevoGastoUiState(
     val canAddMoreMembers: Boolean
         get() = integrantes.size < Constants.MAX_HOUSEHOLD_MEMBERS
 
-    val montoOriginalParsed: Double by lazy {
-        if (moneda == Moneda.CLP) {
+    val montoOriginalParsed: Double
+        get() = if (moneda == Moneda.CLP) {
             AmountExpressionEvaluator.evaluateClpExpression(montoInput)?.toDouble() ?: 0.0
         } else {
             ValidationUtils.parseNumber(montoInput) ?: 0.0
         }
-    }
 
-    val tipoCambioEffective: Double by lazy {
-        if (moneda == Moneda.CLP) {
+    val tipoCambioEffective: Double
+        get() = if (moneda == Moneda.CLP) {
             1.0
         } else {
             ValidationUtils.parseNumber(tipoCambioInput) ?: 0.0
         }
-    }
 
-    val montoClpPreview: Long by lazy {
-        if (isMultiRecipientTransfer) {
-            var total = 0L
-            for (member in selectedTransferRecipients) {
-                val rawInput = transferRecipientAmounts[member.email].orEmpty()
-                val parsed = if (moneda == Moneda.CLP) {
-                    AmountExpressionEvaluator.evaluateClpExpression(rawInput)?.toDouble() ?: 0.0
-                } else {
-                    ValidationUtils.parseNumber(rawInput) ?: 0.0
+    val montoClpPreview: Long
+        get() {
+            val effectiveRate = tipoCambioEffective
+            return if (isMultiRecipientTransfer) {
+                var total = 0L
+                for (member in selectedTransferRecipients) {
+                    val rawInput = transferRecipientAmounts[member.email].orEmpty()
+                    val parsed = if (moneda == Moneda.CLP) {
+                        AmountExpressionEvaluator.evaluateClpExpression(rawInput)?.toDouble() ?: 0.0
+                    } else {
+                        ValidationUtils.parseNumber(rawInput) ?: 0.0
+                    }
+                    if (parsed <= 0.0) continue
+                    val raw = parsed * effectiveRate
+                    if (raw.isFinite() && raw <= Long.MAX_VALUE.toDouble()) {
+                        val clp = raw.roundToLong().coerceAtLeast(0L)
+                        total = if (Long.MAX_VALUE - total >= clp) total + clp else Long.MAX_VALUE
+                    }
                 }
-                if (parsed <= 0.0) continue
-                val raw = parsed * tipoCambioEffective
-                if (raw.isFinite() && raw <= Long.MAX_VALUE.toDouble()) {
-                    val clp = raw.roundToLong().coerceAtLeast(0L)
-                    total = if (Long.MAX_VALUE - total >= clp) total + clp else Long.MAX_VALUE
-                }
-            }
-            total
-        } else {
-            val raw = montoOriginalParsed * tipoCambioEffective
-            if (raw.isFinite() && raw <= Long.MAX_VALUE.toDouble()) {
-                raw.roundToLong().coerceAtLeast(0L)
+                total
             } else {
-                0L
+                val raw = montoOriginalParsed * effectiveRate
+                if (raw.isFinite() && raw <= Long.MAX_VALUE.toDouble()) {
+                    raw.roundToLong().coerceAtLeast(0L)
+                } else {
+                    0L
+                }
             }
         }
-    }
 
-    val porcentajeSum: Double by lazy {
-        integrantes.sumOf { member ->
+    val porcentajeSum: Double
+        get() = integrantes.sumOf { member ->
             ValidationUtils.parseNumber(porcentajesInput[member.email].orEmpty()) ?: 0.0
         }
-    }
 
-    val hasNegativePorcentaje: Boolean by lazy {
-        integrantes.any { member ->
+    val hasNegativePorcentaje: Boolean
+        get() = integrantes.any { member ->
             (ValidationUtils.parseNumber(porcentajesInput[member.email].orEmpty()) ?: 0.0) < 0.0
         }
-    }
 
     val isPorcentajeSumValid: Boolean
         get() = !hasNegativePorcentaje && abs(porcentajeSum - 100.0) <= 0.01

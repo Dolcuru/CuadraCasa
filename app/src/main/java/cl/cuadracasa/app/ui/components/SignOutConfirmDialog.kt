@@ -9,40 +9,46 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import cl.cuadracasa.app.R
 
 @Composable
 fun SignOutConfirmDialog(pendingCount: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Cerrar sesión") },
+        title = { Text(stringResource(R.string.common_sign_out)) },
         text = {
-            val warning = if (pendingCount > 0) {
-                val movementWord = if (pendingCount == 1) {
-                    "1 movimiento pendiente"
-                } else {
-                    "$pendingCount movimientos pendientes"
-                }
-                "Tienes $movementWord por sincronizar; " +
-                    "se eliminarán de este dispositivo si cierras sesión antes de " +
-                    "sincronizar.\n\n"
+            val baseMessage = stringResource(R.string.dialog_sign_out_base_message)
+            val dialogMessage = if (pendingCount > 0) {
+                val pendingLabel = pluralStringResource(
+                    R.plurals.sign_out_pending_movements,
+                    pendingCount,
+                    pendingCount
+                )
+                stringResource(
+                    R.string.dialog_sign_out_pending_warning,
+                    pendingLabel,
+                    baseMessage
+                )
             } else {
-                ""
+                baseMessage
             }
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    "${warning}Se desvinculará tu cuenta y planilla en este dispositivo. " +
-                        "Podrás volver a iniciar sesión cuando quieras."
-                )
+                Text(dialogMessage)
             }
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text("Cerrar sesión", color = MaterialTheme.colorScheme.error)
+                Text(
+                    text = stringResource(R.string.common_sign_out),
+                    color = MaterialTheme.colorScheme.error
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(stringResource(R.string.common_cancel))
             }
         }
     )

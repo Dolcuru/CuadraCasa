@@ -4,7 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.core.runCatchingNonFatal
+import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
+import cl.cuadracasa.app.data.local.CsvExportRepository
+import cl.cuadracasa.app.data.local.ExportedCsvFile
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
@@ -21,22 +25,21 @@ import cl.cuadracasa.app.ui.balances.MovimientoFilter
 import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
-import cl.cuadracasa.app.ui.common.runCatchingNonFatal
 import cl.cuadracasa.app.ui.components.buildStableMovimientoKeys
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -144,7 +147,7 @@ data class DatosUiState(
     val searchQuery: String = "",
     val errorMessage: String? = null
 ) {
-    private val memberNamesByEmail: Map<String, String> by lazy {
+    private val memberNamesByEmail: Map<String, String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         integrantes.associate { it.email.trim().lowercase() to it.displayName }
     }
 
@@ -160,21 +163,21 @@ data class DatosUiState(
         return emails.joinToString(", ") { displayNameFor(it) }
     }
 
-    private val syncedUuidSet: Set<String> by lazy {
+    private val syncedUuidSet: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         syncedMovimientos
             .map { it.idUuid.trim().lowercase() }
             .filter { it.isNotBlank() }
             .toHashSet()
     }
 
-    private val dedupedPending: List<Movimiento> by lazy {
+    private val dedupedPending: List<Movimiento> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         pendingMovimientos.filterNot { mov ->
             val key = mov.idUuid.trim().lowercase()
             key.isNotBlank() && key in syncedUuidSet
         }
     }
 
-    val availableYears: List<Int> by lazy {
+    val availableYears: List<Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         buildSet {
             dedupedPending.forEach {
                 it.mesAnio.take(4).toIntOrNull()?.let { y -> add(y) }
@@ -186,7 +189,7 @@ data class DatosUiState(
         }.sortedDescending()
     }
 
-    val availableMonths: List<String> by lazy {
+    val availableMonths: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         val yearPrefix = selectedYear?.let { "$it-" }
         buildSet {
             dedupedPending.forEach {
@@ -209,7 +212,7 @@ data class DatosUiState(
         }.sortedDescending()
     }
 
-    val availablePayers: List<Pair<String, String>> by lazy {
+    val availablePayers: List<Pair<String, String>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         val byKey = LinkedHashMap<String, Pair<String, String>>()
         integrantes.forEach { member ->
             val key = member.email.trim().lowercase()
@@ -227,15 +230,19 @@ data class DatosUiState(
         byKey.values.toList()
     }
 
-    val filteredPending: List<Movimiento> by lazy { applyFilters(dedupedPending) }
+    val filteredPending: List<Movimiento> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        applyFilters(dedupedPending)
+    }
 
-    val filteredSynced: List<Movimiento> by lazy { applyFilters(syncedMovimientos) }
+    val filteredSynced: List<Movimiento> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        applyFilters(syncedMovimientos)
+    }
 
-    val filteredSyncedKeys: List<String> by lazy {
+    val filteredSyncedKeys: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         buildStableMovimientoKeys(filteredSynced, prefix = "synced_")
     }
 
-    val groupedSyncedByDay: List<DailyMovimientosGroup> by lazy {
+    val groupedSyncedByDay: List<DailyMovimientosGroup> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         if (sortOrder == DatosSortOrder.RECIENTES) {
             groupMovimientosByDay(filteredSynced, filteredSyncedKeys)
         } else {
@@ -243,20 +250,23 @@ data class DatosUiState(
         }
     }
 
-    val filteredAll: List<Movimiento> by lazy { filteredPending + filteredSynced }
+    val filteredAll: List<Movimiento> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        filteredPending +
+            filteredSynced
+    }
 
     val filteredCount: Int
         get() = filteredAll.size
 
-    val filteredGastosClp: Long by lazy {
+    val filteredGastosClp: Long by lazy(LazyThreadSafetyMode.PUBLICATION) {
         filteredAll.filter { it.tipoMovimiento == TipoMovimiento.GASTO }.sumOf { it.montoClp }
     }
 
-    val filteredIngresosClp: Long by lazy {
+    val filteredIngresosClp: Long by lazy(LazyThreadSafetyMode.PUBLICATION) {
         filteredAll.filter { it.tipoMovimiento == TipoMovimiento.INGRESO }.sumOf { it.montoClp }
     }
 
-    val filteredTransferenciasClp: Long by lazy {
+    val filteredTransferenciasClp: Long by lazy(LazyThreadSafetyMode.PUBLICATION) {
         filteredAll
             .filter { it.tipoMovimiento == TipoMovimiento.TRANSFERENCIA }
             .sumOf { it.montoClp }
@@ -340,17 +350,22 @@ class DatosViewModel @Inject constructor(
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val crossTabNavigationRepository: CrossTabNavigationRepository,
     syncStatusRepository: SyncStatusRepository,
-    private val syncScheduler: SyncScheduler
+    private val syncScheduler: SyncScheduler,
+    private val csvExportRepository: CsvExportRepository,
+    private val reauthCoordinator: ReauthCoordinator
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DatosUiState())
     val uiState: StateFlow<DatosUiState> = _uiState.asStateFlow()
 
-    private val _snackbarMessages = MutableSharedFlow<String>()
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    private val _snackbarMessages = Channel<String>(capacity = Channel.BUFFERED)
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
-    private val _undoableDeletes = MutableSharedFlow<Movimiento>(extraBufferCapacity = 1)
-    val undoableDeletes: SharedFlow<Movimiento> = _undoableDeletes.asSharedFlow()
+    private val _undoableDeletes = Channel<Movimiento>(capacity = Channel.BUFFERED)
+    val undoableDeletes: Flow<Movimiento> = _undoableDeletes.receiveAsFlow()
+
+    private val _exportedCsvFiles = Channel<ExportedCsvFile>(capacity = Channel.BUFFERED)
+    val exportedCsvFiles: Flow<ExportedCsvFile> = _exportedCsvFiles.receiveAsFlow()
 
     private val refreshGate = RefreshGate()
 
@@ -416,7 +431,7 @@ class DatosViewModel @Inject constructor(
                 }
         }
         viewModelScope.observeSyncCompletion(syncStatusRepository) {
-            refreshInternal(onRequireReauth = null, force = true)
+            refreshInternal(allowInteractiveReauth = false, force = true)
         }
     }
 
@@ -462,14 +477,33 @@ class DatosViewModel @Inject constructor(
         }
     }
 
-    fun refresh(onRequireReauth: (onAuthorized: () -> Unit) -> Unit, force: Boolean = true) {
-        refreshInternal(onRequireReauth = onRequireReauth, force = force)
+    fun exportFilteredCsv() {
+        val snapshot = _uiState.value
+        viewModelScope.launch {
+            try {
+                val exported = csvExportRepository.exportMovimientosCsv(
+                    pendingMovimientos = snapshot.filteredPending,
+                    syncedMovimientos = snapshot.filteredSynced,
+                    periodTag = snapshot.selectedMonth ?: snapshot.selectedYear?.toString(),
+                    displayNameFor = snapshot::displayNameFor,
+                    recipientDisplayNameFor = snapshot::recipientDisplayNameFor
+                )
+                _exportedCsvFiles.trySend(exported)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarMessages.trySend(
+                    "No se pudo exportar el CSV: ${e.message ?: "error desconocido"}"
+                )
+            }
+        }
     }
 
-    private fun refreshInternal(
-        onRequireReauth: ((onAuthorized: () -> Unit) -> Unit)?,
-        force: Boolean
-    ) {
+    fun refresh(force: Boolean = true) {
+        refreshInternal(allowInteractiveReauth = true, force = force)
+    }
+
+    private fun refreshInternal(allowInteractiveReauth: Boolean, force: Boolean) {
         if (!force &&
             refreshGate.isFresh(
                 configVersion = householdConfigRepository.configVersion,
@@ -479,7 +513,7 @@ class DatosViewModel @Inject constructor(
             return
         }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = if (allowInteractiveReauth) reauthCoordinator else null,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
                 _uiState.update {
@@ -558,9 +592,9 @@ class DatosViewModel @Inject constructor(
                 tipoMovimiento = updated.tipoMovimiento.sheetValue
             )
             if (updatedRows > 0) {
-                _snackbarMessages.emit("Registro pendiente actualizado.")
+                _snackbarMessages.trySend("Registro pendiente actualizado.")
             } else {
-                _snackbarMessages.emit(
+                _snackbarMessages.trySend(
                     "Este registro ya fue sincronizado con Google Sheets. Actualiza la lista para editarlo."
                 )
             }
@@ -570,7 +604,7 @@ class DatosViewModel @Inject constructor(
     fun deletePending(movimiento: Movimiento) {
         viewModelScope.launch {
             pendingMovimientoDao.deleteByUuid(movimiento.idUuid)
-            _undoableDeletes.tryEmit(movimiento)
+            _undoableDeletes.trySend(movimiento)
         }
     }
 
@@ -578,18 +612,18 @@ class DatosViewModel @Inject constructor(
         viewModelScope.launch {
             pendingMovimientoDao.insert(PendingMovimientoEntity.fromDomain(movimiento))
             syncScheduler.enqueueSync()
-            _snackbarMessages.emit("Registro restaurado. Sincronización encolada.")
+            _snackbarMessages.trySend("Registro restaurado. Sincronización encolada.")
         }
     }
 
-    fun updateSynced(updated: Movimiento, onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+    fun updateSynced(updated: Movimiento) {
         if (_uiState.value.isSaving) return
         _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isSaving = false) } },
             onAuthExpired = {
-                _snackbarMessages.emit("Sesión expirada. Reautoriza para guardar el registro.")
+                _snackbarMessages.trySend("Sesión expirada. Reautoriza para guardar el registro.")
             }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -614,26 +648,26 @@ class DatosViewModel @Inject constructor(
                         errorMessage = null
                     )
                 }
-                _snackbarMessages.emit("Registro actualizado en Google Sheets.")
+                _snackbarMessages.trySend("Registro actualizado en Google Sheets.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
-                _snackbarMessages.emit("No se pudo actualizar el registro: ${e.message}")
+                _snackbarMessages.trySend("No se pudo actualizar el registro: ${e.message}")
             }
         }
     }
 
-    fun deleteSynced(movimiento: Movimiento, onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+    fun deleteSynced(movimiento: Movimiento) {
         if (_uiState.value.isSaving) return
         _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isSaving = false) } },
             onAuthExpired = {
-                _snackbarMessages.emit("Sesión expirada. Reautoriza para eliminar el registro.")
+                _snackbarMessages.trySend("Sesión expirada. Reautoriza para eliminar el registro.")
             }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -658,14 +692,14 @@ class DatosViewModel @Inject constructor(
                         errorMessage = null
                     )
                 }
-                _undoableDeletes.tryEmit(movimiento)
+                _undoableDeletes.trySend(movimiento)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
-                _snackbarMessages.emit("No se pudo eliminar el registro: ${e.message}")
+                _snackbarMessages.trySend("No se pudo eliminar el registro: ${e.message}")
             }
         }
     }

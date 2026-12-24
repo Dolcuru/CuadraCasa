@@ -38,9 +38,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
@@ -57,9 +60,9 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 
 private val EditorTipoOptions = listOf(
-    TipoMovimiento.GASTO to "Gasto",
-    TipoMovimiento.INGRESO to "Ingreso",
-    TipoMovimiento.TRANSFERENCIA to "Transferencia"
+    TipoMovimiento.GASTO to R.string.expense_type_expense,
+    TipoMovimiento.INGRESO to R.string.expense_type_income,
+    TipoMovimiento.TRANSFERENCIA to R.string.expense_type_transfer
 )
 
 @Composable
@@ -186,6 +189,8 @@ internal fun MovimientoEditorDialog(
         (isTransferencia || (categoria.isNotBlank() && descripcion.isNotBlank())) &&
         isPorcentajeValid
 
+    val resources = LocalResources.current
+
     if (showDatePicker) {
         val initialDate = runCatching {
             LocalDate.parse(fechaIso)
@@ -205,10 +210,12 @@ internal fun MovimientoEditorDialog(
                         }
                         showDatePicker = false
                     }
-                ) { Text("Aceptar") }
+                ) { Text(stringResource(R.string.common_accept)) }
             },
             dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancelar") }
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             }
         ) {
             DatePicker(state = datePickerState)
@@ -217,7 +224,7 @@ internal fun MovimientoEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Editar registro") },
+        title = { Text(stringResource(R.string.editor_title)) },
         text = {
             Column(
                 modifier = Modifier
@@ -226,7 +233,7 @@ internal fun MovimientoEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    EditorTipoOptions.forEachIndexed { index, (option, label) ->
+                    EditorTipoOptions.forEachIndexed { index, (option, labelRes) ->
                         SegmentedButton(
                             selected = tipo == option,
                             onClick = {
@@ -271,7 +278,7 @@ internal fun MovimientoEditorDialog(
                             ),
                             label = {
                                 Text(
-                                    text = label,
+                                    text = stringResource(labelRes),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -294,17 +301,19 @@ internal fun MovimientoEditorDialog(
                     )
                     Spacer(modifier = Modifier.size(8.dp))
                     Text(
-                        text = "Fecha: $fechaIso",
+                        text = stringResource(R.string.editor_date_value, fechaIso),
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
 
                 Text(
-                    text = when (tipo) {
-                        TipoMovimiento.TRANSFERENCIA -> "Remitente (quien paga)"
-                        TipoMovimiento.INGRESO -> "Aportado por"
-                        TipoMovimiento.GASTO -> "Pagado por"
-                    },
+                    text = stringResource(
+                        when (tipo) {
+                            TipoMovimiento.TRANSFERENCIA -> R.string.editor_sender_payer
+                            TipoMovimiento.INGRESO -> R.string.expense_contributed_by_label
+                            TipoMovimiento.GASTO -> R.string.common_paid_by
+                        }
+                    ),
                     style = MaterialTheme.typography.labelLarge
                 )
                 FlowRow(
@@ -330,7 +339,7 @@ internal fun MovimientoEditorDialog(
 
                 if (isTransferencia) {
                     Text(
-                        text = "Receptor (quien recibe)",
+                        text = stringResource(R.string.expense_recipient_heading),
                         style = MaterialTheme.typography.labelLarge
                     )
                     FlowRow(
@@ -353,7 +362,7 @@ internal fun MovimientoEditorDialog(
                         value = Constants.CATEGORY_TRANSFERENCIA,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Categoría") },
+                        label = { Text(stringResource(R.string.common_category)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -366,7 +375,7 @@ internal fun MovimientoEditorDialog(
                             value = categoria,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Categoría") },
+                            label = { Text(stringResource(R.string.common_category)) },
                             trailingIcon = {
                                 ExposedDropdownMenuDefaults.TrailingIcon(
                                     expanded = categoryExpanded
@@ -397,7 +406,15 @@ internal fun MovimientoEditorDialog(
                     value = descripcion,
                     onValueChange = { descripcion = it },
                     label = {
-                        Text(if (isTransferencia) "Descripción (opcional)" else "Descripción")
+                        Text(
+                            stringResource(
+                                if (isTransferencia) {
+                                    R.string.expense_description_optional
+                                } else {
+                                    R.string.common_description
+                                }
+                            )
+                        )
                     },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -434,7 +451,7 @@ internal fun MovimientoEditorDialog(
                 AmountOutlinedTextField(
                     value = montoInput,
                     onValueChange = { montoInput = it },
-                    label = "Monto (${moneda.code})",
+                    label = stringResource(R.string.expense_amount_currency_label, moneda.code),
                     formatClp = moneda == Moneda.CLP,
                     inputFilter = if (moneda == Moneda.CLP) {
                         { raw -> raw.filter { it.isDigit() }.take(12) }
@@ -455,7 +472,7 @@ internal fun MovimientoEditorDialog(
                     OutlinedTextField(
                         value = tipoCambioInput,
                         onValueChange = { tipoCambioInput = it },
-                        label = { Text("Tipo de cambio (CLP por USD)") },
+                        label = { Text(stringResource(R.string.expense_exchange_rate_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -463,13 +480,19 @@ internal fun MovimientoEditorDialog(
                 }
 
                 Text(
-                    text = "Total CLP: ${ValidationUtils.formatClp(montoClp)}",
+                    text = stringResource(
+                        R.string.editor_total_clp,
+                        ValidationUtils.formatClp(montoClp)
+                    ),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
 
                 if (!isTransferencia && !isIngreso) {
-                    Text("Modo de reparto", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        stringResource(R.string.common_split_mode),
+                        style = MaterialTheme.typography.labelLarge
+                    )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -507,7 +530,14 @@ internal fun MovimientoEditorDialog(
                                     porcentajesInput = porcentajesInput + (member.email to v)
                                     saveError = null
                                 },
-                                label = { Text("% ${member.displayName}") },
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            R.string.editor_member_percent_label,
+                                            member.displayName
+                                        )
+                                    )
+                                },
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Decimal
                                 ),
@@ -517,10 +547,10 @@ internal fun MovimientoEditorDialog(
                         }
                         if (!isPorcentajeValid) {
                             val errorText = if (hasNegativePorcentaje) {
-                                "Los porcentajes no pueden ser negativos."
+                                stringResource(R.string.editor_percentage_negative_error)
                             } else {
                                 val formattedSum = String.format(Locale.US, "%.2f", porcentajeSum)
-                                "Los porcentajes deben sumar 100% (actual: $formattedSum%)."
+                                stringResource(R.string.editor_percentage_sum_error, formattedSum)
                             }
                             Text(
                                 text = errorText,
@@ -559,7 +589,12 @@ internal fun MovimientoEditorDialog(
                         )
                         resolvedCategoria = Constants.CATEGORY_TRANSFERENCIA
                         resolvedDescripcion = descripcion.trim()
-                            .ifBlank { "Transferencia a $receptorName" }
+                            .ifBlank {
+                                resources.getString(
+                                    R.string.editor_default_transfer_desc,
+                                    receptorName
+                                )
+                            }
                     } else if (isIngreso) {
                         resolvedModo = ModoReparto.INGRESO
                         resolvedDetalleJson = "{}"
@@ -593,7 +628,9 @@ internal fun MovimientoEditorDialog(
                                     porcentajesManuales = parsedPorcentajes
                                 )
                             } catch (e: IllegalArgumentException) {
-                                saveError = e.message ?: "Reparto inválido."
+                                saveError = e.message ?: resources.getString(
+                                    R.string.editor_invalid_split
+                                )
                                 return@TextButton
                             }
                             resolvedDetalleJson = RepartoCalculator.toJson(detalle)
@@ -622,12 +659,12 @@ internal fun MovimientoEditorDialog(
                     )
                 }
             ) {
-                Text("Guardar")
+                Text(stringResource(R.string.common_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(stringResource(R.string.common_cancel))
             }
         }
     )

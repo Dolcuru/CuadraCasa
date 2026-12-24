@@ -40,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.CategoriaGastoResumen
 import cl.cuadracasa.app.domain.logic.PersonalBalanceData
@@ -64,7 +67,6 @@ import kotlin.math.abs
 
 @Composable
 fun BalancePersonalScreen(
-    onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onNavigateToRegistrar: () -> Unit,
     onCategoryClick: (category: String, period: String, payerEmail: String) -> Unit,
     sectionLayout: SectionLayout<BalancePersonalSection> =
@@ -75,7 +77,7 @@ fun BalancePersonalScreen(
     val isExpanded = rememberIsExpandedWidth()
 
     LaunchedEffect(Unit) {
-        viewModel.refresh(onRequireReauth, force = false)
+        viewModel.refresh(force = false)
     }
 
     val data = uiState.data
@@ -98,7 +100,7 @@ fun BalancePersonalScreen(
             ) {
                 CircularProgressIndicator()
                 Text(
-                    text = "Cargando balance personal…",
+                    text = stringResource(R.string.personal_loading),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -109,7 +111,7 @@ fun BalancePersonalScreen(
 
     PullToRefreshBox(
         isRefreshing = uiState.isLoading,
-        onRefresh = { viewModel.refresh(onRequireReauth) },
+        onRefresh = { viewModel.refresh() },
         modifier = Modifier.fillMaxSize()
     ) {
         AdaptiveContentContainer(maxWidth = if (isExpanded) 1200.dp else 840.dp) {
@@ -126,7 +128,9 @@ fun BalancePersonalScreen(
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = data.personDisplayName.ifBlank { "Balance personal" },
+                                text = data.personDisplayName.ifBlank {
+                                    stringResource(R.string.top_bar_title_balance_personal)
+                                },
                                 style = MaterialTheme.typography.titleLarge,
                                 modifier = Modifier.semantics { heading() }
                             )
@@ -217,8 +221,8 @@ fun BalancePersonalScreen(
                                 selectedMonthDetail = uiState.selectedMonthDetail,
                                 onSelectWholeYear = viewModel::onSelectWholeYear,
                                 onMonthSelected = viewModel::onSelectMonth,
-                                incomeLabel = "Entradas",
-                                expenseLabel = "Salidas"
+                                incomeLabel = stringResource(R.string.personal_inflows_label),
+                                expenseLabel = stringResource(R.string.personal_outflows_label)
                             )
 
                             BalancePersonalSection.CATEGORIAS -> PersonalCategoriesCard(
@@ -339,12 +343,12 @@ private fun EmptyPersonalBalanceCard(onNavigateToRegistrar: () -> Unit) {
                 }
             }
             Text(
-                text = "Sin movimientos para mostrar",
+                text = stringResource(R.string.personal_empty_title),
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "Registra ingresos o gastos para verificar tu flujo de cuenta y gasto real.",
+                text = stringResource(R.string.personal_empty_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -354,7 +358,7 @@ private fun EmptyPersonalBalanceCard(onNavigateToRegistrar: () -> Unit) {
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Registrar movimiento")
+                Text(stringResource(R.string.datos_register_movement))
             }
         }
     }
@@ -397,17 +401,22 @@ private fun BankFlowKpiSection(data: PersonalBalanceData, isExpanded: Boolean) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (data.isWholeYear) {
-                            "Flujo de cuenta del año"
-                        } else {
-                            "Flujo de cuenta del mes"
-                        },
+                        text = stringResource(
+                            if (data.isWholeYear) {
+                                R.string.personal_bank_flow_year
+                            } else {
+                                R.string.personal_bank_flow_month
+                            }
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.weight(1f)
                     )
                     val savingsText = data.tasaAhorroFlujoPct?.let { pct ->
-                        "${ValidationUtils.formatPercent(pct)}% saldo"
-                    } ?: "Sin entradas"
+                        stringResource(
+                            R.string.personal_flow_balance_pct,
+                            ValidationUtils.formatPercent(pct)
+                        )
+                    } ?: stringResource(R.string.personal_no_inflows)
                     Text(
                         text = savingsText,
                         style = MaterialTheme.typography.labelLarge,
@@ -428,7 +437,7 @@ private fun BankFlowKpiSection(data: PersonalBalanceData, isExpanded: Boolean) {
                     color = heroContentColor
                 )
                 Text(
-                    text = "Entradas menos salidas reales de cuenta (para cuadrar con tu banco).",
+                    text = stringResource(R.string.personal_bank_flow_caption),
                     style = MaterialTheme.typography.bodySmall,
                     color = heroContentColor.copy(alpha = 0.85f)
                 )
@@ -452,7 +461,7 @@ private fun BankFlowKpiSection(data: PersonalBalanceData, isExpanded: Boolean) {
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Entró a cuenta",
+                    text = stringResource(R.string.personal_inflows_card_title),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -465,9 +474,10 @@ private fun BankFlowKpiSection(data: PersonalBalanceData, isExpanded: Boolean) {
                 )
                 if (data.transferenciasRecibidasClp > 0L) {
                     Text(
-                        text = "Incl. ${ValidationUtils.formatClp(
-                            data.transferenciasRecibidasClp
-                        )} en transf.",
+                        text = stringResource(
+                            R.string.personal_incl_transfers,
+                            ValidationUtils.formatClp(data.transferenciasRecibidasClp)
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -494,7 +504,7 @@ private fun BankFlowKpiSection(data: PersonalBalanceData, isExpanded: Boolean) {
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Pagó desde cuenta",
+                    text = stringResource(R.string.personal_outflows_card_title),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -507,9 +517,10 @@ private fun BankFlowKpiSection(data: PersonalBalanceData, isExpanded: Boolean) {
                 )
                 if (data.transferenciasEnviadasClp > 0L) {
                     Text(
-                        text = "Incl. ${ValidationUtils.formatClp(
-                            data.transferenciasEnviadasClp
-                        )} en transf.",
+                        text = stringResource(
+                            R.string.personal_incl_transfers,
+                            ValidationUtils.formatClp(data.transferenciasEnviadasClp)
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -573,12 +584,15 @@ private fun RealSpendCard(data: PersonalBalanceData) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Tu gasto real",
+                        text = stringResource(R.string.personal_real_spend_title),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = "Lo que te corresponde en ${data.periodLabel.lowercase()}",
+                        text = stringResource(
+                            R.string.personal_real_spend_subtitle,
+                            data.periodLabel.lowercase()
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -601,7 +615,7 @@ private fun RealSpendCard(data: PersonalBalanceData) {
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "Individuales",
+                        text = stringResource(R.string.personal_real_spend_individual),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -617,7 +631,7 @@ private fun RealSpendCard(data: PersonalBalanceData) {
                     horizontalAlignment = Alignment.End
                 ) {
                     Text(
-                        text = "Tu parte en compartidos",
+                        text = stringResource(R.string.personal_real_spend_shared),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.End
@@ -637,14 +651,17 @@ private fun RealSpendCard(data: PersonalBalanceData) {
             ) {
                 val diff = data.diferenciaPagadoVsRealClp
                 val diffText = when {
-                    diff > 0L -> "Pagaste ${ValidationUtils.formatClp(diff)} de más " +
-                        "en gastos compartidos frente a tu gasto real."
+                    diff > 0L -> stringResource(
+                        R.string.personal_diff_overpaid,
+                        ValidationUtils.formatClp(diff)
+                    )
 
-                    diff < 0L -> "Otros integrantes cubrieron ${ValidationUtils.formatClp(
-                        abs(diff)
-                    )} de tu gasto compartido en este período."
+                    diff < 0L -> stringResource(
+                        R.string.personal_diff_underpaid,
+                        ValidationUtils.formatClp(abs(diff))
+                    )
 
-                    else -> "Lo pagado en gastos coincide exactamente con tu gasto real."
+                    else -> stringResource(R.string.personal_diff_exact)
                 }
                 val diffColor = when {
                     diff > 0L -> semanticColors.positive
@@ -661,15 +678,18 @@ private fun RealSpendCard(data: PersonalBalanceData) {
                         color = diffColor
                     )
                     if (data.promedioMensualSalidasClp > 0L) {
-                        val mesesLabel = if (data.mesesConActividadSalidas == 1) {
-                            "1 mes activo"
-                        } else {
-                            "${data.mesesConActividadSalidas} meses activos"
-                        }
+                        val mesesLabel = pluralStringResource(
+                            R.plurals.personal_active_months,
+                            data.mesesConActividadSalidas,
+                            data.mesesConActividadSalidas
+                        )
                         Text(
-                            text = "Promedio mensual pagado (${data.selectedYear}): " +
-                                "${ValidationUtils.formatClp(data.promedioMensualSalidasClp)} " +
-                                "($mesesLabel)",
+                            text = stringResource(
+                                R.string.personal_monthly_avg_paid,
+                                data.selectedYear,
+                                ValidationUtils.formatClp(data.promedioMensualSalidasClp),
+                                mesesLabel
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -717,13 +737,22 @@ private fun PersonalCategoriesCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Gastos por categoría",
+                    text = stringResource(R.string.personal_categories_title),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() }
                 )
                 if (categories.size > 5) {
                     TextButton(onClick = { showAll = !showAll }) {
-                        Text(if (showAll) "Ver top 5" else "Ver todas (${categories.size})")
+                        Text(
+                            if (showAll) {
+                                stringResource(R.string.personal_categories_view_top5)
+                            } else {
+                                stringResource(
+                                    R.string.resumen_categories_view_all,
+                                    categories.size
+                                )
+                            }
+                        )
                     }
                 }
             }
@@ -751,7 +780,10 @@ private fun PersonalCategoriesCard(
 
             if (visibleCategories.isEmpty()) {
                 Text(
-                    text = "Sin gastos registrados en ${data.periodLabel.lowercase()}.",
+                    text = stringResource(
+                        R.string.personal_categories_empty,
+                        data.periodLabel.lowercase()
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -36,9 +36,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.ManualEmailDialog
@@ -65,17 +67,18 @@ fun LinkSpreadsheetScreen(
     }
 
     val extractedId = ValidationUtils.extractSpreadsheetId(uiState.linkUrl)
+    val linkingA11y = stringResource(R.string.onboarding_link_loading_a11y)
 
     Scaffold(
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text("Vincular planilla existente") },
+                    title = { Text(stringResource(R.string.onboarding_link_spreadsheet_title)) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Volver"
+                                contentDescription = stringResource(R.string.common_back)
                             )
                         }
                     },
@@ -103,8 +106,7 @@ fun LinkSpreadsheetScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "CuadraCasa solo ve las planillas creadas o elegidas con Google Drive " +
-                        "Picker, nunca otros archivos de tu Drive.",
+                    text = stringResource(R.string.onboarding_drive_picker_privacy_note),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -115,7 +117,7 @@ fun LinkSpreadsheetScreen(
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
                             .semantics {
-                                contentDescription = "Verificando y vinculando planilla"
+                                contentDescription = linkingA11y
                             }
                     )
                 } else {
@@ -132,7 +134,7 @@ fun LinkSpreadsheetScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.size(8.dp))
-                        Text("Elegir planilla en Google Drive")
+                        Text(stringResource(R.string.onboarding_link_pick_drive))
                     }
                 }
 
@@ -152,7 +154,7 @@ fun LinkSpreadsheetScreen(
                         color = MaterialTheme.colorScheme.outlineVariant
                     )
                     Text(
-                        text = "o pega el enlace compartido",
+                        text = stringResource(R.string.onboarding_link_or_paste_divider),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -165,19 +167,28 @@ fun LinkSpreadsheetScreen(
                 OutlinedTextField(
                     value = uiState.linkUrl,
                     onValueChange = onUpdateLinkUrl,
-                    label = { Text("Enlace de Google Sheets") },
-                    placeholder = { Text("https://docs.google.com/spreadsheets/d/...") },
+                    label = { Text(stringResource(R.string.onboarding_link_url_label)) },
+                    placeholder = {
+                        Text(stringResource(R.string.onboarding_link_url_placeholder))
+                    },
                     minLines = 2,
                     maxLines = 4,
                     enabled = !uiState.isLoading,
                     isError = uiState.linkUrl.isNotBlank() && extractedId == null,
                     supportingText = when {
                         uiState.linkUrl.isNotBlank() && extractedId == null -> {
-                            { Text("No se detectó un ID válido de Google Sheets en el enlace.") }
+                            { Text(stringResource(R.string.onboarding_link_url_invalid)) }
                         }
 
                         extractedId != null -> {
-                            { Text("ID detectado: $extractedId") }
+                            {
+                                Text(
+                                    stringResource(
+                                        R.string.onboarding_link_url_detected,
+                                        extractedId
+                                    )
+                                )
+                            }
                         }
 
                         else -> null
@@ -193,7 +204,7 @@ fun LinkSpreadsheetScreen(
                         .fillMaxWidth()
                         .heightIn(min = 52.dp)
                 ) {
-                    Text("Autorizar y vincular enlace")
+                    Text(stringResource(R.string.onboarding_link_authorize_submit))
                 }
             }
         }

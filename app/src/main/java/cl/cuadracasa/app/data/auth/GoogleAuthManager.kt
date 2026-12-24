@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.di.IoDispatcher
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
@@ -17,6 +18,7 @@ import com.google.gson.JsonParser
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -36,7 +38,10 @@ enum class AuthScopeMode {
 }
 
 @Singleton
-class GoogleAuthManager @Inject constructor(private val httpTransport: NetHttpTransport) {
+class GoogleAuthManager @Inject constructor(
+    private val httpTransport: NetHttpTransport,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+) {
     fun buildAuthorizationRequest(
         mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE
     ): AuthorizationRequest {
@@ -159,7 +164,7 @@ class GoogleAuthManager @Inject constructor(private val httpTransport: NetHttpTr
         AuthScopeMode.DRIVE_FILE -> Constants.DRIVE_FILE_SCOPES
     }
 
-    suspend fun fetchUserInfo(accessToken: String): UserInfoResult = withContext(Dispatchers.IO) {
+    suspend fun fetchUserInfo(accessToken: String): UserInfoResult = withContext(ioDispatcher) {
         try {
             val requestFactory = httpTransport.createRequestFactory { request ->
                 request.connectTimeout = Constants.HTTP_CONNECT_TIMEOUT_MS

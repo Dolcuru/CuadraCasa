@@ -54,11 +54,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +76,7 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.data.analytics.ConnectSheetsSource
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.local.AppShortcutAction
@@ -123,7 +126,6 @@ fun CuadraCasaAppRoot(
     externalSnackbarMessages: Flow<String>,
     sharedPurchaseTextFlow: StateFlow<String?>,
     sharedPurchaseImageFlow: StateFlow<Uri?>,
-    onboardingViewModel: AuthOnboardingViewModel = hiltViewModel(),
     onRequestBasicSignIn: (onAuthorized: () -> Unit) -> Unit,
     onRequestGoogleAuth: (onAuthorized: () -> Unit) -> Unit,
     onPickDriveSpreadsheet: (
@@ -132,7 +134,8 @@ fun CuadraCasaAppRoot(
     ) -> Unit,
     onRetryManualSync: () -> Unit,
     onOpenSpreadsheet: (spreadsheetId: String) -> Unit,
-    onShareSpreadsheet: (spreadsheetId: String) -> Unit
+    onShareSpreadsheet: (spreadsheetId: String) -> Unit,
+    onboardingViewModel: AuthOnboardingViewModel = hiltViewModel()
 ) {
     val uiState by onboardingViewModel.uiState.collectAsStateWithLifecycle()
     val rootBackStack = rememberNavBackStack(RootKey.Login)
@@ -166,12 +169,13 @@ fun CuadraCasaAppRoot(
     }
 
     // Mostrar Snackbar cuando el Worker pasa a SINCRONIZANDO
+    val syncingSnackbarMessage = stringResource(R.string.nav_syncing_snackbar)
     var previousSyncStatus by remember { mutableStateOf(SyncStatus.INACTIVO) }
     LaunchedEffect(syncStatus) {
         if (syncStatus == SyncStatus.SINCRONIZANDO &&
             previousSyncStatus != SyncStatus.SINCRONIZANDO
         ) {
-            snackbarHostState.showSnackbar("Sincronizando movimientos con Google Sheets…")
+            snackbarHostState.showSnackbar(syncingSnackbarMessage)
         }
         previousSyncStatus = syncStatus
     }
@@ -211,10 +215,11 @@ fun CuadraCasaAppRoot(
     }
 
     if (!uiState.isPreferencesLoaded) {
+        val loadingPreferencesDescription = stringResource(R.string.nav_loading_preferences)
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(
                 modifier = Modifier.semantics {
-                    contentDescription = "Cargando preferencias"
+                    contentDescription = loadingPreferencesDescription
                 }
             )
         }
@@ -333,11 +338,7 @@ fun CuadraCasaAppRoot(
                         onOpenManualEmail = { onboardingViewModel.openManualEmailDialog() },
                         onDismissManualEmail = onboardingViewModel::dismissManualEmailDialog,
                         onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
-                        onCreateClick = {
-                            onboardingViewModel.createSpreadsheet(
-                                onRequireReauth = onRequestGoogleAuth
-                            )
-                        }
+                        onCreateClick = onboardingViewModel::createSpreadsheet
                     )
                 }
 
@@ -354,10 +355,7 @@ fun CuadraCasaAppRoot(
                         onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
                         onPickFromDrive = { preselectedFileId ->
                             onPickDriveSpreadsheet(preselectedFileId) { pickedId ->
-                                onboardingViewModel.linkSpreadsheetById(
-                                    spreadsheetId = pickedId,
-                                    onRequireReauth = onRequestGoogleAuth
-                                )
+                                onboardingViewModel.linkSpreadsheetById(spreadsheetId = pickedId)
                             }
                         }
                     )
@@ -450,9 +448,11 @@ private fun MainTabsScaffold(
         )
     }
 
+    val currentOnShowSnackbar by rememberUpdatedState(onShowSnackbar)
+
     LaunchedEffect(Unit) {
         topBarViewModel.snackbarMessages.collect { message ->
-            onShowSnackbar(message)
+            currentOnShowSnackbar(message)
         }
     }
 
@@ -530,7 +530,7 @@ private fun MainTabsScaffold(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = "CuadraCasa",
+                                text = stringResource(R.string.app_name),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -601,7 +601,7 @@ private fun MainTabsScaffold(
                     NavigationDrawerItem(
                         label = {
                             Text(
-                                text = "Cerrar sesión",
+                                text = stringResource(R.string.common_sign_out),
                                 color = MaterialTheme.colorScheme.error
                             )
                         },
@@ -636,7 +636,7 @@ private fun MainTabsScaffold(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Menu,
-                                contentDescription = "Abrir menú"
+                                contentDescription = stringResource(R.string.common_open_menu)
                             )
                         }
                     }
@@ -745,7 +745,6 @@ private fun MainTabsScaffold(
                 val tabEntryProvider = entryProvider<NavKey> {
                     entry<MainTabKey.Resumen> {
                         ResumenScreen(
-                            onRequireReauth = onRequireReauth,
                             onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
                             onCategoryClick = { category, month ->
                                 topBarViewModel.requestDatosCategoryFilter(category, month)
@@ -765,14 +764,12 @@ private fun MainTabsScaffold(
                     entry<MainTabKey.Registrar> {
                         NuevoGastoScreen(
                             onShowSnackbar = onShowSnackbar,
-                            onShowActionSnackbar = onShowActionSnackbar,
-                            onRequireReauth = onRequireReauth
+                            onShowActionSnackbar = onShowActionSnackbar
                         )
                     }
                     entry<MainTabKey.Presupuesto> {
                         PresupuestoScreen(
                             onShowSnackbar = onShowSnackbar,
-                            onRequireReauth = onRequireReauth,
                             onCategoryClick = { category, month ->
                                 topBarViewModel.requestDatosCategoryFilter(category, month)
                                 navigateToTab(Routes.TAB_DATOS)
@@ -784,7 +781,6 @@ private fun MainTabsScaffold(
                     entry<MainTabKey.Saldos> {
                         SaldosMovimientosScreen(
                             onShowSnackbar = onShowSnackbar,
-                            onRequireReauth = onRequireReauth,
                             onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
                             onMemberClick = { memberEmail ->
                                 topBarViewModel.requestPersonalBalanceMember(memberEmail)
@@ -795,7 +791,6 @@ private fun MainTabsScaffold(
                     }
                     entry<MainTabKey.BalancePersonal> {
                         BalancePersonalScreen(
-                            onRequireReauth = onRequireReauth,
                             onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
                             onCategoryClick = { category, period, payerEmail ->
                                 topBarViewModel.requestDatosCategoryFilter(
@@ -809,16 +804,12 @@ private fun MainTabsScaffold(
                         )
                     }
                     entry<MainTabKey.Categorias> {
-                        CategoriasScreen(
-                            onShowSnackbar = onShowSnackbar,
-                            onRequireReauth = onRequireReauth
-                        )
+                        CategoriasScreen(onShowSnackbar = onShowSnackbar)
                     }
                     entry<MainTabKey.Datos> {
                         DatosScreen(
                             onShowSnackbar = onShowSnackbar,
                             onShowActionSnackbar = onShowActionSnackbar,
-                            onRequireReauth = onRequireReauth,
                             onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
                             onNavigateToConfiguracion = {
                                 navigateToTab(Routes.TAB_CONFIGURACION)
@@ -830,10 +821,7 @@ private fun MainTabsScaffold(
                         )
                     }
                     entry<MainTabKey.Importar> {
-                        ImportarCartolaScreen(
-                            onShowSnackbar = onShowSnackbar,
-                            onRequireReauth = onRequireReauth
-                        )
+                        ImportarCartolaScreen(onShowSnackbar = onShowSnackbar)
                     }
                     entry<MainTabKey.Configuracion> {
                         ConfiguracionScreen(
@@ -841,7 +829,6 @@ private fun MainTabsScaffold(
                             spreadsheetId = spreadsheetId,
                             onOpenSpreadsheet = onOpenSpreadsheet,
                             onShowSnackbar = onShowSnackbar,
-                            onRequireReauth = onRequireReauth,
                             onPickDriveSpreadsheet = onPickDriveSpreadsheet,
                             onSignOut = onSignOut,
                             onResetAllDataCompleted = onCompleteAppReset

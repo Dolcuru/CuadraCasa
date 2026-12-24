@@ -10,6 +10,7 @@ import cl.cuadracasa.app.data.analytics.ConnectSheetsSource
 import cl.cuadracasa.app.data.analytics.SheetsLinkMethod
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
+import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.auth.TokenRepository
 import cl.cuadracasa.app.data.auth.UserInfoResult
 import cl.cuadracasa.app.data.local.PreferencesRepository
@@ -27,18 +28,19 @@ import cl.cuadracasa.app.data.sync.SyncScheduler
 import cl.cuadracasa.app.domain.model.AppNavTab
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
+import cl.cuadracasa.app.widget.CuadraCasaWidgetUpdater
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -91,14 +93,16 @@ class AuthOnboardingViewModel @Inject constructor(
     private val syncStatusRepository: SyncStatusRepository,
     private val networkChecker: NetworkChecker,
     private val topBarStateRepository: TopBarStateRepository,
-    private val analyticsTracker: AnalyticsTracker
+    private val analyticsTracker: AnalyticsTracker,
+    private val reauthCoordinator: ReauthCoordinator,
+    private val widgetUpdater: CuadraCasaWidgetUpdater
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AuthOnboardingUiState())
     val uiState: StateFlow<AuthOnboardingUiState> = _uiState.asStateFlow()
 
-    private val _events = MutableSharedFlow<OnboardingEvent>()
-    val events: SharedFlow<OnboardingEvent> = _events.asSharedFlow()
+    private val _events = Channel<OnboardingEvent>(capacity = Channel.BUFFERED)
+    val events: Flow<OnboardingEvent> = _events.receiveAsFlow()
 
     private val authQueue = AuthResolutionQueue()
     private var pendingDrivePickerCallback: ((String) -> Unit)? = null
@@ -175,11 +179,9 @@ class AuthOnboardingViewModel @Inject constructor(
 
         val token = result.accessToken
         if (token.isNullOrBlank()) {
-            viewModelScope.launch {
-                _events.emit(
-                    OnboardingEvent.ShowSnackbar("No se obtuvo un token de acceso válido.")
-                )
-            }
+            _events.trySend(
+                OnboardingEvent.ShowSnackbar("No se obtuvo un token de acceso válido.")
+            )
             return
         }
 
@@ -208,7 +210,7 @@ class AuthOnboardingViewModel @Inject constructor(
         }
     }
 
-    fun enqueuePendingAuthCallback(callback: () -> Unit) {
+    fun enqueuePendingAuthCallback(callback: (Boolean) -> Unit) {
         authQueue.enqueue(callback)
     }
 
@@ -216,7 +218,7 @@ class AuthOnboardingViewModel @Inject constructor(
      * Registra [callback] y devuelve `true` solo si no hay ya una resolución OAuth en curso
      * (evitando lanzar dos diálogos superpuestos cuando varias pantallas reciben 401 a la vez).
      */
-    fun beginAuthResolutionIfIdle(mode: AuthScopeMode, callback: () -> Unit): Boolean {
+    fun beginAuthResolutionIfIdle(mode: AuthScopeMode, callback: (Boolean) -> Unit): Boolean {
         val started = authQueue.beginIfIdle(callback)
         if (started) {
             activeAuthScopeMode = mode
@@ -225,7 +227,7 @@ class AuthOnboardingViewModel @Inject constructor(
     }
 
     fun consumeAndRunPendingAuthCallbacks() {
-        authQueue.consumeAndRun()
+        authQueue.consumeAndRun(authorized = true)
     }
 
     fun clearPendingAuthCallbacks() {
@@ -313,7 +315,7 @@ class AuthOnboardingViewModel @Inject constructor(
                         }
                     } else {
                         _uiState.update { it.copy(isLoading = false, needsManualName = true) }
-                        _events.emit(
+                        _events.trySend(
                             OnboardingEvent.ShowSnackbar(
                                 "No pudimos obtener tu perfil de Google (403). Puedes ingresar tu nombre o reintentar."
                             )
@@ -321,7 +323,7 @@ class AuthOnboardingViewModel @Inject constructor(
                     }
                 } else {
                     _uiState.update { it.copy(isLoading = false, needsManualName = true) }
-                    _events.emit(
+                    _events.trySend(
                         OnboardingEvent.ShowSnackbar(
                             "No pudimos consultar tu perfil (${result.statusCode}). Puedes continuar ingresando tu nombre."
                         )
@@ -331,7 +333,7 @@ class AuthOnboardingViewModel @Inject constructor(
 
             is UserInfoResult.NetworkError -> {
                 _uiState.update { it.copy(isLoading = false, needsManualName = true) }
-                _events.emit(
+                _events.trySend(
                     OnboardingEvent.ShowSnackbar(
                         "Error de red al consultar tu perfil. Puedes continuar ingresando tu nombre."
                     )
@@ -371,7 +373,7 @@ class AuthOnboardingViewModel @Inject constructor(
                     errorMessage = null
                 )
             }
-            _events.emit(OnboardingEvent.ShowSnackbar("Correo guardado correctamente."))
+            _events.trySend(OnboardingEvent.ShowSnackbar("Correo guardado correctamente."))
         }
     }
 
@@ -379,7 +381,7 @@ class AuthOnboardingViewModel @Inject constructor(
         if (name.isBlank()) return
         viewModelScope.launch {
             preferencesRepository.saveUserName(name.trim())
-            _events.emit(OnboardingEvent.ShowSnackbar("Nombre guardado."))
+            _events.trySend(OnboardingEvent.ShowSnackbar("Nombre guardado."))
         }
     }
 
@@ -419,7 +421,7 @@ class AuthOnboardingViewModel @Inject constructor(
         _uiState.update { it.copy(linkUrl = value, errorMessage = null) }
     }
 
-    fun createSpreadsheet(onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+    fun createSpreadsheet() {
         val state = _uiState.value
         if (state.isLoading) return
         if (state.userEmail.isBlank()) {
@@ -444,22 +446,20 @@ class AuthOnboardingViewModel @Inject constructor(
         }
 
         if (!networkChecker.isOnline()) {
-            viewModelScope.launch {
-                _events.emit(
-                    OnboardingEvent.ShowSnackbar(
-                        "Necesitas conexión a internet para crear la planilla del hogar. Inténtalo cuando vuelvas a estar en línea."
-                    )
+            _events.trySend(
+                OnboardingEvent.ShowSnackbar(
+                    "Necesitas conexión a internet para crear la planilla del hogar. Inténtalo cuando vuelvas a estar en línea."
                 )
-            }
+            )
             return
         }
 
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
-                _events.emit(
+                _events.trySend(
                     OnboardingEvent.ShowSnackbar("Sesión expirada. No se pudo crear la planilla.")
                 )
             }
@@ -475,14 +475,14 @@ class AuthOnboardingViewModel @Inject constructor(
                 analyticsTracker.logSheetsLinkedSuccess(SheetsLinkMethod.CREATE)
                 _uiState.update { it.copy(isLoading = false) }
                 if (result.unsharedEmails.isNotEmpty()) {
-                    _events.emit(
+                    _events.trySend(
                         OnboardingEvent.ShowSnackbar(
                             "Planilla creada. Comparte el enlace manualmente con " +
                                 "${result.unsharedEmails.joinToString()}."
                         )
                     )
                 }
-                _events.emit(OnboardingEvent.NavigateToMain)
+                _events.trySend(OnboardingEvent.NavigateToMain)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnauthorizedException) {
@@ -498,10 +498,7 @@ class AuthOnboardingViewModel @Inject constructor(
         }
     }
 
-    fun linkSpreadsheetById(
-        spreadsheetId: String,
-        onRequireReauth: (onAuthorized: () -> Unit) -> Unit
-    ) {
+    fun linkSpreadsheetById(spreadsheetId: String) {
         val state = _uiState.value
         if (state.isLoading) return
         val cleanId = spreadsheetId.trim()
@@ -522,10 +519,10 @@ class AuthOnboardingViewModel @Inject constructor(
             )
         }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
-                _events.emit(
+                _events.trySend(
                     OnboardingEvent.ShowSnackbar(
                         "Sesión expirada. No se pudo vincular la planilla."
                     )
@@ -542,7 +539,7 @@ class AuthOnboardingViewModel @Inject constructor(
                 )
                 analyticsTracker.logSheetsLinkedSuccess(SheetsLinkMethod.LINK)
                 _uiState.update { it.copy(isLoading = false) }
-                _events.emit(OnboardingEvent.NavigateToMain)
+                _events.trySend(OnboardingEvent.NavigateToMain)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnauthorizedException) {
@@ -636,38 +633,41 @@ class AuthOnboardingViewModel @Inject constructor(
             } else {
                 preferencesRepository.clearSession()
             }
+            widgetUpdater.clearSnapshot()
             syncStatusRepository.setSyncStatus(SyncStatus.INACTIVO)
-            _events.emit(OnboardingEvent.NavigateToLogin)
-            _events.emit(OnboardingEvent.ShowSnackbar(snackbarMessage))
+            _events.trySend(OnboardingEvent.NavigateToLogin)
+            _events.trySend(OnboardingEvent.ShowSnackbar(snackbarMessage))
         }
     }
 }
 
 internal class AuthResolutionQueue {
-    private val callbacks = mutableListOf<() -> Unit>()
+    private val callbacks = mutableListOf<(Boolean) -> Unit>()
     var isInFlight: Boolean = false
         private set
 
-    fun enqueue(callback: () -> Unit) {
+    fun enqueue(callback: (Boolean) -> Unit) {
         callbacks.add(callback)
     }
 
-    fun beginIfIdle(callback: () -> Unit): Boolean {
+    fun beginIfIdle(callback: (Boolean) -> Unit): Boolean {
         callbacks.add(callback)
         if (isInFlight) return false
         isInFlight = true
         return true
     }
 
-    fun consumeAndRun() {
+    fun consumeAndRun(authorized: Boolean = true) {
         isInFlight = false
         val snapshot = callbacks.toList()
         callbacks.clear()
-        snapshot.forEach { it() }
+        snapshot.forEach { it(authorized) }
     }
 
     fun clear() {
         isInFlight = false
+        val snapshot = callbacks.toList()
         callbacks.clear()
+        snapshot.forEach { it(false) }
     }
 }

@@ -2,12 +2,14 @@ package cl.cuadracasa.app.data.remote
 
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.data.local.PreferencesRepository
+import cl.cuadracasa.app.di.IoDispatcher
 import com.google.api.client.http.GenericUrl
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.gson.JsonParser
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -15,15 +17,16 @@ data class UsdRateResult(val rate: Double?, val fromCache: Boolean, val isStaleF
 
 /**
  * Cliente para consultar el valor del dólar en https://mindicador.cl/api/dolar
- * usando NetHttpTransport en Dispatchers.IO con caché de 24h en DataStore.
+ * usando NetHttpTransport en [ioDispatcher] con caché de 24h en DataStore.
  */
 @Singleton
 class MindicadorClient @Inject constructor(
     private val httpTransport: NetHttpTransport,
-    private val preferencesRepository: PreferencesRepository
+    private val preferencesRepository: PreferencesRepository,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     suspend fun getUsdToClpRate(forceRefresh: Boolean = false): UsdRateResult =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             val now = System.currentTimeMillis()
             val cached = preferencesRepository.getUsdRateCache()
             if (!forceRefresh && cached != null &&

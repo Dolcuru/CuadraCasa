@@ -52,6 +52,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.local.db.RecurringExpenseEntity
 import cl.cuadracasa.app.domain.logic.EvaluatedRecurringExpense
@@ -96,9 +99,19 @@ internal fun DueRecurringBillsBanner(
     val first = dueItems.first()
     val amountLabel = formatRecurringAmount(first.entity)
     val subtitle = if (dueItems.size == 1) {
-        "${first.entity.descripcion} · $amountLabel (día ${first.entity.dayOfMonth})"
+        stringResource(
+            R.string.recurring_banner_subtitle_single,
+            first.entity.descripcion,
+            amountLabel,
+            first.entity.dayOfMonth
+        )
     } else {
-        "${first.entity.descripcion} · $amountLabel y ${dueItems.size - 1} más este mes"
+        stringResource(
+            R.string.recurring_banner_subtitle_multiple,
+            first.entity.descripcion,
+            amountLabel,
+            dueItems.size - 1
+        )
     }
 
     Card(
@@ -129,11 +142,11 @@ internal fun DueRecurringBillsBanner(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = if (dueItems.size == 1) {
-                            "Cuenta fija pendiente este mes"
-                        } else {
-                            "${dueItems.size} cuentas fijas pendientes este mes"
-                        },
+                        text = pluralStringResource(
+                            R.plurals.recurring_banner_due_title,
+                            dueItems.size,
+                            dueItems.size
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.semantics { heading() }
                     )
@@ -153,25 +166,25 @@ internal fun DueRecurringBillsBanner(
                     onClick = { onRegisterNow(first) },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Registrar")
+                    Text(stringResource(R.string.recurring_action_register))
                 }
                 TextButton(
                     onClick = { onEditAndPrefill(first) },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Editar")
+                    Text(stringResource(R.string.common_edit))
                 }
                 TextButton(
                     onClick = { onSkipMonth(first) },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Omitir")
+                    Text(stringResource(R.string.recurring_action_skip))
                 }
                 TextButton(
                     onClick = onOpenSheet,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Ver todas (${dueItems.size})")
+                    Text(stringResource(R.string.recurring_action_view_all, dueItems.size))
                 }
             }
         }
@@ -321,12 +334,13 @@ internal fun RecurringExpensesSheetContent(
     if (pendingDeleteItem != null) {
         AlertDialog(
             onDismissRequest = { pendingDeleteId = null },
-            title = { Text("Eliminar cuenta fija") },
+            title = { Text(stringResource(R.string.recurring_delete_title)) },
             text = {
                 Text(
-                    "Se eliminará \"${pendingDeleteItem.entity.descripcion}\" de los " +
-                        "recordatorios locales. Los movimientos ya registrados en Google " +
-                        "Sheets no se modifican."
+                    stringResource(
+                        R.string.recurring_delete_message,
+                        pendingDeleteItem.entity.descripcion
+                    )
                 )
             },
             confirmButton = {
@@ -337,7 +351,10 @@ internal fun RecurringExpensesSheetContent(
                     },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                    Text(
+                        stringResource(R.string.common_delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             },
             dismissButton = {
@@ -345,7 +362,7 @@ internal fun RecurringExpensesSheetContent(
                     onClick = { pendingDeleteId = null },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -372,7 +389,7 @@ internal fun RecurringExpensesSheetContent(
                 modifier = Modifier.size(24.dp)
             )
             Text(
-                text = "Cuentas fijas mensuales",
+                text = stringResource(R.string.recurring_sheet_title),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier
                     .weight(1f)
@@ -397,11 +414,11 @@ internal fun RecurringExpensesSheetContent(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = if (activeCount == 1) {
-                            "1 cuenta fija activa"
-                        } else {
-                            "$activeCount cuentas fijas activas"
-                        },
+                        text = pluralStringResource(
+                            R.plurals.recurring_active_count,
+                            activeCount,
+                            activeCount
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -422,7 +439,7 @@ internal fun RecurringExpensesSheetContent(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.size(6.dp))
-                    Text("Nueva")
+                    Text(stringResource(R.string.recurring_action_new))
                 }
             }
         }
@@ -435,7 +452,7 @@ internal fun RecurringExpensesSheetContent(
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
             ) {
-                Text("Registrar todas las pendientes (${dueNow.size})")
+                Text(stringResource(R.string.recurring_register_all_due, dueNow.size))
             }
         }
 
@@ -453,12 +470,11 @@ internal fun RecurringExpensesSheetContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Guarda tus cuentas fijas para registrarlas en un toque cada mes.",
+                        text = stringResource(R.string.recurring_empty_title),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "100% local en tu teléfono, sin alarmas intrusivas ni permisos " +
-                            "extra.",
+                        text = stringResource(R.string.recurring_empty_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -496,7 +512,7 @@ internal fun RecurringExpensesSheetContent(
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
         ) {
-            Text("Cerrar")
+            Text(stringResource(R.string.common_close))
         }
     }
 }
@@ -513,33 +529,34 @@ private fun RecurringExpenseCard(
 ) {
     val entity = item.entity
     val semantic = MaterialTheme.semanticColors
+    val activateA11y = stringResource(R.string.recurring_switch_activate_a11y, entity.descripcion)
     val (statusLabel, badgeBg, badgeFg) = when (item.status) {
         RecurringMonthStatus.DUE_NOW -> Triple(
-            "Pendiente",
+            stringResource(R.string.recurring_status_due),
             semantic.warningContainer,
             semantic.onWarningContainer
         )
 
         RecurringMonthStatus.UPCOMING -> Triple(
-            "Próxima · día ${entity.dayOfMonth}",
+            stringResource(R.string.recurring_status_upcoming, entity.dayOfMonth),
             MaterialTheme.colorScheme.secondaryContainer,
             MaterialTheme.colorScheme.onSecondaryContainer
         )
 
         RecurringMonthStatus.APPLIED -> Triple(
-            "Registrada",
+            stringResource(R.string.recurring_status_applied),
             semantic.positiveContainer,
             semantic.onPositiveContainer
         )
 
         RecurringMonthStatus.SKIPPED -> Triple(
-            "Omitida",
+            stringResource(R.string.recurring_status_skipped),
             MaterialTheme.colorScheme.surfaceContainerHighest,
             MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         RecurringMonthStatus.PAUSED -> Triple(
-            "Pausada",
+            stringResource(R.string.recurring_status_paused),
             MaterialTheme.colorScheme.surfaceContainerHighest,
             MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -574,8 +591,12 @@ private fun RecurringExpenseCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "${entity.categoria} · Día ${entity.dayOfMonth} · " +
-                            entity.modoReparto,
+                        text = stringResource(
+                            R.string.recurring_card_meta,
+                            entity.categoria,
+                            entity.dayOfMonth,
+                            entity.modoReparto
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -629,20 +650,20 @@ private fun RecurringExpenseCard(
                         onClick = onRegisterNow,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("Registrar")
+                        Text(stringResource(R.string.recurring_action_register))
                     }
                     OutlinedButton(
                         onClick = onEditAndPrefill,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("Editar monto")
+                        Text(stringResource(R.string.recurring_action_edit_amount))
                     }
                     if (item.status == RecurringMonthStatus.DUE_NOW) {
                         TextButton(
                             onClick = onSkipMonth,
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Text("Omitir")
+                            Text(stringResource(R.string.recurring_action_skip))
                         }
                     }
                 }
@@ -663,11 +684,15 @@ private fun RecurringExpenseCard(
                         checked = entity.isActive,
                         onCheckedChange = onToggleActive,
                         modifier = Modifier.semantics {
-                            contentDescription = "Activar ${entity.descripcion}"
+                            contentDescription = activateA11y
                         }
                     )
                     Text(
-                        text = if (entity.isActive) "Activa" else "Pausada",
+                        text = if (entity.isActive) {
+                            stringResource(R.string.recurring_status_active)
+                        } else {
+                            stringResource(R.string.recurring_status_paused)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -676,13 +701,19 @@ private fun RecurringExpenseCard(
                     IconButton(onClick = onEditDefinition) {
                         Icon(
                             imageVector = Icons.Default.Edit,
-                            contentDescription = "Editar cuenta fija ${entity.descripcion}"
+                            contentDescription = stringResource(
+                                R.string.recurring_edit_a11y,
+                                entity.descripcion
+                            )
                         )
                     }
                     IconButton(onClick = onDelete) {
                         Icon(
                             imageVector = Icons.Default.Delete,
-                            contentDescription = "Eliminar cuenta fija ${entity.descripcion}",
+                            contentDescription = stringResource(
+                                R.string.recurring_delete_a11y,
+                                entity.descripcion
+                            ),
                             tint = MaterialTheme.colorScheme.error
                         )
                     }
@@ -730,10 +761,23 @@ private fun RecurringExpenseEditorDialog(
 
     val selectedModo = ModoReparto.entries.firstOrNull { it.name == modoName }
         ?: ModoReparto.IGUALES
+    val descErrorMsg = stringResource(R.string.recurring_editor_error_desc)
+    val amountErrorMsg = stringResource(R.string.recurring_editor_error_amount)
+    val dayErrorMsg = stringResource(R.string.recurring_editor_error_day)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isEditing) "Editar cuenta fija" else "Nueva cuenta fija") },
+        title = {
+            Text(
+                stringResource(
+                    if (isEditing) {
+                        R.string.recurring_editor_title_edit
+                    } else {
+                        R.string.recurring_editor_title_new
+                    }
+                )
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -747,8 +791,10 @@ private fun RecurringExpenseEditorDialog(
                         descripcion = it
                         errorText = null
                     },
-                    label = { Text("Descripción") },
-                    placeholder = { Text("Ej: Arriendo") },
+                    label = { Text(stringResource(R.string.common_description)) },
+                    placeholder = {
+                        Text(stringResource(R.string.recurring_editor_desc_placeholder))
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth()
@@ -759,7 +805,7 @@ private fun RecurringExpenseEditorDialog(
                         montoInput = it
                         errorText = null
                     },
-                    label = "Monto mensual (CLP)",
+                    label = stringResource(R.string.recurring_editor_amount_label),
                     formatClp = true,
                     inputFilter = { raw -> raw.filter { it.isDigit() }.take(12) },
                     keyboardOptions = KeyboardOptions(
@@ -774,14 +820,14 @@ private fun RecurringExpenseEditorDialog(
                         dayInput = raw.filter { it.isDigit() }.take(2)
                         errorText = null
                     },
-                    label = { Text("Día del mes (1–31)") },
+                    label = { Text(stringResource(R.string.recurring_editor_day_label)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Number,
                         imeAction = ImeAction.Done
                     ),
                     supportingText = {
-                        Text("Si un mes tiene menos días, se ajusta al último día.")
+                        Text(stringResource(R.string.recurring_editor_day_hint))
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -793,7 +839,7 @@ private fun RecurringExpenseEditorDialog(
                         value = categoria,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Categoría") },
+                        label = { Text(stringResource(R.string.common_category)) },
                         trailingIcon = {
                             ExposedDropdownMenuDefaults.TrailingIcon(expanded = catExpanded)
                         },
@@ -829,7 +875,7 @@ private fun RecurringExpenseEditorDialog(
                             value = selectedMemberLabel,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Pagado por") },
+                            label = { Text(stringResource(R.string.common_paid_by)) },
                             trailingIcon = {
                                 ExposedDropdownMenuDefaults.TrailingIcon(expanded = payerExpanded)
                             },
@@ -854,7 +900,7 @@ private fun RecurringExpenseEditorDialog(
                     }
                 }
                 Text(
-                    text = "Reparto",
+                    text = stringResource(R.string.recurring_editor_split_heading),
                     style = MaterialTheme.typography.labelLarge
                 )
                 FlowRow(
@@ -885,14 +931,11 @@ private fun RecurringExpenseEditorDialog(
                     val monto = montoInput.toLongOrNull() ?: 0L
                     val day = dayInput.toIntOrNull() ?: 0
                     when {
-                        descripcion.isBlank() ->
-                            errorText = "Ingresa una descripción."
+                        descripcion.isBlank() -> errorText = descErrorMsg
 
-                        monto <= 0L ->
-                            errorText = "Ingresa un monto mayor a \$0."
+                        monto <= 0L -> errorText = amountErrorMsg
 
-                        day !in 1..31 ->
-                            errorText = "El día debe estar entre 1 y 31."
+                        day !in 1..31 -> errorText = dayErrorMsg
 
                         else -> onSave(
                             descripcion.trim(),
@@ -907,7 +950,7 @@ private fun RecurringExpenseEditorDialog(
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Guardar")
+                Text(stringResource(R.string.common_save))
             }
         },
         dismissButton = {
@@ -915,7 +958,7 @@ private fun RecurringExpenseEditorDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Cancelar")
+                Text(stringResource(R.string.common_cancel))
             }
         }
     )

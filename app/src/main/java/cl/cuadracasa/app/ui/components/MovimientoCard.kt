@@ -21,11 +21,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
@@ -40,6 +42,7 @@ import java.util.Locale
 fun MovimientoCard(
     movimiento: Movimiento,
     payerDisplayName: String,
+    modifier: Modifier = Modifier,
     recipientDisplayName: String? = null,
     isPending: Boolean = false,
     actionsEnabled: Boolean = true,
@@ -61,18 +64,33 @@ fun MovimientoCard(
     }
     val actorLabel = when {
         isTransferencia && !recipientDisplayName.isNullOrBlank() ->
-            "De $payerDisplayName a $recipientDisplayName"
+            stringResource(
+                R.string.movimiento_card_actor_transfer_to,
+                payerDisplayName,
+                recipientDisplayName
+            )
 
-        isTransferencia -> "De $payerDisplayName"
+        isTransferencia ->
+            stringResource(R.string.movimiento_card_actor_transfer_from, payerDisplayName)
 
-        isIngreso -> "Aportó $payerDisplayName"
+        isIngreso ->
+            stringResource(R.string.movimiento_card_actor_income, payerDisplayName)
 
-        else -> "Pagó $payerDisplayName"
+        else ->
+            stringResource(R.string.movimiento_card_actor_expense, payerDisplayName)
     }
     val modoLabel = when {
-        isTransferencia -> "Transferencia"
-        isIngreso && movimiento.modoReparto == ModoReparto.INGRESO -> "Ingreso"
-        isIngreso -> "Ingreso (${movimiento.modoReparto.sheetValue})"
+        isTransferencia -> stringResource(R.string.movimiento_card_mode_transfer)
+
+        isIngreso && movimiento.modoReparto == ModoReparto.INGRESO ->
+            stringResource(R.string.movimiento_card_mode_income)
+
+        isIngreso ->
+            stringResource(
+                R.string.movimiento_card_mode_income_with_split,
+                movimiento.modoReparto.sheetValue
+            )
+
         else -> movimiento.modoReparto.sheetValue
     }
     val hasActions = onDuplicateClick != null || onEditClick != null || onDeleteClick != null
@@ -80,13 +98,13 @@ fun MovimientoCard(
     val dateAndCurrency = if (movimiento.moneda == Moneda.USD) {
         val usdText = String.format(Locale.US, "%.2f", movimiento.montoOriginal)
         val tcText = String.format(Locale.US, "%.2f", movimiento.tipoCambio)
-        "${movimiento.fecha} · US\$$usdText (TC $tcText)"
+        stringResource(R.string.movimiento_card_date_usd, movimiento.fecha, usdText, tcText)
     } else {
         movimiento.fecha
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
@@ -133,7 +151,11 @@ fun MovimientoCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "${movimiento.categoria} · $actorLabel",
+                        text = stringResource(
+                            R.string.movimiento_card_category_actor,
+                            movimiento.categoria,
+                            actorLabel
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -157,7 +179,7 @@ fun MovimientoCard(
                                 modifier = Modifier.align(Alignment.CenterVertically)
                             ) {
                                 Text(
-                                    text = "Pendiente",
+                                    text = stringResource(R.string.movimiento_card_pending_badge),
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
@@ -186,7 +208,10 @@ fun MovimientoCard(
                             IconButton(onClick = onDuplicateClick, enabled = actionsEnabled) {
                                 Icon(
                                     imageVector = CuadraCasaIcons.ContentCopy,
-                                    contentDescription = "Duplicar $itemLabel",
+                                    contentDescription = stringResource(
+                                        R.string.movimiento_card_action_duplicate,
+                                        itemLabel
+                                    ),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -195,7 +220,10 @@ fun MovimientoCard(
                             IconButton(onClick = onEditClick, enabled = actionsEnabled) {
                                 Icon(
                                     imageVector = Icons.Default.Edit,
-                                    contentDescription = "Editar $itemLabel",
+                                    contentDescription = stringResource(
+                                        R.string.movimiento_card_action_edit,
+                                        itemLabel
+                                    ),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -204,7 +232,10 @@ fun MovimientoCard(
                             IconButton(onClick = onDeleteClick, enabled = actionsEnabled) {
                                 Icon(
                                     imageVector = Icons.Default.Delete,
-                                    contentDescription = "Eliminar $itemLabel",
+                                    contentDescription = stringResource(
+                                        R.string.movimiento_card_action_delete,
+                                        itemLabel
+                                    ),
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(20.dp)
                                 )

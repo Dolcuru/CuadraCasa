@@ -45,7 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +53,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.ResumenCalculator
@@ -78,21 +81,40 @@ private sealed interface SettlementConfirmation {
     data class All(val transferencias: List<TransferenciaSugerida>) : SettlementConfirmation
 }
 
+private const val CONFIRM_ALL_TOKEN = "ALL"
+
 @Composable
 fun SaldosMovimientosScreen(
     onShowSnackbar: (String) -> Unit,
-    onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onNavigateToRegistrar: () -> Unit = {},
     onMemberClick: (String) -> Unit = {},
     sectionLayout: SectionLayout<SaldosSection> = SectionLayout(SaldosSection.entries),
     viewModel: SaldosMovimientosViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentOnShowSnackbar by rememberUpdatedState(onShowSnackbar)
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val isExpanded = rememberIsExpandedWidth()
-    var pendingConfirm by remember { mutableStateOf<SettlementConfirmation?>(null) }
+    var pendingConfirmToken by rememberSaveable { mutableStateOf<String?>(null) }
+    val pendingConfirm: SettlementConfirmation? = when (val token = pendingConfirmToken) {
+        null -> null
+
+        CONFIRM_ALL_TOKEN ->
+            uiState.actionableTransfers
+                .takeIf { it.isNotEmpty() }
+                ?.let(SettlementConfirmation::All)
+
+        else ->
+            uiState.actionableTransfers
+                .firstOrNull { settlementKey(it.deudor, it.acreedor, it.montoClp) == token }
+                ?.let(SettlementConfirmation::Single)
+    }
     var showEqualSplitConfirm by rememberSaveable { mutableStateOf(false) }
+
+    val shareSubject = stringResource(R.string.saldos_share_subject)
+    val shareChooserTitle = stringResource(R.string.saldos_share_chooser_title)
+    val shareNoAppMsg = stringResource(R.string.saldos_share_no_app)
 
     val shareSettlement: () -> Unit = {
         val monthLabel = ResumenCalculator.formatMonthLabel(DateTimeUtils.currentMonthSantiago())
@@ -103,23 +125,23 @@ fun SaldosMovimientosScreen(
         )
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "CuadraCasa · Liquidación")
+            putExtra(Intent.EXTRA_SUBJECT, shareSubject)
             putExtra(Intent.EXTRA_TEXT, text)
         }
         runCatching {
-            context.startActivity(Intent.createChooser(sendIntent, "Compartir liquidación"))
+            context.startActivity(Intent.createChooser(sendIntent, shareChooserTitle))
         }.onFailure {
-            onShowSnackbar("No se encontró una app para compartir.")
+            onShowSnackbar(shareNoAppMsg)
         }
     }
 
     LaunchedEffect(Unit) {
-        viewModel.refresh(onRequireReauth, force = false)
+        viewModel.refresh(force = false)
     }
 
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { message ->
-            onShowSnackbar(message)
+            currentOnShowSnackbar(message)
         }
     }
 
@@ -130,15 +152,17 @@ fun SaldosMovimientosScreen(
                 val remitente = uiState.displayNameFor(t.deudor)
                 val receptor = uiState.displayNameFor(t.acreedor)
                 AlertDialog(
-                    onDismissRequest = { pendingConfirm = null },
-                    title = { Text("Saldar transferencia") },
+                    onDismissRequest = { pendingConfirmToken = null },
+                    title = { Text(stringResource(R.string.saldos_settle_single_title)) },
                     text = {
                         Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                             Text(
-                                text = "¿Registrar transferencia de $remitente a $receptor por " +
-                                    "${ValidationUtils.formatClp(t.montoClp)}? Se guardará en " +
-                                    "Movimientos con categoría Transferencia y se actualizarán " +
-                                    "los saldos del hogar."
+                                text = stringResource(
+                                    R.string.saldos_settle_single_message,
+                                    remitente,
+                                    receptor,
+                                    ValidationUtils.formatClp(t.montoClp)
+                                )
                             )
                         }
                     },
@@ -147,15 +171,15 @@ fun SaldosMovimientosScreen(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                 viewModel.settleTransfer(t)
-                                pendingConfirm = null
+                                pendingConfirmToken = null
                             }
                         ) {
-                            Text("Registrar pago")
+                            Text(stringResource(R.string.saldos_settle_single_confirm))
                         }
                     },
                     dismissButton = {
-                        TextButton(onClick = { pendingConfirm = null }) {
-                            Text("Cancelar")
+                        TextButton(onClick = { pendingConfirmToken = null }) {
+                            Text(stringResource(R.string.common_cancel))
                         }
                     }
                 )
@@ -164,29 +188,34 @@ fun SaldosMovimientosScreen(
             is SettlementConfirmation.All -> {
                 val totalClp = confirm.transferencias.sumOf { it.montoClp }
                 AlertDialog(
-                    onDismissRequest = { pendingConfirm = null },
-                    title = { Text("Saldar todas las deudas") },
+                    onDismissRequest = { pendingConfirmToken = null },
+                    title = { Text(stringResource(R.string.saldos_settle_all_title)) },
                     text = {
                         Column(
                             modifier = Modifier.verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val transferCountText = if (confirm.transferencias.size == 1) {
-                                "1 transferencia"
-                            } else {
-                                "${confirm.transferencias.size} transferencias"
-                            }
+                            val transferCountText = pluralStringResource(
+                                R.plurals.saldos_settle_all_transfer_count,
+                                confirm.transferencias.size,
+                                confirm.transferencias.size
+                            )
                             Text(
-                                text = "Se registrarán $transferCountText " +
-                                    "por un total de " +
-                                    "${ValidationUtils.formatClp(totalClp)}:",
+                                text = stringResource(
+                                    R.string.saldos_settle_all_intro,
+                                    transferCountText,
+                                    ValidationUtils.formatClp(totalClp)
+                                ),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             confirm.transferencias.forEach { t ->
                                 Text(
-                                    text = "• ${uiState.displayNameFor(t.deudor)} → " +
-                                        "${uiState.displayNameFor(t.acreedor)}: " +
-                                        ValidationUtils.formatClp(t.montoClp),
+                                    text = stringResource(
+                                        R.string.saldos_settle_all_item,
+                                        uiState.displayNameFor(t.deudor),
+                                        uiState.displayNameFor(t.acreedor),
+                                        ValidationUtils.formatClp(t.montoClp)
+                                    ),
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
@@ -197,15 +226,15 @@ fun SaldosMovimientosScreen(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                 viewModel.settleAllTransfers()
-                                pendingConfirm = null
+                                pendingConfirmToken = null
                             }
                         ) {
-                            Text("Saldar todas")
+                            Text(stringResource(R.string.saldos_settle_all_confirm))
                         }
                     },
                     dismissButton = {
-                        TextButton(onClick = { pendingConfirm = null }) {
-                            Text("Cancelar")
+                        TextButton(onClick = { pendingConfirmToken = null }) {
+                            Text(stringResource(R.string.common_cancel))
                         }
                     }
                 )
@@ -214,39 +243,41 @@ fun SaldosMovimientosScreen(
     }
 
     if (showEqualSplitConfirm && uiState.missingEqualSplitCount > 0) {
-        val countLabel = if (uiState.missingEqualSplitCount == 1) {
-            "1 gasto antiguo"
-        } else {
-            "${uiState.missingEqualSplitCount} gastos antiguos"
-        }
-        val membersLabel = if (uiState.activeMembersCount == 1) {
-            "1 integrante"
-        } else {
-            "${uiState.activeMembersCount} integrantes actuales"
-        }
+        val countLabel = pluralStringResource(
+            R.plurals.saldos_equal_split_old_expenses,
+            uiState.missingEqualSplitCount,
+            uiState.missingEqualSplitCount
+        )
+        val membersLabel = pluralStringResource(
+            R.plurals.saldos_equal_split_members,
+            uiState.activeMembersCount,
+            uiState.activeMembersCount
+        )
         AlertDialog(
             onDismissRequest = { showEqualSplitConfirm = false },
-            title = { Text("¿Repartir en partes iguales?") },
+            title = { Text(stringResource(R.string.saldos_equal_split_title)) },
             text = {
                 Text(
-                    text = "Se completará el detalle de reparto en partes iguales entre los " +
-                        "$membersLabel para $countLabel que no tenían detalle guardado, se " +
-                        "guardará en tu planilla de Google Sheets y se recalcularán los saldos."
+                    text = stringResource(
+                        R.string.saldos_equal_split_message,
+                        membersLabel,
+                        countLabel
+                    )
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showEqualSplitConfirm = false
-                        viewModel.applyEqualSplitFallback(onRequireReauth)
+                        viewModel.applyEqualSplitFallback()
                     }
                 ) {
-                    Text("Repartir y guardar")
+                    Text(stringResource(R.string.saldos_equal_split_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showEqualSplitConfirm = false }) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -258,7 +289,7 @@ fun SaldosMovimientosScreen(
 
     PullToRefreshBox(
         isRefreshing = uiState.isLoading && !isInitialLoading,
-        onRefresh = { viewModel.refresh(onRequireReauth) },
+        onRefresh = { viewModel.refresh() },
         modifier = Modifier.fillMaxSize()
     ) {
         val visibleSections = sectionLayout.visibleSections
@@ -276,7 +307,7 @@ fun SaldosMovimientosScreen(
                 ) {
                     CircularProgressIndicator()
                     Text(
-                        text = "Cargando saldos y movimientos…",
+                        text = stringResource(R.string.saldos_loading),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -307,12 +338,14 @@ fun SaldosMovimientosScreen(
                                     SaldosSection.TRANSFERENCIAS -> transferenciasSectionItems(
                                         uiState = uiState,
                                         onSettleSingle = {
-                                            pendingConfirm = SettlementConfirmation.Single(it)
+                                            pendingConfirmToken = settlementKey(
+                                                it.deudor,
+                                                it.acreedor,
+                                                it.montoClp
+                                            )
                                         },
                                         onSettleAll = {
-                                            pendingConfirm = SettlementConfirmation.All(
-                                                uiState.actionableTransfers
-                                            )
+                                            pendingConfirmToken = CONFIRM_ALL_TOKEN
                                         }
                                     )
 
@@ -370,12 +403,14 @@ fun SaldosMovimientosScreen(
                             SaldosSection.TRANSFERENCIAS -> transferenciasSectionItems(
                                 uiState = uiState,
                                 onSettleSingle = {
-                                    pendingConfirm = SettlementConfirmation.Single(it)
+                                    pendingConfirmToken = settlementKey(
+                                        it.deudor,
+                                        it.acreedor,
+                                        it.montoClp
+                                    )
                                 },
                                 onSettleAll = {
-                                    pendingConfirm = SettlementConfirmation.All(
-                                        uiState.actionableTransfers
-                                    )
+                                    pendingConfirmToken = CONFIRM_ALL_TOKEN
                                 }
                             )
 
@@ -411,7 +446,7 @@ private fun LazyListScope.saldosHeaderItems(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Liquidación del hogar",
+                text = stringResource(R.string.saldos_header_title),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier
                     .weight(1f)
@@ -430,7 +465,7 @@ private fun LazyListScope.saldosHeaderItems(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.size(6.dp))
-                    Text("Compartir")
+                    Text(stringResource(R.string.saldos_share_action))
                 }
             }
         }
@@ -442,11 +477,11 @@ private fun LazyListScope.saldosHeaderItems(
 
     if (uiState.missingEqualSplitCount > 0) {
         item {
-            val titleText = if (uiState.missingEqualSplitCount == 1) {
-                "1 gasto en partes iguales sin detalle"
-            } else {
-                "${uiState.missingEqualSplitCount} gastos en partes iguales sin detalle"
-            }
+            val titleText = pluralStringResource(
+                R.plurals.saldos_missing_equal_split_title,
+                uiState.missingEqualSplitCount,
+                uiState.missingEqualSplitCount
+            )
             Card(
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(
@@ -475,8 +510,7 @@ private fun LazyListScope.saldosHeaderItems(
                         )
                     }
                     Text(
-                        text = "Estos gastos antiguos no tienen detalle de reparto y no están " +
-                            "incluidos en los saldos hasta que confirmes repartirlos.",
+                        text = stringResource(R.string.saldos_missing_equal_split_body),
                         style = MaterialTheme.typography.bodySmall
                     )
                     FilledTonalButton(
@@ -495,9 +529,9 @@ private fun LazyListScope.saldosHeaderItems(
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.size(8.dp))
-                            Text("Repartiendo…")
+                            Text(stringResource(R.string.saldos_missing_equal_split_applying))
                         } else {
-                            Text("Repartir en partes iguales")
+                            Text(stringResource(R.string.saldos_missing_equal_split_action))
                         }
                     }
                 }
@@ -527,7 +561,7 @@ private fun LazyListScope.transferenciasSectionItems(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Transferencias sugeridas",
+                    text = stringResource(R.string.demo_saldos_transfers_title),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() }
                 )
@@ -542,7 +576,7 @@ private fun LazyListScope.transferenciasSectionItems(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Todo está cuadrado. No hay transferencias pendientes.",
+                            text = stringResource(R.string.saldos_all_settled),
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -573,7 +607,9 @@ private fun LazyListScope.transferenciasSectionItems(
                                     )
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                        contentDescription = "paga a",
+                                        contentDescription = stringResource(
+                                            R.string.demo_saldos_pays_to_a11y
+                                        ),
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
@@ -600,7 +636,15 @@ private fun LazyListScope.transferenciasSectionItems(
                                 shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text(if (isPending) "Pendiente" else "Saldar")
+                                Text(
+                                    stringResource(
+                                        if (isPending) {
+                                            R.string.movimiento_card_pending_badge
+                                        } else {
+                                            R.string.saldos_settle_action
+                                        }
+                                    )
+                                )
                             }
                         }
                     }
@@ -619,7 +663,10 @@ private fun LazyListScope.transferenciasSectionItems(
                                 .heightIn(min = 48.dp)
                         ) {
                             Text(
-                                text = "Saldar todas ($actionableCount)",
+                                text = stringResource(
+                                    R.string.saldos_settle_all_count,
+                                    actionableCount
+                                ),
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -638,7 +685,7 @@ private fun LazyListScope.saldosIntegrantesSectionItems(
     if (uiState.liquidacion.saldos.isNotEmpty()) {
         item(key = "saldos_integrantes_header") {
             Text(
-                text = "Saldos por integrante",
+                text = stringResource(R.string.saldos_by_member_heading),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() }
             )
@@ -672,7 +719,10 @@ private fun LazyListScope.saldosIntegrantesSectionItems(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
                                 .clickable(
-                                    onClickLabel = "Ver balance personal de $memberName",
+                                    onClickLabel = stringResource(
+                                        R.string.saldos_member_click_a11y,
+                                        memberName
+                                    ),
                                     onClick = { onMemberClick(saldo.integrante) }
                                 )
                                 .semantics(mergeDescendants = true) {}
@@ -708,15 +758,19 @@ private fun LazyListScope.saldosIntegrantesSectionItems(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Pagado: ${ValidationUtils.formatClp(saldo.pagadoClp)}",
+                                    text = stringResource(
+                                        R.string.demo_saldos_paid,
+                                        ValidationUtils.formatClp(saldo.pagadoClp)
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = "Corresponde: ${ValidationUtils.formatClp(
-                                        saldo.correspondeClp
-                                    )}",
+                                    text = stringResource(
+                                        R.string.demo_saldos_share,
+                                        ValidationUtils.formatClp(saldo.correspondeClp)
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.End,
@@ -742,7 +796,10 @@ private fun LazyListScope.movementsSectionItems(
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
         }
         Text(
-            text = "Movimientos recientes (${uiState.filteredMovimientos.size})",
+            text = stringResource(
+                R.string.saldos_recent_movements_heading,
+                uiState.filteredMovimientos.size
+            ),
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.semantics { heading() }
         )
@@ -765,16 +822,14 @@ private fun LazyListScope.movementsSectionItems(
     if (displayedMovimientos.isEmpty() && !uiState.isLoading) {
         item(key = "empty_movimientos", contentType = "empty_state") {
             val isFiltered = uiState.selectedFilter != MovimientoFilter.TODOS
-            val emptyText = when (uiState.selectedFilter) {
-                MovimientoFilter.TODOS -> "Aún no hay movimientos sincronizados en la planilla."
-
-                MovimientoFilter.GASTOS -> "No hay gastos registrados en la planilla."
-
-                MovimientoFilter.INGRESOS -> "No hay ingresos registrados en la planilla."
-
-                MovimientoFilter.TRANSFERENCIAS ->
-                    "No hay transferencias registradas en la planilla."
-            }
+            val emptyText = stringResource(
+                when (uiState.selectedFilter) {
+                    MovimientoFilter.TODOS -> R.string.saldos_empty_all
+                    MovimientoFilter.GASTOS -> R.string.saldos_empty_expenses
+                    MovimientoFilter.INGRESOS -> R.string.saldos_empty_incomes
+                    MovimientoFilter.TRANSFERENCIAS -> R.string.saldos_empty_transfers
+                }
+            )
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
@@ -802,7 +857,7 @@ private fun LazyListScope.movementsSectionItems(
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Text("Ver todos")
+                            Text(stringResource(R.string.saldos_view_all))
                         }
                     } else {
                         FilledTonalButton(
@@ -810,7 +865,7 @@ private fun LazyListScope.movementsSectionItems(
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Text("Registrar movimiento")
+                            Text(stringResource(R.string.datos_register_movement))
                         }
                     }
                 }

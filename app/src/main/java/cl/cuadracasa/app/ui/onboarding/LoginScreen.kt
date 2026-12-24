@@ -1,6 +1,7 @@
 package cl.cuadracasa.app.ui.onboarding
 
 import android.content.Intent
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -104,20 +106,25 @@ fun LoginScreen(
     if (uiState.missingScopes.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = onDismissMissingScopes,
-            title = { Text("Permisos incompletos") },
+            title = { Text(stringResource(R.string.onboarding_missing_scopes_title)) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "CuadraCasa necesita los siguientes permisos de Google para " +
-                            "funcionar:",
+                        text = stringResource(R.string.onboarding_missing_scopes_intro),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     uiState.missingScopes.forEach { scope ->
+                        val scopeDescription = googleScopeDescriptionRes(scope)?.let { resId ->
+                            stringResource(resId)
+                        } ?: stringResource(R.string.onboarding_scope_other, scope)
                         Text(
-                            text = "• ${describeGoogleScope(scope)}",
+                            text = stringResource(
+                                R.string.onboarding_missing_scopes_bullet,
+                                scopeDescription
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -131,16 +138,18 @@ fun LoginScreen(
                         onRetryMissingScopes()
                     }
                 ) {
-                    Text("Reintentar autorización")
+                    Text(stringResource(R.string.onboarding_missing_scopes_retry))
                 }
             },
             dismissButton = {
                 TextButton(onClick = onDismissMissingScopes) {
-                    Text("Cerrar")
+                    Text(stringResource(R.string.common_close))
                 }
             }
         )
     }
+
+    val loadingSessionA11y = stringResource(R.string.onboarding_login_loading_a11y)
 
     Box(
         modifier = modifier
@@ -159,20 +168,19 @@ fun LoginScreen(
         ) {
             Image(
                 painter = painterResource(id = R.drawable.ic_login_brand_mark),
-                contentDescription = "Emblema de CuadraCasa",
+                contentDescription = stringResource(R.string.onboarding_login_brand_a11y),
                 modifier = Modifier.size(if (showWelcomePreview) 72.dp else 88.dp)
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "CuadraCasa",
+                text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.semantics { heading() }
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Presupuesto familiar y gastos compartidos en tu propio Google Sheets, " +
-                    "sin claves bancarias.",
+                text = stringResource(R.string.onboarding_login_tagline),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -189,7 +197,7 @@ fun LoginScreen(
             if (uiState.isLoading) {
                 CircularProgressIndicator(
                     modifier = Modifier.semantics {
-                        contentDescription = "Cargando sesión"
+                        contentDescription = loadingSessionA11y
                     }
                 )
                 Spacer(modifier = Modifier.height(16.dp))
@@ -204,7 +212,7 @@ fun LoginScreen(
                         .fillMaxWidth()
                         .heightIn(min = 52.dp)
                 ) {
-                    Text("Iniciar sesión con Google")
+                    Text(stringResource(R.string.onboarding_login_sign_in_google))
                 }
                 if (showWelcomePreview) {
                     Spacer(modifier = Modifier.height(10.dp))
@@ -216,13 +224,12 @@ fun LoginScreen(
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
                     ) {
-                        Text("Explorar con datos de ejemplo")
+                        Text(stringResource(R.string.onboarding_login_explore_demo))
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "CuadraCasa solo ve las planillas creadas o elegidas con Google " +
-                        "Drive Picker, nunca otros archivos de tu Drive.",
+                    text = stringResource(R.string.onboarding_drive_picker_privacy_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -238,7 +245,7 @@ fun LoginScreen(
                     },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Política de Privacidad")
+                    Text(stringResource(R.string.onboarding_login_privacy_policy))
                 }
             } else {
                 // Perfil del usuario
@@ -260,7 +267,11 @@ fun LoginScreen(
                         ) {
                             Icon(Icons.Default.Person, contentDescription = null)
                             Text(
-                                text = uiState.userName.ifBlank { "Integrante conectado" },
+                                text = uiState.userName.ifBlank {
+                                    stringResource(
+                                        R.string.onboarding_login_connected_member_fallback
+                                    )
+                                },
                                 style = MaterialTheme.typography.titleMedium
                             )
                         }
@@ -272,17 +283,18 @@ fun LoginScreen(
                             )
                         } else {
                             Text(
-                                text = "Sin correo verificado. Es obligatorio para registrar " +
-                                    "gastos o vincularte.",
+                                text = stringResource(
+                                    R.string.onboarding_login_missing_email_error
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(onClick = onRetryUserInfo) {
-                                    Text("Reintentar perfil")
+                                    Text(stringResource(R.string.onboarding_login_retry_profile))
                                 }
                                 TextButton(onClick = onOpenManualEmail) {
-                                    Text("Ingresar correo")
+                                    Text(stringResource(R.string.onboarding_login_enter_email))
                                 }
                             }
                         }
@@ -291,7 +303,11 @@ fun LoginScreen(
                             OutlinedTextField(
                                 value = manualNameInput,
                                 onValueChange = { manualNameInput = it },
-                                label = { Text("Tu nombre para mostrar") },
+                                label = {
+                                    Text(
+                                        stringResource(R.string.onboarding_login_display_name_label)
+                                    )
+                                },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -299,7 +315,7 @@ fun LoginScreen(
                                 onClick = { onSaveManualName(manualNameInput) },
                                 enabled = manualNameInput.isNotBlank()
                             ) {
-                                Text("Guardar nombre")
+                                Text(stringResource(R.string.onboarding_login_save_name))
                             }
                         }
                     }
@@ -317,17 +333,16 @@ fun LoginScreen(
                     ) {
                         Text(
                             if (uiState.hasDriveAccess) {
-                                "Entrar al hogar"
+                                stringResource(R.string.onboarding_login_enter_household)
                             } else {
-                                "Autorizar Google Drive y entrar"
+                                stringResource(R.string.onboarding_login_authorize_drive_and_enter)
                             }
                         )
                     }
                     if (!uiState.hasDriveAccess) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "CuadraCasa solo ve las planillas creadas o elegidas con " +
-                                "Google Drive Picker, nunca otros archivos de tu Drive.",
+                            text = stringResource(R.string.onboarding_drive_picker_privacy_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -335,7 +350,7 @@ fun LoginScreen(
                     }
                 } else {
                     Text(
-                        text = "Vincula tu hogar",
+                        text = stringResource(R.string.onboarding_login_link_household_heading),
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -355,7 +370,7 @@ fun LoginScreen(
                             contentDescription = null,
                             modifier = Modifier.padding(end = 8.dp)
                         )
-                        Text("Crear planilla del hogar")
+                        Text(stringResource(R.string.onboarding_create_spreadsheet_title))
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -372,14 +387,13 @@ fun LoginScreen(
                             contentDescription = null,
                             modifier = Modifier.padding(end = 8.dp)
                         )
-                        Text("Vincular planilla existente")
+                        Text(stringResource(R.string.onboarding_link_spreadsheet_title))
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = "CuadraCasa solo ve las planillas creadas o elegidas con Google " +
-                            "Drive Picker, nunca otros archivos de tu Drive.",
+                        text = stringResource(R.string.onboarding_drive_picker_privacy_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -430,6 +444,12 @@ private fun WelcomePreviewCarousel(onCarouselCompleted: () -> Unit) {
             }
         }
 
+        val pageIndicatorA11y = stringResource(
+            R.string.onboarding_carousel_page_indicator_a11y,
+            pagerState.currentPage + 1,
+            3
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -441,7 +461,7 @@ private fun WelcomePreviewCarousel(onCarouselCompleted: () -> Unit) {
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDescription = "Vista previa anterior"
+                    contentDescription = stringResource(R.string.onboarding_carousel_prev_a11y)
                 )
             }
 
@@ -449,7 +469,7 @@ private fun WelcomePreviewCarousel(onCarouselCompleted: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.semantics {
-                    contentDescription = "Pantalla ${pagerState.currentPage + 1} de 3"
+                    contentDescription = pageIndicatorA11y
                 }
             ) {
                 repeat(3) { index ->
@@ -475,7 +495,7 @@ private fun WelcomePreviewCarousel(onCarouselCompleted: () -> Unit) {
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Siguiente vista previa"
+                    contentDescription = stringResource(R.string.onboarding_carousel_next_a11y)
                 )
             }
         }
@@ -512,7 +532,7 @@ private fun SummaryPreviewSlide() {
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "Resumen del hogar y 12 meses",
+                    text = stringResource(R.string.onboarding_carousel_summary_title),
                     style = MaterialTheme.typography.titleMedium
                 )
             }
@@ -532,12 +552,16 @@ private fun SummaryPreviewSlide() {
                     ) {
                         Column {
                             Text(
-                                text = "Balance neto (ejemplo)",
+                                text = stringResource(
+                                    R.string.onboarding_carousel_summary_net_label
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "+$1.138.310",
+                                text = stringResource(
+                                    R.string.onboarding_carousel_summary_net_sample
+                                ),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = semanticColors.positive
@@ -545,12 +569,16 @@ private fun SummaryPreviewSlide() {
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "Gastos (ejemplo)",
+                                text = stringResource(
+                                    R.string.onboarding_carousel_summary_expenses_label
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "$1.121.690",
+                                text = stringResource(
+                                    R.string.onboarding_carousel_summary_expenses_sample
+                                ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = semanticColors.negative
@@ -585,8 +613,7 @@ private fun SummaryPreviewSlide() {
             }
 
             Text(
-                text = "Visualiza ingresos, gastos, evolución anual, presupuestos y quién le " +
-                    "debe a quién en menos de 3 segundos.",
+                text = stringResource(R.string.onboarding_carousel_summary_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -621,7 +648,7 @@ private fun CapturePreviewSlide() {
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "Boletas y alertas 100% locales",
+                    text = stringResource(R.string.onboarding_carousel_capture_title),
                     style = MaterialTheme.typography.titleMedium
                 )
             }
@@ -646,7 +673,9 @@ private fun CapturePreviewSlide() {
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Boleta foto o PDF → comercio, monto y fecha",
+                            text = stringResource(
+                                R.string.onboarding_carousel_capture_receipt_item
+                            ),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -661,7 +690,7 @@ private fun CapturePreviewSlide() {
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Alertas opcionales de 9 bancos chilenos",
+                            text = stringResource(R.string.onboarding_carousel_capture_alerts_item),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -669,8 +698,7 @@ private fun CapturePreviewSlide() {
             }
 
             Text(
-                text = "Escanea boletas en tu teléfono (IA local + OCR) y activa alertas " +
-                    "bancarias opcionales cuando quieras, sin entregar claves.",
+                text = stringResource(R.string.onboarding_carousel_capture_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -712,7 +740,7 @@ private fun SheetsOwnershipPreviewSlide() {
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "Tus datos viven en tu Google Sheets",
+                    text = stringResource(R.string.onboarding_carousel_sheets_title),
                     style = MaterialTheme.typography.titleMedium
                 )
             }
@@ -743,8 +771,7 @@ private fun SheetsOwnershipPreviewSlide() {
             }
 
             Text(
-                text = "Sin servidores propios ni suscripciones ocultas. Comparte la misma " +
-                    "planilla con tu hogar (incluso si alguien usa iPhone o computador).",
+                text = stringResource(R.string.onboarding_carousel_sheets_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -752,18 +779,18 @@ private fun SheetsOwnershipPreviewSlide() {
     }
 }
 
-internal fun describeGoogleScope(scope: String): String {
+@StringRes
+internal fun googleScopeDescriptionRes(scope: String): Int? {
     val clean = scope.trim().lowercase()
     return when {
-        clean.contains("drive.file") ->
-            "Crear, leer y actualizar únicamente las planillas de CuadraCasa en tu Google Drive"
+        clean.contains("drive.file") -> R.string.onboarding_scope_drive_file
 
-        clean.contains("userinfo.email") || clean == "email" ->
-            "Leer tu correo electrónico para identificarte en el hogar"
+        clean.contains("userinfo.email") || clean == "email" -> R.string.onboarding_scope_email
 
-        clean.contains("userinfo.profile") || clean == "profile" ->
-            "Leer tu nombre de perfil para mostrarlo a los integrantes"
+        clean.contains(
+            "userinfo.profile"
+        ) || clean == "profile" -> R.string.onboarding_scope_profile
 
-        else -> "Permiso de Google requerido ($scope)"
+        else -> null
     }
 }

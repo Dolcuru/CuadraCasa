@@ -43,12 +43,14 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.HogarOrigen
@@ -94,12 +96,12 @@ fun CreateSpreadsheetScreen(
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text("Crear planilla del hogar") },
+                    title = { Text(stringResource(R.string.onboarding_create_spreadsheet_title)) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Volver"
+                                contentDescription = stringResource(R.string.common_back)
                             )
                         }
                     },
@@ -128,11 +130,10 @@ fun CreateSpreadsheetScreen(
             ) {
                 val cleanHouseName = uiState.houseName.trim()
                 val sheetTitlePreview = HogarOrigen.buildSpreadsheetTitle(cleanHouseName)
+                val creatingSheetA11y = stringResource(R.string.onboarding_create_loading_a11y)
 
                 Text(
-                    text = "Se creará \"$sheetTitlePreview\" en tu Google Drive con las " +
-                        "4 hojas (Movimientos, Presupuesto, Liquidación y Configuración) y se " +
-                        "compartirá como Editor con los correos ingresados.",
+                    text = stringResource(R.string.onboarding_create_intro, sheetTitlePreview),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -140,15 +141,20 @@ fun CreateSpreadsheetScreen(
                 OutlinedTextField(
                     value = uiState.houseName,
                     onValueChange = onUpdateHouseName,
-                    label = { Text("Nombre de la casa") },
-                    placeholder = { Text("Ej: Casa Viña, Depto Santiago") },
+                    label = { Text(stringResource(R.string.onboarding_create_house_name_label)) },
+                    placeholder = {
+                        Text(stringResource(R.string.onboarding_create_house_name_placeholder))
+                    },
                     singleLine = true,
                     supportingText = {
                         Text(
                             if (cleanHouseName.isNotEmpty()) {
-                                "Archivo en Google Drive: \"$sheetTitlePreview\""
+                                stringResource(
+                                    R.string.onboarding_create_house_name_preview,
+                                    sheetTitlePreview
+                                )
                             } else {
-                                "Se usará para nombrar el archivo de Google Sheets."
+                                stringResource(R.string.onboarding_create_house_name_hint)
                             }
                         )
                     },
@@ -172,25 +178,30 @@ fun CreateSpreadsheetScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "Integrante 1 (Creador)",
+                            text = stringResource(R.string.onboarding_create_creator_label),
                             style = MaterialTheme.typography.labelLarge
                         )
                         if (uiState.userEmail.isNotBlank()) {
                             Text(
-                                text = "${uiState.userName.ifBlank {
-                                    ValidationUtils.localPartOfEmail(uiState.userEmail)
-                                }} (${uiState.userEmail})",
+                                text = stringResource(
+                                    R.string.onboarding_create_creator_name_email,
+                                    uiState.userName.ifBlank {
+                                        ValidationUtils.localPartOfEmail(uiState.userEmail)
+                                    },
+                                    uiState.userEmail
+                                ),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         } else {
                             Text(
-                                text = "Debes ingresar tu correo electrónico antes de crear la " +
-                                    "planilla.",
+                                text = stringResource(
+                                    R.string.onboarding_create_creator_missing_email
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
                             TextButton(onClick = onOpenManualEmail) {
-                                Text("Ingresar mi correo")
+                                Text(stringResource(R.string.onboarding_create_enter_my_email))
                             }
                         }
                     }
@@ -202,15 +213,21 @@ fun CreateSpreadsheetScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Participantes (${1 + uiState.additionalEmails.size}/" +
-                            "${Constants.MAX_HOUSEHOLD_MEMBERS})",
+                        text = stringResource(
+                            R.string.onboarding_create_members_count,
+                            1 + uiState.additionalEmails.size,
+                            Constants.MAX_HOUSEHOLD_MEMBERS
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier
                             .weight(1f)
                             .semantics { heading() }
                     )
                     Text(
-                        text = "Hasta ${Constants.MAX_ADDITIONAL_MEMBERS} adicionales",
+                        text = stringResource(
+                            R.string.onboarding_create_members_additional_max,
+                            Constants.MAX_ADDITIONAL_MEMBERS
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -224,36 +241,64 @@ fun CreateSpreadsheetScreen(
                     val isDuplicate = normalized.isNotBlank() &&
                         (normalized == creatorEmailNormalized || (emailCounts[normalized] ?: 0) > 1)
                     val isError = invalidFormat || isDuplicate
+                    val memberNumber = index + 2
                     OutlinedTextField(
                         value = email,
                         onValueChange = { onUpdateAdditionalEmail(index, it) },
-                        label = { Text("Correo integrante ${index + 2}") },
-                        placeholder = { Text("ejemplo@correo.cl") },
+                        label = {
+                            Text(
+                                stringResource(
+                                    R.string.onboarding_create_member_email_label,
+                                    memberNumber
+                                )
+                            )
+                        },
+                        placeholder = {
+                            Text(
+                                stringResource(R.string.onboarding_create_member_email_placeholder)
+                            )
+                        },
                         singleLine = true,
                         isError = isError,
                         trailingIcon = {
                             IconButton(onClick = { onRemoveAdditionalMember(index) }) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Quitar integrante ${index + 2}"
+                                    contentDescription = stringResource(
+                                        R.string.onboarding_create_member_remove_a11y,
+                                        memberNumber
+                                    )
                                 )
                             }
                         },
                         supportingText = when {
                             invalidFormat -> {
-                                { Text("Formato de correo inválido") }
+                                {
+                                    Text(
+                                        stringResource(
+                                            R.string.onboarding_create_member_invalid_email
+                                        )
+                                    )
+                                }
                             }
 
                             isDuplicate -> {
-                                { Text("Este correo ya está agregado") }
+                                {
+                                    Text(
+                                        stringResource(
+                                            R.string.onboarding_create_member_duplicate_email
+                                        )
+                                    )
+                                }
                             }
 
                             trimmed.isNotBlank() -> {
                                 {
                                     Text(
-                                        "Nombre inicial: ${ValidationUtils.localPartOfEmail(
-                                            trimmed
-                                        )}"
+                                        stringResource(
+                                            R.string.onboarding_create_member_initial_name,
+                                            ValidationUtils.localPartOfEmail(trimmed)
+                                        )
                                     )
                                 }
                             }
@@ -289,7 +334,7 @@ fun CreateSpreadsheetScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.size(8.dp))
-                        Text("Agregar siguiente integrante")
+                        Text(stringResource(R.string.onboarding_create_add_member))
                     }
                 }
 
@@ -304,14 +349,13 @@ fun CreateSpreadsheetScreen(
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
                             .semantics {
-                                contentDescription = "Creando planilla"
+                                contentDescription = creatingSheetA11y
                             }
                     )
                 } else {
                     if (!uiState.hasDriveAccess) {
                         Text(
-                            text = "CuadraCasa solo ve las planillas creadas o elegidas con " +
-                                "Google Drive Picker, nunca otros archivos de tu Drive.",
+                            text = stringResource(R.string.onboarding_drive_picker_privacy_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -326,7 +370,7 @@ fun CreateSpreadsheetScreen(
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
                     ) {
-                        Text("Crear planilla")
+                        Text(stringResource(R.string.onboarding_create_submit))
                     }
                 }
             }

@@ -17,17 +17,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 
 @Composable
 fun ManualEmailDialog(
     message: String,
-    initialEmail: String = "",
-    initialName: String = "",
     onDismiss: () -> Unit,
-    onConfirm: (email: String, name: String) -> Unit
+    onConfirm: (email: String, name: String) -> Unit,
+    initialEmail: String = "",
+    initialName: String = ""
 ) {
     var email by rememberSaveable(initialEmail) { mutableStateOf(initialEmail) }
     var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
@@ -37,7 +39,7 @@ fun ManualEmailDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Correo del integrante") },
+        title = { Text(stringResource(R.string.dialog_manual_email_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -53,11 +55,11 @@ fun ManualEmailDialog(
                         email = it
                         showError = false
                     },
-                    label = { Text("Correo electrónico") },
+                    label = { Text(stringResource(R.string.dialog_manual_email_label)) },
                     singleLine = true,
                     isError = showError && !isEmailValid,
                     supportingText = if (showError && !isEmailValid) {
-                        { Text("Ingresa un correo electrónico válido.") }
+                        { Text(stringResource(R.string.dialog_manual_email_invalid)) }
                     } else {
                         null
                     },
@@ -67,7 +69,7 @@ fun ManualEmailDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nombre para mostrar (opcional)") },
+                    label = { Text(stringResource(R.string.dialog_manual_email_name_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -83,12 +85,12 @@ fun ManualEmailDialog(
                     }
                 }
             ) {
-                Text("Guardar")
+                Text(stringResource(R.string.common_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(stringResource(R.string.common_cancel))
             }
         }
     )

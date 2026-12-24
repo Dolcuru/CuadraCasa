@@ -1,6 +1,5 @@
 package cl.cuadracasa.app.ui.data
 
-import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,12 +48,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -63,13 +65,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ShareCompat
-import androidx.core.content.FileProvider
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.ArchiveHistoryPlanner
-import cl.cuadracasa.app.domain.logic.MovimientosCsvExporter
 import cl.cuadracasa.app.domain.logic.ResumenCalculator
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.ui.balances.MovimientoFilter
@@ -79,10 +80,6 @@ import cl.cuadracasa.app.ui.settings.formatArchiveCount
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.semanticColors
-import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private data class EditingRecord(val movimiento: Movimiento, val isPending: Boolean)
 
@@ -92,15 +89,16 @@ fun DatosScreen(
     onShowActionSnackbar: (String, String, () -> Unit) -> Unit = { msg, _, _ ->
         onShowSnackbar(msg)
     },
-    onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onDuplicateMovimiento: (Movimiento) -> Unit = {},
     onNavigateToRegistrar: () -> Unit = {},
     onNavigateToConfiguracion: () -> Unit = {},
     viewModel: DatosViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
+    val resources = LocalResources.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentOnShowSnackbar by rememberUpdatedState(onShowSnackbar)
+    val currentOnShowActionSnackbar by rememberUpdatedState(onShowActionSnackbar)
     var editingRecordUuid by rememberSaveable { mutableStateOf<String?>(null) }
     var editingRecordIsPending by rememberSaveable { mutableStateOf(false) }
     var deletingRecordUuid by rememberSaveable { mutableStateOf<String?>(null) }
@@ -134,20 +132,41 @@ fun DatosScreen(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.refresh(onRequireReauth, force = false)
+        viewModel.refresh(force = false)
     }
 
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { message ->
-            onShowSnackbar(message)
+            currentOnShowSnackbar(message)
         }
     }
 
     LaunchedEffect(Unit) {
         viewModel.undoableDeletes.collect { deleted ->
             val label = deleted.descripcion.ifBlank { deleted.categoria }
-            onShowActionSnackbar("Eliminado: $label", "Deshacer") {
+            currentOnShowActionSnackbar(
+                resources.getString(R.string.datos_deleted_snackbar, label),
+                resources.getString(R.string.common_undo)
+            ) {
                 viewModel.restoreDeletedMovimiento(deleted)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.exportedCsvFiles.collect { exported ->
+            runCatching {
+                ShareCompat.IntentBuilder(context)
+                    .setType("text/csv")
+                    .setStream(exported.uri)
+                    .setSubject(resources.getString(R.string.datos_csv_subject, exported.fileName))
+                    .setChooserTitle(resources.getString(R.string.datos_csv_chooser_title))
+                    .startChooser()
+            }.onFailure { error ->
+                val detail = error.message ?: resources.getString(R.string.datos_unknown_error)
+                currentOnShowSnackbar(
+                    resources.getString(R.string.datos_csv_share_error, detail)
+                )
             }
         }
     }
@@ -163,7 +182,7 @@ fun DatosScreen(
                 if (target.isPending) {
                     viewModel.updatePending(updated)
                 } else {
-                    viewModel.updateSynced(updated, onRequireReauth)
+                    viewModel.updateSynced(updated)
                 }
                 editingRecordUuid = null
             }
@@ -173,21 +192,26 @@ fun DatosScreen(
     deletingRecord?.let { target ->
         val mov = target.movimiento
         val titleText = mov.descripcion.ifBlank { mov.categoria }
+        val suffix = stringResource(
+            if (target.isPending) {
+                R.string.datos_delete_dialog_pending_suffix
+            } else {
+                R.string.datos_delete_dialog_synced_suffix
+            }
+        )
         AlertDialog(
             onDismissRequest = { deletingRecordUuid = null },
-            title = { Text("Eliminar registro") },
+            title = { Text(stringResource(R.string.datos_delete_dialog_title)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "¿Seguro que deseas eliminar \"$titleText\" (${ValidationUtils.formatClp(
-                            mov.montoClp
-                        )}) del ${mov.fecha}? " +
-                            if (target.isPending) {
-                                "Se eliminará de los pendientes locales."
-                            } else {
-                                "Se eliminará permanentemente de Google Sheets y se recalcularán " +
-                                    "los saldos."
-                            }
+                        stringResource(
+                            R.string.datos_delete_dialog_message,
+                            titleText,
+                            ValidationUtils.formatClp(mov.montoClp),
+                            mov.fecha,
+                            suffix
+                        )
                     )
                 }
             },
@@ -197,17 +221,20 @@ fun DatosScreen(
                         if (target.isPending) {
                             viewModel.deletePending(mov)
                         } else {
-                            viewModel.deleteSynced(mov, onRequireReauth)
+                            viewModel.deleteSynced(mov)
                         }
                         deletingRecordUuid = null
                     }
                 ) {
-                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                    Text(
+                        stringResource(R.string.common_delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deletingRecordUuid = null }) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -218,10 +245,14 @@ fun DatosScreen(
     val isInitialLoading = uiState.isLoading &&
         uiState.syncedMovimientos.isEmpty() &&
         uiState.pendingMovimientos.isEmpty()
+    val exportCsvA11y = stringResource(R.string.datos_export_csv_a11y)
+    val hideArchiveHintA11y = stringResource(R.string.datos_archive_hint_hide_a11y)
+    val searchA11y = stringResource(R.string.datos_search_a11y)
+    val savingChangesA11y = stringResource(R.string.datos_saving_changes_a11y)
 
     PullToRefreshBox(
         isRefreshing = uiState.isLoading && !isInitialLoading,
-        onRefresh = { viewModel.refresh(onRequireReauth) },
+        onRefresh = { viewModel.refresh() },
         modifier = Modifier.fillMaxSize()
     ) {
         if (isInitialLoading) {
@@ -235,7 +266,7 @@ fun DatosScreen(
                 ) {
                     CircularProgressIndicator()
                     Text(
-                        text = "Cargando registros de la planilla…",
+                        text = stringResource(R.string.datos_loading_records),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -258,39 +289,36 @@ fun DatosScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Datos y registros",
+                                    text = stringResource(R.string.datos_title),
                                     style = MaterialTheme.typography.titleLarge,
                                     modifier = Modifier.semantics { heading() }
                                 )
-                                val pendingSuffix = when (pendingList.size) {
-                                    0 -> ""
-                                    1 -> " · 1 pendiente"
-                                    else -> " · ${pendingList.size} pendientes"
-                                }
                                 Text(
-                                    text = "${syncedList.size} en planilla$pendingSuffix",
+                                    text = if (pendingList.isEmpty()) {
+                                        stringResource(
+                                            R.string.datos_in_sheet_count,
+                                            syncedList.size
+                                        )
+                                    } else {
+                                        pluralStringResource(
+                                            R.plurals.datos_in_sheet_with_pending,
+                                            pendingList.size,
+                                            syncedList.size,
+                                            pendingList.size
+                                        )
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             if (uiState.filteredCount > 0) {
                                 OutlinedButton(
-                                    onClick = {
-                                        val snapshot = uiState
-                                        coroutineScope.launch {
-                                            exportFilteredCsv(
-                                                context = context,
-                                                uiState = snapshot,
-                                                onError = onShowSnackbar
-                                            )
-                                        }
-                                    },
+                                    onClick = viewModel::exportFilteredCsv,
                                     shape = MaterialTheme.shapes.medium,
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .semantics {
-                                            contentDescription =
-                                                "Exportar movimientos filtrados a CSV"
+                                            contentDescription = exportCsvA11y
                                         }
                                 ) {
                                     Icon(
@@ -299,7 +327,7 @@ fun DatosScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("CSV")
+                                    Text(stringResource(R.string.datos_export_csv_label))
                                 }
                             }
                         }
@@ -343,11 +371,12 @@ fun DatosScreen(
                                                 .size(20.dp)
                                         )
                                         Text(
-                                            text = "Tu planilla alcanzó " +
-                                                "${formatArchiveCount(
+                                            text = stringResource(
+                                                R.string.datos_archive_hint_message,
+                                                formatArchiveCount(
                                                     Constants.ARCHIVE_RECOMMENDED_ROW_THRESHOLD
-                                                )} o más movimientos. Puedes archivar años " +
-                                                "cerrados en Ajustes.",
+                                                )
+                                            ),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.semanticColors.onWarningContainer,
                                             modifier = Modifier.weight(1f)
@@ -369,11 +398,10 @@ fun DatosScreen(
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)
                                                 .semantics {
-                                                    contentDescription =
-                                                        "Ocultar sugerencia de archivado"
+                                                    contentDescription = hideArchiveHintA11y
                                                 }
                                         ) {
-                                            Text("Ocultar")
+                                            Text(stringResource(R.string.datos_archive_hint_hide))
                                         }
                                         TextButton(
                                             onClick = onNavigateToConfiguracion,
@@ -383,7 +411,11 @@ fun DatosScreen(
                                             ),
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
-                                            Text("Ir a Ajustes")
+                                            Text(
+                                                stringResource(
+                                                    R.string.datos_archive_hint_go_settings
+                                                )
+                                            )
                                         }
                                     }
                                 }
@@ -397,7 +429,7 @@ fun DatosScreen(
                             onValueChange = viewModel::onSearchQueryChanged,
                             placeholder = {
                                 Text(
-                                    text = "Buscar movimientos…",
+                                    text = stringResource(R.string.datos_search_placeholder),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -410,7 +442,9 @@ fun DatosScreen(
                                     IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
                                         Icon(
                                             Icons.Default.Clear,
-                                            contentDescription = "Limpiar búsqueda"
+                                            contentDescription = stringResource(
+                                                R.string.datos_search_clear_a11y
+                                            )
                                         )
                                     }
                                 }
@@ -419,8 +453,7 @@ fun DatosScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .semantics {
-                                    contentDescription =
-                                        "Buscar por descripción, categoría, fecha o persona"
+                                    contentDescription = searchA11y
                                 }
                         )
                     }
@@ -454,7 +487,7 @@ fun DatosScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .semantics {
-                                        contentDescription = "Guardando cambios"
+                                        contentDescription = savingChangesA11y
                                     }
                             )
                         }
@@ -467,7 +500,10 @@ fun DatosScreen(
                     if (pendingList.isNotEmpty()) {
                         item(key = "pending_header", contentType = "section_header") {
                             Text(
-                                text = "Pendientes locales (${pendingList.size})",
+                                text = stringResource(
+                                    R.string.datos_local_pending_header,
+                                    pendingList.size
+                                ),
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.semantics { heading() }
                             )
@@ -528,11 +564,13 @@ fun DatosScreen(
                                         modifier = Modifier.size(28.dp)
                                     )
                                     Text(
-                                        text = if (hasFilters) {
-                                            "No se encontraron registros con los filtros actuales."
-                                        } else {
-                                            "Aún no hay registros en la planilla."
-                                        },
+                                        text = stringResource(
+                                            if (hasFilters) {
+                                                R.string.datos_empty_filtered
+                                            } else {
+                                                R.string.datos_empty_none
+                                            }
+                                        ),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center
@@ -543,7 +581,7 @@ fun DatosScreen(
                                             shape = MaterialTheme.shapes.medium,
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
-                                            Text("Limpiar filtros")
+                                            Text(stringResource(R.string.datos_clear_filters))
                                         }
                                     } else {
                                         FilledTonalButton(
@@ -551,7 +589,7 @@ fun DatosScreen(
                                             shape = MaterialTheme.shapes.medium,
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
-                                            Text("Registrar movimiento")
+                                            Text(stringResource(R.string.datos_register_movement))
                                         }
                                     }
                                 }
@@ -643,7 +681,11 @@ private fun DatosFilterControls(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             val activeCount = uiState.activeFilterCount
-            val filterLabel = if (activeCount > 0) "Filtros ($activeCount)" else "Filtros"
+            val filterLabel = if (activeCount > 0) {
+                stringResource(R.string.datos_filters_count_label, activeCount)
+            } else {
+                stringResource(R.string.datos_filters_label)
+            }
             FilterChip(
                 selected = expanded || activeCount > 0,
                 onClick = onToggleExpanded,
@@ -707,7 +749,7 @@ private fun DatosFilterControls(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Tipo",
+                            text = stringResource(R.string.datos_filter_type),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -728,7 +770,7 @@ private fun DatosFilterControls(
                     if (uiState.availableYears.size > 1) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Año",
+                                text = stringResource(R.string.datos_filter_year),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -740,7 +782,9 @@ private fun DatosFilterControls(
                                     FilterChip(
                                         selected = uiState.selectedYear == null,
                                         onClick = { onYearSelected(null) },
-                                        label = { Text("Todos") }
+                                        label = {
+                                            Text(stringResource(R.string.demo_mov_filter_all))
+                                        }
                                     )
                                 }
                                 items(uiState.availableYears, key = { "year_$it" }) { year ->
@@ -757,7 +801,7 @@ private fun DatosFilterControls(
                     if (uiState.availableMonths.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Mes",
+                                text = stringResource(R.string.datos_filter_month),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -769,7 +813,9 @@ private fun DatosFilterControls(
                                     FilterChip(
                                         selected = uiState.selectedMonth == null,
                                         onClick = { onMonthSelected(null) },
-                                        label = { Text("Todos") }
+                                        label = {
+                                            Text(stringResource(R.string.demo_mov_filter_all))
+                                        }
                                     )
                                 }
                                 items(uiState.availableMonths, key = { "month_$it" }) { month ->
@@ -786,7 +832,7 @@ private fun DatosFilterControls(
                     if (uiState.availablePayers.size > 1) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Persona",
+                                text = stringResource(R.string.datos_filter_person),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -798,7 +844,9 @@ private fun DatosFilterControls(
                                     FilterChip(
                                         selected = uiState.selectedPayerEmail == null,
                                         onClick = { onPayerSelected(null) },
-                                        label = { Text("Todas") }
+                                        label = {
+                                            Text(stringResource(R.string.datos_filter_all_feminine))
+                                        }
                                     )
                                 }
                                 items(
@@ -818,7 +866,7 @@ private fun DatosFilterControls(
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Orden",
+                            text = stringResource(R.string.datos_filter_sort),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -843,34 +891,55 @@ private fun DatosFilterControls(
 
 @Composable
 private fun DatosFilteredSubtotalStrip(uiState: DatosUiState, onClearFilters: () -> Unit) {
-    val countLabel = if (uiState.filteredCount == 1) {
-        "1 movimiento"
-    } else {
-        "${uiState.filteredCount} movimientos"
-    }
+    val countLabel = pluralStringResource(
+        R.plurals.datos_filtered_count,
+        uiState.filteredCount,
+        uiState.filteredCount
+    )
     val summaryText = when (uiState.selectedFilter) {
-        MovimientoFilter.GASTOS ->
-            "Total gastos: ${ValidationUtils.formatClp(uiState.filteredGastosClp)}"
+        MovimientoFilter.GASTOS -> stringResource(
+            R.string.datos_subtotal_expenses,
+            ValidationUtils.formatClp(uiState.filteredGastosClp)
+        )
 
-        MovimientoFilter.INGRESOS ->
-            "Total ingresos: ${ValidationUtils.formatClp(uiState.filteredIngresosClp)}"
+        MovimientoFilter.INGRESOS -> stringResource(
+            R.string.datos_subtotal_incomes,
+            ValidationUtils.formatClp(uiState.filteredIngresosClp)
+        )
 
-        MovimientoFilter.TRANSFERENCIAS ->
-            "Total transf.: ${ValidationUtils.formatClp(uiState.filteredTransferenciasClp)}"
+        MovimientoFilter.TRANSFERENCIAS -> stringResource(
+            R.string.datos_subtotal_transfers,
+            ValidationUtils.formatClp(uiState.filteredTransferenciasClp)
+        )
 
         MovimientoFilter.TODOS -> {
             val parts = buildList {
                 if (uiState.filteredGastosClp > 0L) {
-                    add("Gastos ${ValidationUtils.formatClp(uiState.filteredGastosClp)}")
+                    add(
+                        stringResource(
+                            R.string.datos_subtotal_part_expenses,
+                            ValidationUtils.formatClp(uiState.filteredGastosClp)
+                        )
+                    )
                 }
                 if (uiState.filteredIngresosClp > 0L) {
-                    add("Ingresos ${ValidationUtils.formatClp(uiState.filteredIngresosClp)}")
+                    add(
+                        stringResource(
+                            R.string.datos_subtotal_part_incomes,
+                            ValidationUtils.formatClp(uiState.filteredIngresosClp)
+                        )
+                    )
                 }
                 if (uiState.filteredTransferenciasClp > 0L) {
-                    add("Transf. ${ValidationUtils.formatClp(uiState.filteredTransferenciasClp)}")
+                    add(
+                        stringResource(
+                            R.string.datos_subtotal_part_transfers,
+                            ValidationUtils.formatClp(uiState.filteredTransferenciasClp)
+                        )
+                    )
                 }
             }
-            parts.joinToString(" · ").ifBlank { "Total: \$0" }
+            parts.joinToString(" · ").ifBlank { stringResource(R.string.datos_subtotal_zero) }
         }
     }
 
@@ -904,7 +973,7 @@ private fun DatosFilteredSubtotalStrip(uiState: DatosUiState, onClearFilters: ()
             }
             if (uiState.hasActiveFilters) {
                 TextButton(onClick = onClearFilters) {
-                    Text("Limpiar")
+                    Text(stringResource(R.string.datos_clear_short))
                 }
             }
         }
@@ -935,46 +1004,5 @@ private fun DailyGroupHeader(label: String, subtotal: String, isFirst: Boolean) 
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-private suspend fun exportFilteredCsv(
-    context: Context,
-    uiState: DatosUiState,
-    onError: (String) -> Unit
-) {
-    try {
-        val (fileName, csvFile) = withContext(Dispatchers.IO) {
-            val csvContent = MovimientosCsvExporter.formatCsv(
-                pendingMovimientos = uiState.filteredPending,
-                syncedMovimientos = uiState.filteredSynced,
-                displayNameFor = uiState::displayNameFor,
-                recipientDisplayNameFor = uiState::recipientDisplayNameFor
-            )
-            val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
-            exportsDir.listFiles()?.forEach { oldFile ->
-                if (oldFile.name.endsWith(".csv")) oldFile.delete()
-            }
-            val name = MovimientosCsvExporter.buildFileName(
-                uiState.selectedMonth ?: uiState.selectedYear?.toString()
-            )
-            val file = File(exportsDir, name)
-            file.writeText(csvContent, Charsets.UTF_8)
-            name to file
-        }
-
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            csvFile
-        )
-        ShareCompat.IntentBuilder(context)
-            .setType("text/csv")
-            .setStream(uri)
-            .setSubject("CuadraCasa - $fileName")
-            .setChooserTitle("Exportar movimientos CSV")
-            .startChooser()
-    } catch (e: Exception) {
-        onError("No se pudo exportar el CSV: ${e.message ?: "error desconocido"}")
     }
 }

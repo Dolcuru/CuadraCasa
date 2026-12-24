@@ -3,6 +3,7 @@ package cl.cuadracasa.app.ui.categories
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.remote.CategoriesConfig
@@ -15,14 +16,14 @@ import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -49,14 +50,15 @@ class CategoriasViewModel @Inject constructor(
     private val householdConfigRepository: HouseholdConfigRepository,
     private val sheetsRepository: SheetsRepository,
     private val preferencesRepository: PreferencesRepository,
-    private val pendingMovimientoDao: PendingMovimientoDao
+    private val pendingMovimientoDao: PendingMovimientoDao,
+    private val reauthCoordinator: ReauthCoordinator
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CategoriasUiState())
     val uiState: StateFlow<CategoriasUiState> = _uiState.asStateFlow()
 
-    private val _snackbarMessages = MutableSharedFlow<String>()
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    private val _snackbarMessages = Channel<String>(capacity = Channel.BUFFERED)
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
     private val refreshGate = RefreshGate()
 
@@ -82,12 +84,12 @@ class CategoriasViewModel @Inject constructor(
         _uiState.update { it.copy(selectedTipo = tipo) }
     }
 
-    fun loadCategories(onRequireReauth: (onAuthorized: () -> Unit) -> Unit, force: Boolean = true) {
+    fun loadCategories(force: Boolean = true) {
         if (!force && refreshGate.isFresh(householdConfigRepository.configVersion)) {
             return
         }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
                 _uiState.update {
@@ -124,7 +126,7 @@ class CategoriasViewModel @Inject constructor(
         }
     }
 
-    fun addCategory(name: String, onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+    fun addCategory(name: String) {
         val state = _uiState.value
         if (state.isSaving) return
         val clean = name.trim()
@@ -146,10 +148,10 @@ class CategoriasViewModel @Inject constructor(
         val isIngreso = state.selectedTipo == TipoMovimiento.INGRESO
         _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isSaving = false) } },
             onAuthExpired = {
-                _snackbarMessages.emit("Sesión expirada. Reautoriza para guardar categorías.")
+                emitSnackbar("Sesión expirada. Reautoriza para guardar categorías.")
             }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -173,7 +175,7 @@ class CategoriasViewModel @Inject constructor(
                         errorMessage = null
                     )
                 }
-                _snackbarMessages.emit(
+                emitSnackbar(
                     result.presupuestoSyncWarning ?: "Categoría agregada correctamente."
                 )
             } catch (e: CancellationException) {
@@ -182,16 +184,12 @@ class CategoriasViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
-                _snackbarMessages.emit("No se pudieron guardar las categorías: ${e.message}")
+                emitSnackbar("No se pudieron guardar las categorías: ${e.message}")
             }
         }
     }
 
-    fun renameCategory(
-        originalName: String,
-        newName: String,
-        onRequireReauth: (onAuthorized: () -> Unit) -> Unit
-    ) {
+    fun renameCategory(originalName: String, newName: String) {
         val state = _uiState.value
         if (state.isSaving) return
         val cleanNew = newName.trim()
@@ -244,8 +242,7 @@ class CategoriasViewModel @Inject constructor(
                         "Google Sheets. Refresca para verificar."
                 }
             },
-            successMessage = "Categoría actualizada correctamente.",
-            onRequireReauth = onRequireReauth
+            successMessage = "Categoría actualizada correctamente."
         ) { live ->
             val target = if (isExpense) live.gastos else live.ingresos
             val duplicateLive = target.any {
@@ -260,7 +257,7 @@ class CategoriasViewModel @Inject constructor(
         }
     }
 
-    fun deleteCategory(name: String, onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+    fun deleteCategory(name: String) {
         val state = _uiState.value
         if (state.isSaving) return
         if (state.activeCategories.size <= 1) {
@@ -271,8 +268,7 @@ class CategoriasViewModel @Inject constructor(
         val isExpense = state.selectedTipo == TipoMovimiento.GASTO
         saveCategoriesMutation(
             onAfterSave = { null },
-            successMessage = "Categoría eliminada correctamente.",
-            onRequireReauth = onRequireReauth
+            successMessage = "Categoría eliminada correctamente."
         ) { live ->
             val target = if (isExpense) live.gastos else live.ingresos
             require(target.size > 1) { "Debe quedar al menos una categoría." }
@@ -284,16 +280,15 @@ class CategoriasViewModel @Inject constructor(
     private fun saveCategoriesMutation(
         onAfterSave: suspend (spreadsheetId: String) -> String?,
         successMessage: String,
-        onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
         transform: (CategoriesConfig) -> CategoriesConfig
     ) {
         if (_uiState.value.isSaving) return
         _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isSaving = false) } },
             onAuthExpired = {
-                _snackbarMessages.emit("Sesión expirada. Reautoriza para guardar categorías.")
+                emitSnackbar("Sesión expirada. Reautoriza para guardar categorías.")
             }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -317,21 +312,19 @@ class CategoriasViewModel @Inject constructor(
                         errorMessage = null
                     )
                 }
-                _snackbarMessages.emit(warning ?: successMessage)
+                emitSnackbar(warning ?: successMessage)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
-                _snackbarMessages.emit("No se pudieron guardar las categorías: ${e.message}")
+                emitSnackbar("No se pudieron guardar las categorías: ${e.message}")
             }
         }
     }
 
     private fun emitSnackbar(message: String) {
-        viewModelScope.launch {
-            _snackbarMessages.emit(message)
-        }
+        _snackbarMessages.trySend(message)
     }
 }

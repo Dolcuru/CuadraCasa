@@ -51,6 +51,8 @@ import cl.cuadracasa.app.ui.theme.DarkPositiveGreen
 import cl.cuadracasa.app.ui.theme.LightColorScheme
 import cl.cuadracasa.app.ui.theme.NegativeRed
 import cl.cuadracasa.app.ui.theme.PositiveGreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val FallbackWidgetColors = ColorProviders(
     light = LightColorScheme,
@@ -66,7 +68,9 @@ class CuadraCasaWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val cachedFallback = CuadraCasaWidgetCache.read(context)
+        val cachedFallback = withContext(Dispatchers.IO) {
+            CuadraCasaWidgetCache.read(context)
+        }
         provideContent {
             val prefs = currentState<Preferences>()
             val snapshot = prefs.toWidgetSnapshotOrNull() ?: cachedFallback

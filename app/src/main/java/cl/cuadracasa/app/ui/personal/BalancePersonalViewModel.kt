@@ -2,6 +2,8 @@ package cl.cuadracasa.app.ui.personal
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cl.cuadracasa.app.core.runCatchingNonFatal
+import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
@@ -9,6 +11,7 @@ import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
+import cl.cuadracasa.app.di.DefaultDispatcher
 import cl.cuadracasa.app.domain.logic.PersonalBalanceCalculator
 import cl.cuadracasa.app.domain.logic.PersonalBalanceData
 import cl.cuadracasa.app.domain.logic.ResumenCalculator
@@ -18,10 +21,10 @@ import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
-import cl.cuadracasa.app.ui.common.runCatchingNonFatal
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -79,7 +82,10 @@ class BalancePersonalViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     pendingMovimientoDao: PendingMovimientoDao,
     private val crossTabNavigationRepository: CrossTabNavigationRepository,
-    syncStatusRepository: SyncStatusRepository
+    syncStatusRepository: SyncStatusRepository,
+    private val reauthCoordinator: ReauthCoordinator,
+    @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher =
+        Dispatchers.Default
 ) : ViewModel() {
 
     private val remoteState = MutableStateFlow(PersonalBalanceRemoteState())
@@ -149,7 +155,7 @@ class BalancePersonalViewModel @Inject constructor(
             selectedMonthDetail = selectedDetail,
             categoryMode = selection.categoryMode
         )
-    }.flowOn(Dispatchers.Default)
+    }.flowOn(defaultDispatcher)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -202,7 +208,7 @@ class BalancePersonalViewModel @Inject constructor(
                 }
         }
         viewModelScope.observeSyncCompletion(syncStatusRepository) {
-            refreshInternal(onRequireReauth = null, force = true)
+            refreshInternal(allowInteractiveReauth = false, force = true)
         }
     }
 
@@ -250,14 +256,11 @@ class BalancePersonalViewModel @Inject constructor(
         selectionState.update { it.copy(categoryMode = mode) }
     }
 
-    fun refresh(onRequireReauth: (onAuthorized: () -> Unit) -> Unit, force: Boolean = true) {
-        refreshInternal(onRequireReauth = onRequireReauth, force = force)
+    fun refresh(force: Boolean = true) {
+        refreshInternal(allowInteractiveReauth = true, force = force)
     }
 
-    private fun refreshInternal(
-        onRequireReauth: ((onAuthorized: () -> Unit) -> Unit)?,
-        force: Boolean
-    ) {
+    private fun refreshInternal(allowInteractiveReauth: Boolean, force: Boolean) {
         if (!force &&
             refreshGate.isFresh(
                 configVersion = householdConfigRepository.configVersion,
@@ -267,7 +270,7 @@ class BalancePersonalViewModel @Inject constructor(
             return
         }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = if (allowInteractiveReauth) reauthCoordinator else null,
             onBeforeRetryOrExpire = { remoteState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
                 remoteState.update {

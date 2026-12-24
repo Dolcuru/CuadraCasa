@@ -6,16 +6,20 @@ import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.core.runCatchingNonFatal
+import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
+import cl.cuadracasa.app.data.local.RecurringExpenseRepository
+import cl.cuadracasa.app.data.local.RegisterAllDueOutcome
+import cl.cuadracasa.app.data.local.RegisterRecurringOutcome
+import cl.cuadracasa.app.data.local.SaveRecurringOutcome
 import cl.cuadracasa.app.data.local.SharedPurchaseImageRepository
 import cl.cuadracasa.app.data.local.SharedPurchaseTextRepository
 import cl.cuadracasa.app.data.local.db.BankSuggestionDao
 import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
-import cl.cuadracasa.app.data.local.db.RecurringExpenseDao
-import cl.cuadracasa.app.data.local.db.RecurringExpenseEntity
 import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.MindicadorClient
@@ -25,7 +29,6 @@ import cl.cuadracasa.app.domain.logic.AmountExpressionEvaluator
 import cl.cuadracasa.app.domain.logic.BankNotificationParser
 import cl.cuadracasa.app.domain.logic.CategoryHistoryMatcher
 import cl.cuadracasa.app.domain.logic.EvaluatedRecurringExpense
-import cl.cuadracasa.app.domain.logic.RecurringExpensePlanner
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
 import cl.cuadracasa.app.domain.model.GastoPlantilla
 import cl.cuadracasa.app.domain.model.Integrante
@@ -35,25 +38,23 @@ import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
-import cl.cuadracasa.app.ui.common.runCatchingNonFatal
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.YearMonth
 import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -81,29 +82,27 @@ class NuevoGastoViewModel @Inject constructor(
     private val mindicadorClient: MindicadorClient,
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val bankSuggestionDao: BankSuggestionDao,
-    private val recurringExpenseDao: RecurringExpenseDao,
+    private val recurringExpenseRepository: RecurringExpenseRepository,
     private val sharedPurchaseTextRepository: SharedPurchaseTextRepository,
     private val sharedPurchaseImageRepository: SharedPurchaseImageRepository,
     private val receiptImageAnalyzer: ReceiptImageAnalyzer,
     private val crossTabNavigationRepository: CrossTabNavigationRepository,
-    private val syncScheduler: SyncScheduler
+    private val syncScheduler: SyncScheduler,
+    private val reauthCoordinator: ReauthCoordinator
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(NuevoGastoUiState())
     val uiState: StateFlow<NuevoGastoUiState> = _uiState.asStateFlow()
 
-    private val _snackbarMessages = MutableSharedFlow<String>()
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    private val _snackbarMessages = Channel<String>(capacity = Channel.BUFFERED)
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
-    private val _saveCompletedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val saveCompletedEvents: SharedFlow<Unit> = _saveCompletedEvents.asSharedFlow()
+    private val _saveCompletedEvents = Channel<Unit>(capacity = Channel.BUFFERED)
+    val saveCompletedEvents: Flow<Unit> = _saveCompletedEvents.receiveAsFlow()
 
     private val _recurringUndoEvents =
-        MutableSharedFlow<RecurringUndoAction>(extraBufferCapacity = 1)
-    val recurringUndoEvents: SharedFlow<RecurringUndoAction> = _recurringUndoEvents.asSharedFlow()
-
-    private var recurringObserveJob: Job? = null
-    private var activeHouseholdScopeKey: String = PreferencesRepository.LOCAL_SCOPE_KEY
+        Channel<RecurringUndoAction>(capacity = Channel.BUFFERED)
+    val recurringUndoEvents: Flow<RecurringUndoAction> = _recurringUndoEvents.receiveAsFlow()
 
     val autoPasteRequest: StateFlow<Boolean> = crossTabNavigationRepository.autoPasteRequest
 
@@ -217,20 +216,9 @@ class NuevoGastoViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            preferencesRepository.spreadsheetIdFlow
-                .distinctUntilChanged()
-                .collect { spreadsheetId ->
-                    val scopeKey = spreadsheetId?.trim().orEmpty()
-                        .ifBlank { PreferencesRepository.LOCAL_SCOPE_KEY }
-                    activeHouseholdScopeKey = scopeKey
-                    recurringObserveJob?.cancel()
-                    recurringObserveJob = viewModelScope.launch {
-                        recurringExpenseDao.observeByHousehold(scopeKey).collect { items ->
-                            val summary = RecurringExpensePlanner.evaluateForMonth(items)
-                            _uiState.update { it.copy(recurringSummary = summary) }
-                        }
-                    }
-                }
+            recurringExpenseRepository.observeSummaryForActiveHousehold().collect { summary ->
+                _uiState.update { it.copy(recurringSummary = summary) }
+            }
         }
         viewModelScope.launch {
             preferencesRepository.spreadsheetIdFlow
@@ -340,7 +328,7 @@ class NuevoGastoViewModel @Inject constructor(
             )
             if (parsed == null) {
                 _uiState.update { it.copy(isScanningReceipt = false) }
-                _snackbarMessages.emit(
+                _snackbarMessages.trySend(
                     "No se reconoció un total claro en la boleta. " +
                         "Prueba con mejor luz o ingrésalo manualmente."
                 )
@@ -397,7 +385,7 @@ class NuevoGastoViewModel @Inject constructor(
             } else {
                 ValidationUtils.formatClp(parsed.montoOriginal.roundToLong())
             }
-            _snackbarMessages.emit(
+            _snackbarMessages.trySend(
                 "Boleta detectada: ${parsed.descripcion} · $displayAmount"
             )
         }
@@ -425,7 +413,7 @@ class NuevoGastoViewModel @Inject constructor(
         )
         viewModelScope.launch {
             preferencesRepository.saveExpenseTemplate(plantilla)
-            _snackbarMessages.emit("Plantilla \"$desc\" guardada.")
+            _snackbarMessages.trySend("Plantilla \"$desc\" guardada.")
         }
     }
 
@@ -470,7 +458,7 @@ class NuevoGastoViewModel @Inject constructor(
     fun deleteTemplate(templateId: String) {
         viewModelScope.launch {
             preferencesRepository.deleteExpenseTemplate(templateId)
-            _snackbarMessages.emit("Plantilla eliminada.")
+            _snackbarMessages.trySend("Plantilla eliminada.")
         }
     }
 
@@ -611,7 +599,7 @@ class NuevoGastoViewModel @Inject constructor(
         }
     }
 
-    fun loadMembers(onRequireReauth: (onAuthorized: () -> Unit) -> Unit, force: Boolean = true) {
+    fun loadMembers(force: Boolean = true) {
         if (!userPickedDate) {
             val today = DateTimeUtils.todayIsoSantiago()
             if (_uiState.value.fechaIso != today) {
@@ -622,7 +610,7 @@ class NuevoGastoViewModel @Inject constructor(
             return
         }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoadingMembers = false) } },
             onAuthExpired = {
                 _uiState.update { it.copy(membersError = "Sesión expirada al cargar integrantes.") }
@@ -861,7 +849,7 @@ class NuevoGastoViewModel @Inject constructor(
         _uiState.update { it.copy(categoria = category, validationError = null) }
     }
 
-    fun addCategory(name: String, onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+    fun addCategory(name: String) {
         val state = _uiState.value
         if (state.isSavingCategory) return
         val clean = name.trim()
@@ -883,10 +871,10 @@ class NuevoGastoViewModel @Inject constructor(
         val isIngreso = state.tipoMovimiento == TipoMovimiento.INGRESO
         _uiState.update { it.copy(isSavingCategory = true, validationError = null) }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isSavingCategory = false) } },
             onAuthExpired = {
-                _snackbarMessages.emit("Sesión expirada. Reautoriza para guardar la categoría.")
+                _snackbarMessages.trySend("Sesión expirada. Reautoriza para guardar la categoría.")
             }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -916,7 +904,7 @@ class NuevoGastoViewModel @Inject constructor(
                         isSavingCategory = false
                     )
                 }
-                _snackbarMessages.emit(
+                _snackbarMessages.trySend(
                     result.presupuestoSyncWarning ?: "Categoría \"$clean\" agregada."
                 )
             } catch (e: CancellationException) {
@@ -925,16 +913,12 @@ class NuevoGastoViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSavingCategory = false) }
-                _snackbarMessages.emit("No se pudo guardar la categoría: ${e.message}")
+                _snackbarMessages.trySend("No se pudo guardar la categoría: ${e.message}")
             }
         }
     }
 
-    fun addMember(
-        email: String,
-        nombre: String,
-        onRequireReauth: (onAuthorized: () -> Unit) -> Unit
-    ) {
+    fun addMember(email: String, nombre: String) {
         if (_uiState.value.isSavingMember) return
         val cleanEmail = email.trim()
         val currentMembers = _uiState.value.integrantes
@@ -956,10 +940,10 @@ class NuevoGastoViewModel @Inject constructor(
 
         _uiState.update { it.copy(isSavingMember = true, validationError = null) }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isSavingMember = false) } },
             onAuthExpired = {
-                _snackbarMessages.emit("Sesión expirada. Reautoriza para agregar la persona.")
+                _snackbarMessages.trySend("Sesión expirada. Reautoriza para agregar la persona.")
             }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -1009,22 +993,20 @@ class NuevoGastoViewModel @Inject constructor(
                 } else {
                     "Persona agregada correctamente."
                 }
-                _snackbarMessages.emit(message)
+                _snackbarMessages.trySend(message)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSavingMember = false) }
-                _snackbarMessages.emit("No se pudo agregar la persona: ${e.message}")
+                _snackbarMessages.trySend("No se pudo agregar la persona: ${e.message}")
             }
         }
     }
 
     private fun emitSnackbar(message: String) {
-        viewModelScope.launch {
-            _snackbarMessages.emit(message)
-        }
+        _snackbarMessages.trySend(message)
     }
 
     fun onDescriptionChanged(value: String) {
@@ -1395,7 +1377,7 @@ class NuevoGastoViewModel @Inject constructor(
                     bankSuggestionDao.deleteById(appliedSuggestionId)
                 }
                 if (appliedRecurringExpenseId != null) {
-                    recurringExpenseDao.markApplied(
+                    recurringExpenseRepository.markApplied(
                         id = appliedRecurringExpenseId,
                         mesAnio = YearMonth.from(DateTimeUtils.todaySantiago()).toString()
                     )
@@ -1419,8 +1401,8 @@ class NuevoGastoViewModel @Inject constructor(
                 } else {
                     "Gasto guardado. Sincronización encolada."
                 }
-                _saveCompletedEvents.tryEmit(Unit)
-                _snackbarMessages.emit(message)
+                _saveCompletedEvents.trySend(Unit)
+                _snackbarMessages.trySend(message)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1559,8 +1541,8 @@ class NuevoGastoViewModel @Inject constructor(
                 } else {
                     "${entities.size} transferencias guardadas. Sincronización encolada."
                 }
-                _saveCompletedEvents.tryEmit(Unit)
-                _snackbarMessages.emit(message)
+                _saveCompletedEvents.trySend(Unit)
+                _snackbarMessages.trySend(message)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1583,64 +1565,40 @@ class NuevoGastoViewModel @Inject constructor(
         modoReparto: ModoReparto,
         pagadoPor: String
     ) {
-        val cleanDesc = descripcion.trim()
-        if (cleanDesc.isBlank()) {
-            emitSnackbar("Ingresa una descripción para la cuenta fija.")
-            return
-        }
-        if (montoClp <= 0L) {
-            emitSnackbar("Ingresa un monto válido mayor a \$0.")
-            return
-        }
-        val clampedDay = dayOfMonth.coerceIn(1, 31)
-        val safeModo = when (modoReparto) {
-            ModoReparto.IGUALES, ModoReparto.CIEN_COMUN, ModoReparto.PERSONAL -> modoReparto
-            else -> ModoReparto.IGUALES
-        }
-        val cleanCat = categoria.trim()
-            .ifBlank { _uiState.value.expenseCategories.firstOrNull() ?: "Hogar/Mantención" }
+        val fallbackCategory = _uiState.value.expenseCategories.firstOrNull() ?: "Hogar/Mantención"
         viewModelScope.launch {
-            val scopeKey = preferencesRepository.getSpreadsheetId()?.trim().orEmpty()
-                .ifBlank { activeHouseholdScopeKey }
-            val existing = existingId?.let { id ->
-                recurringExpenseDao.getByHousehold(scopeKey).firstOrNull { it.id == id }
-            }
-            val entity = RecurringExpenseEntity(
-                id = existing?.id ?: UUID.randomUUID().toString(),
-                spreadsheetId = scopeKey,
-                descripcion = cleanDesc,
-                categoria = cleanCat,
-                moneda = Moneda.CLP.code,
-                montoOriginal = montoClp.toDouble(),
-                modoReparto = safeModo.sheetValue,
-                dayOfMonth = clampedDay,
-                pagadoPor = pagadoPor.trim(),
-                lastAppliedMesAnio = existing?.lastAppliedMesAnio,
-                lastSkippedMesAnio = existing?.lastSkippedMesAnio,
-                isActive = existing?.isActive ?: true,
-                createdAt = existing?.createdAt ?: System.currentTimeMillis()
-            )
-            recurringExpenseDao.upsert(entity)
-            _snackbarMessages.emit(
-                if (existing == null) {
-                    "Cuenta fija \"$cleanDesc\" guardada."
-                } else {
-                    "Cuenta fija \"$cleanDesc\" actualizada."
+            when (
+                val outcome = recurringExpenseRepository.save(
+                    existingId = existingId,
+                    descripcion = descripcion,
+                    categoria = categoria,
+                    fallbackCategory = fallbackCategory,
+                    montoClp = montoClp,
+                    dayOfMonth = dayOfMonth,
+                    modoReparto = modoReparto,
+                    pagadoPor = pagadoPor
+                )
+            ) {
+                is SaveRecurringOutcome.ValidationError -> emitSnackbar(outcome.message)
+
+                is SaveRecurringOutcome.Saved -> {
+                    val verb = if (outcome.isUpdate) "actualizada" else "guardada"
+                    emitSnackbar("Cuenta fija \"${outcome.descripcion}\" $verb.")
                 }
-            )
+            }
         }
     }
 
     fun toggleRecurringExpenseActive(id: String, active: Boolean) {
         viewModelScope.launch {
-            recurringExpenseDao.setActive(id, active)
+            recurringExpenseRepository.setActive(id, active)
         }
     }
 
     fun deleteRecurringExpense(id: String) {
         viewModelScope.launch {
-            recurringExpenseDao.deleteById(id)
-            _snackbarMessages.emit("Cuenta fija eliminada.")
+            recurringExpenseRepository.delete(id)
+            emitSnackbar("Cuenta fija eliminada.")
         }
     }
 
@@ -1656,48 +1614,47 @@ class NuevoGastoViewModel @Inject constructor(
             }
             return
         }
-        val moneda = Moneda.fromCode(item.entity.moneda)
-        if (moneda != Moneda.CLP) {
-            prefillFromRecurringExpense(item)
-            emitSnackbar("Confirma el tipo de cambio antes de guardar esta cuenta fija en USD.")
-            return
-        }
-        val today = DateTimeUtils.todaySantiago()
-        val yearMonth = YearMonth.from(today)
-        val mesAnio = yearMonth.toString()
-        val previousApplied = item.entity.lastAppliedMesAnio
-        val pendingEntity = try {
-            RecurringExpensePlanner.buildPendingMovimiento(
-                entity = item.entity,
-                yearMonth = yearMonth,
-                integrantes = state.integrantes,
-                currentUserEmail = state.userEmail
-            )
-        } catch (e: IllegalArgumentException) {
-            emitSnackbar(e.message ?: "No se pudo registrar la cuenta fija.")
-            return
-        }
         viewModelScope.launch {
-            pendingMovimientoDao.insert(pendingEntity)
-            recurringExpenseDao.markApplied(item.entity.id, mesAnio)
-            syncScheduler.enqueueSync()
-            _saveCompletedEvents.tryEmit(Unit)
-            _recurringUndoEvents.tryEmit(
-                RecurringUndoAction.UndoRegister(
-                    message = "\"${item.entity.descripcion}\" registrada. Sincronización encolada.",
-                    entityId = item.entity.id,
-                    previousAppliedMesAnio = previousApplied,
-                    pendingUuid = pendingEntity.idUuid
+            when (
+                val outcome = recurringExpenseRepository.registerNow(
+                    item = item,
+                    integrantes = state.integrantes,
+                    userEmail = state.userEmail
                 )
-            )
+            ) {
+                RegisterRecurringOutcome.RequiresUsdConfirmation -> {
+                    prefillFromRecurringExpense(item)
+                    emitSnackbar(
+                        "Confirma el tipo de cambio antes de guardar esta cuenta fija en USD."
+                    )
+                }
+
+                is RegisterRecurringOutcome.ValidationError -> emitSnackbar(outcome.message)
+
+                is RegisterRecurringOutcome.Registered -> {
+                    _saveCompletedEvents.trySend(Unit)
+                    _recurringUndoEvents.trySend(
+                        RecurringUndoAction.UndoRegister(
+                            message = "\"${outcome.descripcion}\" registrada. " +
+                                "Sincronización encolada.",
+                            entityId = outcome.entityId,
+                            previousAppliedMesAnio = outcome.previousAppliedMesAnio,
+                            pendingUuid = outcome.pendingUuid
+                        )
+                    )
+                }
+            }
         }
     }
 
     fun undoRegisterRecurringExpense(action: RecurringUndoAction.UndoRegister) {
         viewModelScope.launch {
-            pendingMovimientoDao.deleteByUuid(action.pendingUuid)
-            recurringExpenseDao.markApplied(action.entityId, action.previousAppliedMesAnio)
-            _snackbarMessages.emit("Registro de cuenta fija deshecho.")
+            recurringExpenseRepository.undoRegister(
+                entityId = action.entityId,
+                previousAppliedMesAnio = action.previousAppliedMesAnio,
+                pendingUuid = action.pendingUuid
+            )
+            emitSnackbar("Registro de cuenta fija deshecho.")
         }
     }
 
@@ -1715,38 +1672,31 @@ class NuevoGastoViewModel @Inject constructor(
             }
             return
         }
-        val clpItems = dueItems.filter { Moneda.fromCode(it.entity.moneda) == Moneda.CLP }
-        if (clpItems.isEmpty()) {
-            prefillFromRecurringExpense(dueItems.first())
-            emitSnackbar("Confirma el tipo de cambio antes de guardar cuentas en USD.")
-            return
-        }
-        val yearMonth = YearMonth.from(DateTimeUtils.todaySantiago())
-        val mesAnio = yearMonth.toString()
-        val entities = clpItems.mapNotNull { item ->
-            runCatching {
-                RecurringExpensePlanner.buildPendingMovimiento(
-                    entity = item.entity,
-                    yearMonth = yearMonth,
-                    integrantes = state.integrantes,
-                    currentUserEmail = state.userEmail
-                )
-            }.getOrNull()
-        }
-        if (entities.isEmpty()) return
         viewModelScope.launch {
-            pendingMovimientoDao.insertAll(entities)
-            clpItems.forEach { item ->
-                recurringExpenseDao.markApplied(item.entity.id, mesAnio)
+            when (
+                val outcome = recurringExpenseRepository.registerAllDue(
+                    dueItems = dueItems,
+                    integrantes = state.integrantes,
+                    userEmail = state.userEmail
+                )
+            ) {
+                RegisterAllDueOutcome.NothingToRegister -> Unit
+
+                is RegisterAllDueOutcome.RequiresUsdConfirmation -> {
+                    prefillFromRecurringExpense(outcome.firstItem)
+                    emitSnackbar("Confirma el tipo de cambio antes de guardar cuentas en USD.")
+                }
+
+                is RegisterAllDueOutcome.Registered -> {
+                    _saveCompletedEvents.trySend(Unit)
+                    val label = if (outcome.count == 1) {
+                        "Se registró 1 cuenta fija pendiente."
+                    } else {
+                        "Se registraron ${outcome.count} cuentas fijas pendientes."
+                    }
+                    emitSnackbar(label)
+                }
             }
-            syncScheduler.enqueueSync()
-            _saveCompletedEvents.tryEmit(Unit)
-            val label = if (entities.size == 1) {
-                "Se registró 1 cuenta fija pendiente."
-            } else {
-                "Se registraron ${entities.size} cuentas fijas pendientes."
-            }
-            _snackbarMessages.emit(label)
         }
     }
 
@@ -1796,15 +1746,13 @@ class NuevoGastoViewModel @Inject constructor(
     }
 
     fun skipRecurringExpenseForMonth(item: EvaluatedRecurringExpense) {
-        val mesAnio = YearMonth.from(DateTimeUtils.todaySantiago()).toString()
-        val previousSkipped = item.entity.lastSkippedMesAnio
         viewModelScope.launch {
-            recurringExpenseDao.markSkipped(item.entity.id, mesAnio)
-            _recurringUndoEvents.tryEmit(
+            val outcome = recurringExpenseRepository.skipForMonth(item)
+            _recurringUndoEvents.trySend(
                 RecurringUndoAction.UndoSkip(
-                    message = "\"${item.entity.descripcion}\" omitida este mes.",
-                    entityId = item.entity.id,
-                    previousSkippedMesAnio = previousSkipped
+                    message = "\"${outcome.descripcion}\" omitida este mes.",
+                    entityId = outcome.entityId,
+                    previousSkippedMesAnio = outcome.previousSkippedMesAnio
                 )
             )
         }
@@ -1812,7 +1760,10 @@ class NuevoGastoViewModel @Inject constructor(
 
     fun undoSkipRecurringExpense(action: RecurringUndoAction.UndoSkip) {
         viewModelScope.launch {
-            recurringExpenseDao.markSkipped(action.entityId, action.previousSkippedMesAnio)
+            recurringExpenseRepository.undoSkip(
+                entityId = action.entityId,
+                previousSkippedMesAnio = action.previousSkippedMesAnio
+            )
         }
     }
 

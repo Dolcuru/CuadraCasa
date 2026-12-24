@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.ui.settings
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,11 +46,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.domain.model.AppLayoutConfig
 import cl.cuadracasa.app.domain.model.AppNavTab
 import cl.cuadracasa.app.domain.model.BalancePersonalSection
@@ -59,11 +63,11 @@ import cl.cuadracasa.app.domain.model.SaldosSection
 import cl.cuadracasa.app.domain.model.SectionLayout
 import cl.cuadracasa.app.ui.navigation.icon
 
-private enum class CustomizableScreenTab(val label: String) {
-    RESUMEN("Resumen"),
-    SALDOS("Saldos"),
-    PRESUPUESTO("Presupuesto"),
-    BALANCE_PERSONAL("Balance personal")
+private enum class CustomizableScreenTab(@param:StringRes val labelRes: Int) {
+    RESUMEN(R.string.top_bar_title_resumen),
+    SALDOS(R.string.top_bar_title_saldos),
+    PRESUPUESTO(R.string.top_bar_title_presupuesto),
+    BALANCE_PERSONAL(R.string.top_bar_title_balance_personal)
 }
 
 @Composable
@@ -79,16 +83,14 @@ internal fun LayoutCustomizationCard(
         layoutConfig.presupuestoSections.hidden.size +
         layoutConfig.balancePersonalSections.hidden.size
     val sectionsSubtitle = if (hiddenSectionsCount > 0) {
-        val label = if (hiddenSectionsCount ==
-            1
-        ) {
-            "1 bloque oculto"
-        } else {
-            "$hiddenSectionsCount bloques ocultos"
-        }
-        "$label · Resumen, Saldos, Presupuesto y Balance"
+        val label = pluralStringResource(
+            R.plurals.layout_hidden_blocks_count,
+            hiddenSectionsCount,
+            hiddenSectionsCount
+        )
+        stringResource(R.string.layout_sections_subtitle_hidden, label)
     } else {
-        "Resumen, Saldos, Presupuesto y Balance personal"
+        stringResource(R.string.layout_sections_subtitle_all)
     }
 
     Card(
@@ -104,13 +106,12 @@ internal fun LayoutCustomizationCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Personalización",
+                text = stringResource(R.string.layout_card_title),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() }
             )
             Text(
-                text = "Elige qué pantalla abrir primero, qué pestañas fijar en la barra " +
-                    "y el orden de la información.",
+                text = stringResource(R.string.layout_card_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -118,16 +119,19 @@ internal fun LayoutCustomizationCard(
             Spacer(modifier = Modifier.height(2.dp))
 
             CustomizationActionRow(
-                title = "Pestañas y pantalla inicial",
-                subtitle = "Inicio: ${layoutConfig.startTab.label} · " +
-                    "${layoutConfig.barTabs.size} en la barra inferior",
+                title = stringResource(R.string.layout_tabs_row_title),
+                subtitle = stringResource(
+                    R.string.layout_tabs_row_subtitle,
+                    layoutConfig.startTab.label,
+                    layoutConfig.barTabs.size
+                ),
                 onClick = onCustomizeTabsClick
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             CustomizationActionRow(
-                title = "Orden de información por pestaña",
+                title = stringResource(R.string.layout_sections_row_title),
                 subtitle = sectionsSubtitle,
                 onClick = onCustomizeSectionsClick
             )
@@ -149,7 +153,7 @@ internal fun LayoutCustomizationCard(
                                 .padding(end = 6.dp)
                                 .size(18.dp)
                         )
-                        Text("Restaurar predeterminado")
+                        Text(stringResource(R.string.layout_reset_default))
                     }
                 }
             }
@@ -230,7 +234,7 @@ internal fun TabsCustomizationSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Pestañas y pantalla inicial",
+                    text = stringResource(R.string.layout_tabs_row_title),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier
                         .weight(1f)
@@ -240,13 +244,13 @@ internal fun TabsCustomizationSheet(
                     onClick = onDismiss,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Listo")
+                    Text(stringResource(R.string.layout_done))
                 }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Pantalla al abrir la app",
+                    text = stringResource(R.string.layout_start_screen_heading),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.semantics { heading() }
                 )
@@ -285,12 +289,16 @@ internal fun TabsCustomizationSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Barra inferior (${barTabs.size} de ${AppLayoutConfig.MAX_BAR_TABS})",
+                    text = stringResource(
+                        R.string.layout_bottom_bar_heading,
+                        barTabs.size,
+                        AppLayoutConfig.MAX_BAR_TABS
+                    ),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.semantics { heading() }
                 )
                 Text(
-                    text = "Las pestañas que apagues se mueven automáticamente al menú lateral.",
+                    text = stringResource(R.string.layout_bottom_bar_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -325,8 +333,10 @@ internal fun TabsCustomizationSheet(
                 }
                 if (barTabs.size <= AppLayoutConfig.MIN_BAR_TABS) {
                     Text(
-                        text = "Mínimo ${AppLayoutConfig.MIN_BAR_TABS} pestañas en la barra " +
-                            "inferior.",
+                        text = stringResource(
+                            R.string.layout_bottom_bar_min_hint,
+                            AppLayoutConfig.MIN_BAR_TABS
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -335,7 +345,7 @@ internal fun TabsCustomizationSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Menú lateral (${drawerTabs.size})",
+                    text = stringResource(R.string.layout_drawer_heading, drawerTabs.size),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.semantics { heading() }
                 )
@@ -370,8 +380,10 @@ internal fun TabsCustomizationSheet(
                 }
                 if (barTabs.size >= AppLayoutConfig.MAX_BAR_TABS) {
                     Text(
-                        text = "Máximo ${AppLayoutConfig.MAX_BAR_TABS} pestañas en la barra " +
-                            "inferior. Quita una para fijar otra.",
+                        text = stringResource(
+                            R.string.layout_bottom_bar_max_hint,
+                            AppLayoutConfig.MAX_BAR_TABS
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -392,6 +404,14 @@ private fun TabOrderRow(
     onMoveDown: () -> Unit,
     onToggle: () -> Unit
 ) {
+    val toggleBarA11y = stringResource(
+        if (inBar) {
+            R.string.layout_remove_from_bar_a11y
+        } else {
+            R.string.layout_pin_to_bar_a11y
+        },
+        tab.label
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -422,13 +442,13 @@ private fun TabOrderRow(
         IconButton(onClick = onMoveUp, enabled = canMoveUp) {
             Icon(
                 imageVector = Icons.Default.KeyboardArrowUp,
-                contentDescription = "Subir ${tab.label}"
+                contentDescription = stringResource(R.string.layout_move_up_a11y, tab.label)
             )
         }
         IconButton(onClick = onMoveDown, enabled = canMoveDown) {
             Icon(
                 imageVector = Icons.Default.KeyboardArrowDown,
-                contentDescription = "Bajar ${tab.label}"
+                contentDescription = stringResource(R.string.layout_move_down_a11y, tab.label)
             )
         }
         Switch(
@@ -436,11 +456,7 @@ private fun TabOrderRow(
             enabled = canToggle,
             onCheckedChange = { onToggle() },
             modifier = Modifier.semantics {
-                contentDescription = if (inBar) {
-                    "Quitar ${tab.label} de la barra inferior"
-                } else {
-                    "Fijar ${tab.label} en la barra inferior"
-                }
+                contentDescription = toggleBarA11y
             }
         )
     }
@@ -486,7 +502,7 @@ internal fun SectionsCustomizationSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Orden de información",
+                    text = stringResource(R.string.layout_sections_sheet_title),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier
                         .weight(1f)
@@ -496,7 +512,7 @@ internal fun SectionsCustomizationSheet(
                     onClick = onDismiss,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Listo")
+                    Text(stringResource(R.string.layout_done))
                 }
             }
 
@@ -511,7 +527,7 @@ internal fun SectionsCustomizationSheet(
                         onClick = { selectedScreen = tab },
                         label = {
                             Text(
-                                text = tab.label,
+                                text = stringResource(tab.labelRes),
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -521,8 +537,7 @@ internal fun SectionsCustomizationSheet(
             }
 
             Text(
-                text = "Usa las flechas para elegir qué ver primero o el interruptor para " +
-                    "mostrar u ocultar cada bloque.",
+                text = stringResource(R.string.layout_sections_sheet_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -587,6 +602,14 @@ private fun <T : Enum<T>> SectionOrderList(
                 val isVisible = layout.isVisible(section)
                 val canToggle = !isVisible || visibleCount > 1
                 val sectionLabel = labelFor(section)
+                val visibilityA11y = stringResource(
+                    if (isVisible) {
+                        R.string.layout_hide_section_a11y
+                    } else {
+                        R.string.layout_show_section_a11y
+                    },
+                    sectionLabel
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -610,7 +633,10 @@ private fun <T : Enum<T>> SectionOrderList(
                     IconButton(onClick = { onMove(section, -1) }, enabled = index > 0) {
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowUp,
-                            contentDescription = "Subir $sectionLabel"
+                            contentDescription = stringResource(
+                                R.string.layout_move_up_a11y,
+                                sectionLabel
+                            )
                         )
                     }
                     IconButton(
@@ -619,7 +645,10 @@ private fun <T : Enum<T>> SectionOrderList(
                     ) {
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = "Bajar $sectionLabel"
+                            contentDescription = stringResource(
+                                R.string.layout_move_down_a11y,
+                                sectionLabel
+                            )
                         )
                     }
                     Switch(
@@ -627,11 +656,7 @@ private fun <T : Enum<T>> SectionOrderList(
                         enabled = canToggle,
                         onCheckedChange = { onToggle(section) },
                         modifier = Modifier.semantics {
-                            contentDescription = if (isVisible) {
-                                "Ocultar $sectionLabel"
-                            } else {
-                                "Mostrar $sectionLabel"
-                            }
+                            contentDescription = visibilityA11y
                         }
                     )
                 }
@@ -640,7 +665,7 @@ private fun <T : Enum<T>> SectionOrderList(
     }
     if (visibleCount <= 1) {
         Text(
-            text = "Debe quedar al menos un bloque visible en esta pestaña.",
+            text = stringResource(R.string.layout_sections_min_visible_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

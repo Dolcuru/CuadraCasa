@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +64,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -76,6 +78,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.local.ThemeMode
@@ -95,7 +98,6 @@ fun ConfiguracionScreen(
     spreadsheetId: String? = null,
     onOpenSpreadsheet: (String) -> Unit = {},
     onShowSnackbar: (String) -> Unit,
-    onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
     onPickDriveSpreadsheet: (
         preselectedFileId: String?,
         onPicked: (spreadsheetId: String) -> Unit
@@ -105,6 +107,7 @@ fun ConfiguracionScreen(
     viewModel: ConfiguracionViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentOnShowSnackbar by rememberUpdatedState(onShowSnackbar)
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val haptics = LocalHapticFeedback.current
@@ -132,13 +135,20 @@ fun ConfiguracionScreen(
     var showSectionsCustomizationSheet by rememberSaveable { mutableStateOf(false) }
     var resetConfirmationStep by rememberSaveable { mutableIntStateOf(0) }
 
+    val openPrivacyErrorMsg = stringResource(R.string.settings_open_privacy_error)
+    val openNotifErrorMsg = stringResource(R.string.settings_open_notifications_error)
+    val clipLabelLink = stringResource(R.string.settings_clip_label_link)
+    val linkCopiedMsg = stringResource(R.string.settings_link_copied)
+    val savingConfigA11y = stringResource(R.string.settings_saving_config_a11y)
+    val savingMemberA11y = stringResource(R.string.expense_saving_member_a11y)
+
     val openPrivacyPolicy: () -> Unit = {
         runCatching {
             context.startActivity(
                 Intent(Intent.ACTION_VIEW, Constants.PRIVACY_POLICY_URL.toUri())
             )
         }.onFailure {
-            onShowSnackbar("No se pudo abrir la Política de Privacidad.")
+            onShowSnackbar(openPrivacyErrorMsg)
         }
     }
     val openNotificationAccessSettings: () -> Unit = {
@@ -147,7 +157,7 @@ fun ConfiguracionScreen(
                 BankNotificationAccessHelper.createNotificationAccessSettingsIntent()
             )
         }.onFailure {
-            onShowSnackbar("No se pudo abrir la configuración de notificaciones.")
+            onShowSnackbar(openNotifErrorMsg)
         }
     }
 
@@ -169,18 +179,18 @@ fun ConfiguracionScreen(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.loadMembers(onRequireReauth, force = false)
+        viewModel.loadMembers(force = false)
     }
 
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { message ->
-            onShowSnackbar(message)
+            currentOnShowSnackbar(message)
         }
     }
 
     if (showAddDialog) {
         MemberEditorDialog(
-            title = "Agregar integrante",
+            title = stringResource(R.string.settings_add_member),
             initialName = "",
             initialEmail = "",
             existingEmails = uiState.integrantes.map { it.email },
@@ -189,8 +199,7 @@ fun ConfiguracionScreen(
             onConfirm = { nombre, email ->
                 viewModel.addMember(
                     email = email,
-                    nombre = nombre,
-                    onRequireReauth = onRequireReauth
+                    nombre = nombre
                 )
                 showAddDialog = false
             }
@@ -199,7 +208,7 @@ fun ConfiguracionScreen(
 
     editingMember?.let { member ->
         MemberEditorDialog(
-            title = "Editar integrante",
+            title = stringResource(R.string.settings_edit_member),
             initialName = member.nombre,
             initialEmail = member.email,
             existingEmails = uiState.integrantes
@@ -211,8 +220,7 @@ fun ConfiguracionScreen(
                 viewModel.updateMember(
                     originalEmail = member.email,
                     newEmail = newEmail,
-                    newNombre = newNombre,
-                    onRequireReauth = onRequireReauth
+                    newNombre = newNombre
                 )
                 editingMember = null
             }
@@ -222,28 +230,34 @@ fun ConfiguracionScreen(
     deletingMember?.let { member ->
         AlertDialog(
             onDismissRequest = { deletingMember = null },
-            title = { Text("Eliminar integrante") },
+            title = { Text(stringResource(R.string.settings_delete_member_title)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "¿Seguro que deseas quitar a ${member.displayName} (${member.email}) " +
-                            "del hogar? Los movimientos anteriores se conservarán en la planilla."
+                        stringResource(
+                            R.string.settings_delete_member_message,
+                            member.displayName,
+                            member.email
+                        )
                     )
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.removeMember(member.email, onRequireReauth)
+                        viewModel.removeMember(member.email)
                         deletingMember = null
                     }
                 ) {
-                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                    Text(
+                        stringResource(R.string.common_delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deletingMember = null }) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -257,8 +271,7 @@ fun ConfiguracionScreen(
                 showLinkHouseholdDialog = false
                 viewModel.linkNewHousehold(
                     name = nombre,
-                    spreadsheetId = pickedSpreadsheetId,
-                    onRequireReauth = onRequireReauth
+                    spreadsheetId = pickedSpreadsheetId
                 )
             }
         )
@@ -269,10 +282,7 @@ fun ConfiguracionScreen(
             onDismiss = { showCreateHouseholdDialog = false },
             onConfirm = { nombre ->
                 showCreateHouseholdDialog = false
-                viewModel.createNewHousehold(
-                    name = nombre,
-                    onRequireReauth = onRequireReauth
-                )
+                viewModel.createNewHousehold(name = nombre)
             }
         )
     }
@@ -291,13 +301,11 @@ fun ConfiguracionScreen(
     removingHousehold?.let { house ->
         AlertDialog(
             onDismissRequest = { removingHousehold = null },
-            title = { Text("Quitar casa de la lista") },
+            title = { Text(stringResource(R.string.settings_remove_household_title)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "Solo se quitará \"${house.nombre}\" de la lista en esta app. " +
-                            "Tu planilla en Google Drive no se eliminará y podrás volver a " +
-                            "vincularla cuando quieras."
+                        stringResource(R.string.settings_remove_household_message, house.nombre)
                     )
                 }
             },
@@ -308,12 +316,15 @@ fun ConfiguracionScreen(
                         removingHousehold = null
                     }
                 ) {
-                    Text("Quitar", color = MaterialTheme.colorScheme.error)
+                    Text(
+                        stringResource(R.string.settings_remove_action),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { removingHousehold = null }) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -361,11 +372,10 @@ fun ConfiguracionScreen(
             onSelectCutoffYear = viewModel::onSelectArchiveCutoffYear,
             onConfirmArchive = {
                 viewModel.confirmArchiveHistory(
-                    onRequireReauth = onRequireReauth,
                     onCompleted = { haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
                 )
             },
-            onRetryAnalyze = { viewModel.openArchiveHistory(onRequireReauth) },
+            onRetryAnalyze = viewModel::openArchiveHistory,
             onDismiss = viewModel::dismissArchiveHistory
         )
     }
@@ -376,31 +386,29 @@ fun ConfiguracionScreen(
         }
         AlertDialog(
             onDismissRequest = { showNotificationDisclosureDialog = false },
-            title = { Text("Acceso opcional a notificaciones bancarias") },
+            title = { Text(stringResource(R.string.settings_notif_disclosure_title)) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "• 100% local en tu teléfono, sin servidores propios ni claves " +
-                            "bancarias.",
+                        text = stringResource(R.string.settings_notif_disclosure_bullet_local),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "• Solo lee alertas de los bancos que tú marques " +
-                            "($supportedBankNames). Cualquier otra notificación (mensajes, " +
-                            "correos o claves OTP) se descarta al instante.",
+                        text = stringResource(
+                            R.string.settings_notif_disclosure_bullet_banks,
+                            supportedBankNames
+                        ),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "• Apagado por defecto; puedes desactivarlo cuando quieras " +
-                            "desde aquí o en los ajustes de Android.",
+                        text = stringResource(R.string.settings_notif_disclosure_bullet_off),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "Las sugerencias se eliminan automáticamente a los 14 días y " +
-                            "nada se guarda en tu Google Sheets sin tu confirmación.",
+                        text = stringResource(R.string.settings_notif_disclosure_retention),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -408,7 +416,7 @@ fun ConfiguracionScreen(
                         onClick = openPrivacyPolicy,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("Ver Política de Privacidad")
+                        Text(stringResource(R.string.settings_notif_disclosure_privacy))
                     }
                 }
             },
@@ -421,7 +429,7 @@ fun ConfiguracionScreen(
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Continuar a Ajustes")
+                    Text(stringResource(R.string.settings_notif_disclosure_continue))
                 }
             },
             dismissButton = {
@@ -429,7 +437,7 @@ fun ConfiguracionScreen(
                     onClick = { showNotificationDisclosureDialog = false },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Ahora no")
+                    Text(stringResource(R.string.settings_notif_disclosure_later))
                 }
             }
         )
@@ -438,25 +446,23 @@ fun ConfiguracionScreen(
     if (resetConfirmationStep == 1) {
         AlertDialog(
             onDismissRequest = { resetConfirmationStep = 0 },
-            title = { Text("¿Borrar todos los datos? (1 de 2)") },
+            title = { Text(stringResource(R.string.settings_reset_step1_title)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        "Esta acción eliminará permanentemente todos los movimientos, " +
-                            "presupuestos, saldos, categorías personalizadas e integrantes de " +
-                            "la planilla vinculada, además de todos los datos y preferencias " +
-                            "locales.\n\nNo se puede deshacer."
-                    )
+                    Text(stringResource(R.string.settings_reset_step1_message))
                 }
             },
             confirmButton = {
                 TextButton(onClick = { resetConfirmationStep = 2 }) {
-                    Text("Continuar", color = MaterialTheme.colorScheme.error)
+                    Text(
+                        stringResource(R.string.settings_reset_continue),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { resetConfirmationStep = 0 }) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -465,35 +471,29 @@ fun ConfiguracionScreen(
     if (resetConfirmationStep == 2) {
         AlertDialog(
             onDismissRequest = { resetConfirmationStep = 0 },
-            title = { Text("Confirmación final (2 de 2)") },
+            title = { Text(stringResource(R.string.settings_reset_step2_title)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        "¿Estás completamente seguro? Perderás todo el historial del hogar y la " +
-                            "aplicación volverá a su estado inicial para partir desde cero."
-                    )
+                    Text(stringResource(R.string.settings_reset_step2_message))
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         resetConfirmationStep = 0
-                        viewModel.resetAllData(
-                            onRequireReauth = onRequireReauth,
-                            onResetCompleted = onResetAllDataCompleted
-                        )
+                        viewModel.resetAllData(onResetCompleted = onResetAllDataCompleted)
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError
                     )
                 ) {
-                    Text("Sí, borrar todo")
+                    Text(stringResource(R.string.settings_reset_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { resetConfirmationStep = 0 }) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -501,7 +501,7 @@ fun ConfiguracionScreen(
 
     PullToRefreshBox(
         isRefreshing = uiState.isLoading,
-        onRefresh = { viewModel.loadMembers(onRequireReauth) },
+        onRefresh = { viewModel.loadMembers() },
         modifier = Modifier.fillMaxSize()
     ) {
         AdaptiveContentContainer(maxWidth = 840.dp) {
@@ -518,9 +518,7 @@ fun ConfiguracionScreen(
                             .ifBlank { spreadsheetId.orEmpty() },
                         pendingCount = pendingCount,
                         isBusy = uiState.isSaving,
-                        onSelectHousehold = { target ->
-                            viewModel.switchHousehold(target, onRequireReauth)
-                        },
+                        onSelectHousehold = viewModel::switchHousehold,
                         onRenameHousehold = { renamingHousehold = it },
                         onRemoveHousehold = { removingHousehold = it },
                         onLinkHouseholdClick = { showLinkHouseholdDialog = true },
@@ -543,13 +541,12 @@ fun ConfiguracionScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
-                                text = "Apariencia",
+                                text = stringResource(R.string.settings_appearance_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.semantics { heading() }
                             )
                             Text(
-                                text = "Elige entre tema claro, oscuro o seguir la configuración " +
-                                    "del dispositivo.",
+                                text = stringResource(R.string.settings_appearance_subtitle),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -604,12 +601,15 @@ fun ConfiguracionScreen(
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
-                                            text = "Colores dinámicos",
+                                            text = stringResource(
+                                                R.string.settings_dynamic_color_title
+                                            ),
                                             style = MaterialTheme.typography.bodyLarge
                                         )
                                         Text(
-                                            text = "Adapta la paleta de la app a tu fondo de " +
-                                                "pantalla (Material You).",
+                                            text = stringResource(
+                                                R.string.settings_dynamic_color_subtitle
+                                            ),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -652,15 +652,14 @@ fun ConfiguracionScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
-                                    text = "Detección de compras bancarias",
+                                    text = stringResource(
+                                        R.string.bank_notification_listener_label
+                                    ),
                                     style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.semantics { heading() }
                                 )
                                 Text(
-                                    text = "Opcional y apagado por defecto. 100% local en tu " +
-                                        "teléfono, sin servidores propios ni claves bancarias: " +
-                                        "solo lee alertas de los bancos que tú marques para " +
-                                        "sugerirte rellenar un gasto.",
+                                    text = stringResource(R.string.settings_bank_notif_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -670,14 +669,20 @@ fun ConfiguracionScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "Permiso de notificaciones",
+                                        text = stringResource(
+                                            R.string.settings_bank_notif_permission_label
+                                        ),
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                     Text(
                                         text = if (hasNotificationAccess) {
-                                            "Activo"
+                                            stringResource(
+                                                R.string.settings_bank_notif_status_active
+                                            )
                                         } else {
-                                            "Desactivado"
+                                            stringResource(
+                                                R.string.settings_bank_notif_status_disabled
+                                            )
                                         },
                                         style = MaterialTheme.typography.labelLarge,
                                         color = if (hasNotificationAccess) {
@@ -708,15 +713,17 @@ fun ConfiguracionScreen(
                                     Spacer(modifier = Modifier.size(8.dp))
                                     Text(
                                         if (hasNotificationAccess) {
-                                            "Administrar permiso en Android"
+                                            stringResource(R.string.settings_bank_notif_manage)
                                         } else {
-                                            "Activar acceso a notificaciones"
+                                            stringResource(R.string.settings_bank_notif_enable)
                                         }
                                     )
                                 }
                                 HorizontalDivider()
                                 Text(
-                                    text = "Bancos a escuchar",
+                                    text = stringResource(
+                                        R.string.settings_bank_notif_banks_label
+                                    ),
                                     style = MaterialTheme.typography.labelLarge
                                 )
                                 FlowRow(
@@ -749,8 +756,9 @@ fun ConfiguracionScreen(
                                     !hasNotificationAccess
                                 ) {
                                     Text(
-                                        text = "Activa el permiso arriba para empezar a " +
-                                            "detectar compras.",
+                                        text = stringResource(
+                                            R.string.settings_bank_notif_hint_permission
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -758,8 +766,9 @@ fun ConfiguracionScreen(
                                     uiState.enabledBankIds.isEmpty()
                                 ) {
                                     Text(
-                                        text = "Selecciona al menos un banco arriba para " +
-                                            "empezar a detectar compras.",
+                                        text = stringResource(
+                                            R.string.settings_bank_notif_hint_banks
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -773,13 +782,16 @@ fun ConfiguracionScreen(
                 item {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "Integrantes del hogar",
+                            text = stringResource(R.string.settings_members_title),
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.semantics { heading() }
                         )
                         Text(
-                            text = "${uiState.integrantes.size} de " +
-                                "${Constants.MAX_HOUSEHOLD_MEMBERS} integrantes activos",
+                            text = stringResource(
+                                R.string.settings_members_count,
+                                uiState.integrantes.size,
+                                Constants.MAX_HOUSEHOLD_MEMBERS
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -792,7 +804,7 @@ fun ConfiguracionScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .semantics {
-                                    contentDescription = "Guardando configuración"
+                                    contentDescription = savingConfigA11y
                                 }
                         )
                     }
@@ -805,7 +817,7 @@ fun ConfiguracionScreen(
                 if (uiState.integrantes.isEmpty() && !uiState.isLoading) {
                     item {
                         Text(
-                            text = "No se encontraron integrantes configurados en la planilla.",
+                            text = stringResource(R.string.settings_members_empty),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -862,7 +874,7 @@ fun ConfiguracionScreen(
                                 modifier = Modifier
                                     .size(18.dp)
                                     .semantics {
-                                        contentDescription = "Guardando integrante"
+                                        contentDescription = savingMemberA11y
                                     },
                                 strokeWidth = 2.dp
                             )
@@ -875,10 +887,12 @@ fun ConfiguracionScreen(
                             Spacer(modifier = Modifier.size(8.dp))
                             Text(
                                 if (uiState.canAddMoreMembers) {
-                                    "Agregar integrante"
+                                    stringResource(R.string.settings_add_member)
                                 } else {
-                                    "Límite de ${Constants.MAX_HOUSEHOLD_MEMBERS} " +
-                                        "integrantes alcanzado"
+                                    stringResource(
+                                        R.string.settings_members_limit_reached,
+                                        Constants.MAX_HOUSEHOLD_MEMBERS
+                                    )
                                 }
                             )
                         }
@@ -901,13 +915,16 @@ fun ConfiguracionScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
-                                text = "Cuenta",
+                                text = stringResource(R.string.settings_account_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.semantics { heading() }
                             )
                             if (uiState.currentUserEmail.isNotBlank()) {
                                 Text(
-                                    text = "Sesión activa: ${uiState.currentUserEmail}",
+                                    text = stringResource(
+                                        R.string.settings_active_session,
+                                        uiState.currentUserEmail
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -935,7 +952,9 @@ fun ConfiguracionScreen(
                                         )
                                         Spacer(modifier = Modifier.size(6.dp))
                                         Text(
-                                            text = "Abrir Sheets",
+                                            text = stringResource(
+                                                R.string.settings_open_sheets_short
+                                            ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -949,12 +968,12 @@ fun ConfiguracionScreen(
                                                 clipboard.setClipEntry(
                                                     ClipEntry(
                                                         ClipData.newPlainText(
-                                                            "Enlace CuadraCasa",
+                                                            clipLabelLink,
                                                             url
                                                         )
                                                     )
                                                 )
-                                                onShowSnackbar("Enlace de la planilla copiado.")
+                                                onShowSnackbar(linkCopiedMsg)
                                             }
                                         },
                                         shape = MaterialTheme.shapes.medium,
@@ -973,7 +992,7 @@ fun ConfiguracionScreen(
                                         )
                                         Spacer(modifier = Modifier.size(6.dp))
                                         Text(
-                                            text = "Copiar enlace",
+                                            text = stringResource(R.string.settings_copy_link),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -999,14 +1018,11 @@ fun ConfiguracionScreen(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = "Estadísticas anónimas de uso",
+                                        text = stringResource(R.string.settings_analytics_title),
                                         style = MaterialTheme.typography.bodyLarge
                                     )
                                     Text(
-                                        text = "Envía solo 7 eventos anónimos de navegación " +
-                                            "(ej. paso del modo ejemplo a conectar Google Sheets " +
-                                            "o abrir la guía CSV). Nunca envía montos, " +
-                                            "comercios, correos ni IDs de planilla.",
+                                        text = stringResource(R.string.settings_analytics_subtitle),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1030,7 +1046,7 @@ fun ConfiguracionScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.size(8.dp))
-                                Text("Política de Privacidad")
+                                Text(stringResource(R.string.onboarding_login_privacy_policy))
                             }
                             OutlinedButton(
                                 onClick = { showSignOutDialog = true },
@@ -1049,7 +1065,7 @@ fun ConfiguracionScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.size(8.dp))
-                                Text("Cerrar sesión")
+                                Text(stringResource(R.string.common_sign_out))
                             }
                         }
                     }
@@ -1068,7 +1084,7 @@ fun ConfiguracionScreen(
                                 uiState.isSaving ||
                                 uiState.archiveState.isAnalyzing ||
                                 uiState.archiveState.isArchiving,
-                            onOpenArchive = { viewModel.openArchiveHistory(onRequireReauth) }
+                            onOpenArchive = viewModel::openArchiveHistory
                         )
                     }
                 }
@@ -1089,14 +1105,13 @@ fun ConfiguracionScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
-                                text = "Reiniciar aplicación",
+                                text = stringResource(R.string.settings_reset_card_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.semantics { heading() }
                             )
                             Text(
-                                text = "Borra todos los datos de la planilla y del dispositivo " +
-                                    "para partir de 0 con la aplicación.",
+                                text = stringResource(R.string.settings_reset_card_subtitle),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -1118,7 +1133,7 @@ fun ConfiguracionScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.size(8.dp))
-                                Text("Borrar todos los datos y partir de 0")
+                                Text(stringResource(R.string.settings_reset_card_button))
                             }
                         }
                     }
@@ -1151,7 +1166,11 @@ private fun MemberRow(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = if (isCurrentUser) "${member.displayName} (Tú)" else member.displayName,
+                text = if (isCurrentUser) {
+                    stringResource(R.string.settings_member_you, member.displayName)
+                } else {
+                    member.displayName
+                },
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1167,14 +1186,20 @@ private fun MemberRow(
         IconButton(onClick = onEditClick, enabled = enabled) {
             Icon(
                 imageVector = Icons.Default.Edit,
-                contentDescription = "Editar ${member.displayName}"
+                contentDescription = stringResource(
+                    R.string.movimiento_card_action_edit,
+                    member.displayName
+                )
             )
         }
         if (canDelete) {
             IconButton(onClick = onDeleteClick, enabled = enabled) {
                 Icon(
                     imageVector = Icons.Default.Delete,
-                    contentDescription = "Eliminar ${member.displayName}",
+                    contentDescription = stringResource(
+                        R.string.movimiento_card_action_delete,
+                        member.displayName
+                    ),
                     tint = MaterialTheme.colorScheme.error
                 )
             }

@@ -2,6 +2,7 @@ package cl.cuadracasa.app.data.remote
 
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.data.auth.TokenRepository
+import cl.cuadracasa.app.di.IoDispatcher
 import com.google.api.client.googleapis.json.GoogleJsonResponseException
 import com.google.api.client.http.HttpResponseException
 import com.google.api.services.drive.Drive
@@ -17,17 +18,19 @@ import com.google.api.services.sheets.v4.model.ValueRange
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
  * Helper compartido para construir clientes autenticados de Google Sheets/Drive,
- * ejecutar llamadas en [Dispatchers.IO] y mapear errores HTTP de forma consistente.
+ * ejecutar llamadas en [ioDispatcher] y mapear errores HTTP de forma consistente.
  */
 @Singleton
 class SheetsApiExecutor @Inject constructor(
     private val googleApiProvider: GoogleApiProvider,
-    private val tokenRepository: TokenRepository
+    private val tokenRepository: TokenRepository,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     fun requireToken(): String {
         if (!tokenRepository.hasDriveAccess.value) {
@@ -42,7 +45,7 @@ class SheetsApiExecutor @Inject constructor(
 
     fun drive(): Drive = googleApiProvider.drive(requireToken())
 
-    suspend fun <T> executeApi(block: () -> T): T = withContext(Dispatchers.IO) {
+    suspend fun <T> executeApi(block: () -> T): T = withContext(ioDispatcher) {
         try {
             block()
         } catch (e: UnauthorizedException) {

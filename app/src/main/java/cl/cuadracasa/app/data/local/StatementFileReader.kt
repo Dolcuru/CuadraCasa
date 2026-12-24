@@ -3,6 +3,7 @@ package cl.cuadracasa.app.data.local
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import cl.cuadracasa.app.di.IoDispatcher
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
@@ -17,6 +18,7 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -28,12 +30,13 @@ data class ReadStatementFileResult(val fileName: String, val text: String)
  */
 @Singleton
 class StatementFileReader @Inject constructor(
-    @param:ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
     private val pdfBoxInitialized = AtomicBoolean(false)
 
-    suspend fun read(uri: Uri): ReadStatementFileResult = withContext(Dispatchers.IO) {
+    suspend fun read(uri: Uri): ReadStatementFileResult = withContext(ioDispatcher) {
         val fileName = resolveFileName(uri)
         val mimeType = context.contentResolver.getType(uri).orEmpty().lowercase()
         val isPdf = fileName.lowercase().endsWith(".pdf") || "pdf" in mimeType

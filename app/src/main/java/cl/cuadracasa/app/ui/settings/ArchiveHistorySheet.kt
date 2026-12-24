@@ -45,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -52,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.ArchiveBlocker
@@ -99,24 +102,21 @@ internal fun ArchiveMaintenanceCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Mantenimiento e historial",
+                text = stringResource(R.string.archive_card_title),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() }
             )
             Text(
-                text = "Mueve años cerrados a pestañas históricas (Historico_YYYY o " +
-                    "Historico_YYYY_YYYY) cuando las cuentas estén en \$0, para mantener " +
-                    "Movimientos ágil sin perder ningún registro.",
+                text = stringResource(R.string.archive_card_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (pendingCount > 0) {
-                val pendingText = if (pendingCount == 1) {
-                    "Tienes 1 movimiento pendiente por sincronizar antes de archivar."
-                } else {
-                    "Tienes ${formatArchiveCount(pendingCount)} movimientos pendientes por " +
-                        "sincronizar antes de archivar."
-                }
+                val pendingText = pluralStringResource(
+                    R.plurals.archive_card_pending_warning,
+                    pendingCount,
+                    formatArchiveCount(pendingCount)
+                )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Top
@@ -151,7 +151,7 @@ internal fun ArchiveMaintenanceCard(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.size(8.dp))
-                Text("Revisar y archivar años cerrados")
+                Text(stringResource(R.string.archive_card_cta))
             }
         }
     }
@@ -177,35 +177,34 @@ internal fun ArchiveHistorySheet(
     val activePlan = state.plan
     if (showConfirmDialog && activePlan != null && activePlan.canArchive && !state.isArchiving) {
         val moveCount = activePlan.movimientosToArchive.size
-        val moveLabel = if (moveCount == 1) {
-            "1 movimiento"
-        } else {
-            "${formatArchiveCount(moveCount)} movimientos"
-        }
+        val moveLabel = pluralStringResource(
+            R.plurals.archive_movement_count,
+            moveCount,
+            formatArchiveCount(moveCount)
+        )
         AlertDialog(
             onDismissRequest = { showConfirmDialog = false },
-            title = { Text("Confirmar archivado histórico") },
+            title = { Text(stringResource(R.string.archive_confirm_title)) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Se moverán $moveLabel a la pestaña " +
-                            "\"${activePlan.targetSheetTitle}\". No se pierde información: " +
-                            "cada fila se verifica antes de limpiarla de Movimientos.",
+                        text = stringResource(
+                            R.string.archive_confirm_body_main,
+                            moveLabel,
+                            activePlan.targetSheetTitle.orEmpty()
+                        ),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "Ten en cuenta que las filas de Presupuesto que consulten esos " +
-                            "años dejarán de sumarlos, porque Presupuesto calcula sus totales " +
-                            "directamente sobre Movimientos.",
+                        text = stringResource(R.string.archive_confirm_body_budget),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "La pestaña Liquidación se actualizará automáticamente y " +
-                            "mantendrá los saldos en \$0.",
+                        text = stringResource(R.string.archive_confirm_body_settlement),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -220,7 +219,7 @@ internal fun ArchiveHistorySheet(
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Sí, archivar")
+                    Text(stringResource(R.string.archive_confirm_action))
                 }
             },
             dismissButton = {
@@ -228,7 +227,7 @@ internal fun ArchiveHistorySheet(
                     onClick = { showConfirmDialog = false },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -290,7 +289,7 @@ internal fun ArchiveHistorySheetContent(
                 modifier = Modifier.size(24.dp)
             )
             Text(
-                text = "Archivar años cerrados",
+                text = stringResource(R.string.archive_sheet_title),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier
                     .weight(1f)
@@ -313,7 +312,7 @@ internal fun ArchiveHistorySheetContent(
                 ) {
                     CircularProgressIndicator()
                     Text(
-                        text = "Analizando movimientos y saldos…",
+                        text = stringResource(R.string.archive_analyzing),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -338,20 +337,25 @@ internal fun ArchiveHistorySheetContent(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(
-                            text = "Paso ${step.stepIndex} de ${step.totalSteps}: ${step.label}",
+                            text = stringResource(
+                                R.string.archive_progress_step,
+                                step.stepIndex,
+                                step.totalSteps,
+                                step.label
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
                     } else {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         Text(
-                            text = "Preparando y verificando la planilla…",
+                            text = stringResource(R.string.archive_progress_preparing),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                     Text(
-                        text = "No cierres la app mientras se verifican y mueven las filas.",
+                        text = stringResource(R.string.archive_progress_do_not_close),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -367,7 +371,7 @@ internal fun ArchiveHistorySheetContent(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("Reintentar análisis")
+                    Text(stringResource(R.string.archive_retry_analyze))
                 }
                 TextButton(
                     onClick = onDismiss,
@@ -375,7 +379,7 @@ internal fun ArchiveHistorySheetContent(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("Cerrar")
+                    Text(stringResource(R.string.common_close))
                 }
             }
 
@@ -397,26 +401,31 @@ internal fun ArchiveHistorySheetContent(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Aún no hay años cerrados disponibles para archivar.",
+                            text = stringResource(R.string.archive_no_years_title),
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.semantics { heading() }
                         )
-                        val activeLabel = if (plan.totalActiveCount == 1) {
-                            "1 movimiento activo"
-                        } else {
-                            "${formatArchiveCount(plan.totalActiveCount)} movimientos activos"
-                        }
+                        val activeLabel = pluralStringResource(
+                            R.plurals.archive_active_movements,
+                            plan.totalActiveCount,
+                            formatArchiveCount(plan.totalActiveCount)
+                        )
                         val thresholdLabel = formatArchiveCount(
                             Constants.ARCHIVE_RECOMMENDED_ROW_THRESHOLD
                         )
                         val detail = if (plan.isRecommended) {
-                            "Tienes $activeLabel (sobre la referencia de $thresholdLabel), " +
-                                "pero todavía no hay años cerrados hasta " +
-                                "${plan.maxEligibleClosedYear} para mover."
+                            stringResource(
+                                R.string.archive_no_years_recommended,
+                                activeLabel,
+                                thresholdLabel,
+                                plan.maxEligibleClosedYear
+                            )
                         } else {
-                            "Tienes $activeLabel. Solo se habilita el archivado para años " +
-                                "cerrados hasta ${plan.maxEligibleClosedYear} (en enero se " +
-                                "protege diciembre anterior)."
+                            stringResource(
+                                R.string.archive_no_years_normal,
+                                activeLabel,
+                                plan.maxEligibleClosedYear
+                            )
                         }
                         Text(
                             text = detail,
@@ -431,7 +440,7 @@ internal fun ArchiveHistorySheetContent(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("Cerrar")
+                    Text(stringResource(R.string.common_close))
                 }
             }
 
@@ -466,11 +475,10 @@ internal fun ArchiveHistorySheetContent(
                                     .size(20.dp)
                             )
                             Text(
-                                text = "Tu planilla alcanzó " +
-                                    "${formatArchiveCount(
-                                        Constants.ARCHIVE_RECOMMENDED_ROW_THRESHOLD
-                                    )} o más filas. Recomendamos archivar años cerrados para " +
-                                    "mantener una carga rápida.",
+                                text = stringResource(
+                                    R.string.archive_recommended_banner,
+                                    formatArchiveCount(Constants.ARCHIVE_RECOMMENDED_ROW_THRESHOLD)
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.semanticColors.onWarningContainer,
                                 modifier = Modifier.weight(1f)
@@ -481,7 +489,7 @@ internal fun ArchiveHistorySheetContent(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Año de corte",
+                        text = stringResource(R.string.archive_cutoff_heading),
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.semantics { heading() }
                     )
@@ -494,14 +502,15 @@ internal fun ArchiveHistorySheetContent(
                             FilterChip(
                                 selected = summary.year == plan.selectedCutoffYear,
                                 onClick = { onSelectCutoffYear(summary.year) },
-                                label = { Text("Hasta ${summary.year}") },
+                                label = {
+                                    Text(stringResource(R.string.archive_cutoff_chip, summary.year))
+                                },
                                 modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
                     Text(
-                        text = "Incluye años cerrados hasta el corte elegido (en enero se " +
-                            "protege diciembre anterior).",
+                        text = stringResource(R.string.archive_cutoff_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -512,11 +521,11 @@ internal fun ArchiveHistorySheetContent(
                 ArchiveChecklistCard(blockers = plan.blockers)
 
                 val moveCount = plan.movimientosToArchive.size
-                val ctaLabel = if (moveCount == 1) {
-                    "Archivar 1 movimiento"
-                } else {
-                    "Archivar ${formatArchiveCount(moveCount)} movimientos"
-                }
+                val ctaLabel = pluralStringResource(
+                    R.plurals.archive_cta_button,
+                    moveCount,
+                    formatArchiveCount(moveCount)
+                )
                 Button(
                     onClick = onRequestConfirm,
                     enabled = plan.canArchive,
@@ -539,7 +548,7 @@ internal fun ArchiveHistorySheetContent(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         }
@@ -550,16 +559,16 @@ internal fun ArchiveHistorySheetContent(
 private fun ArchivePlanSummaryCard(plan: ArchivePlan) {
     val moveCount = plan.movimientosToArchive.size
     val remainingCount = plan.remainingMovimientos.size
-    val moveText = if (moveCount == 1) {
-        "Se moverá 1 movimiento"
-    } else {
-        "Se moverán ${formatArchiveCount(moveCount)} movimientos"
-    }
-    val remainingText = if (remainingCount == 1) {
-        "Quedará 1 movimiento en Movimientos"
-    } else {
-        "Quedarán ${formatArchiveCount(remainingCount)} movimientos en Movimientos"
-    }
+    val moveText = pluralStringResource(
+        R.plurals.archive_summary_will_move,
+        moveCount,
+        formatArchiveCount(moveCount)
+    )
+    val remainingText = pluralStringResource(
+        R.plurals.archive_summary_will_remain,
+        remainingCount,
+        formatArchiveCount(remainingCount)
+    )
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -575,7 +584,7 @@ private fun ArchivePlanSummaryCard(plan: ArchivePlan) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Resumen del corte",
+                text = stringResource(R.string.archive_summary_heading),
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.semantics { heading() }
             )
@@ -585,12 +594,13 @@ private fun ArchivePlanSummaryCard(plan: ArchivePlan) {
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = "Pestaña destino",
+                    text = stringResource(R.string.archive_summary_target_label),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = plan.targetSheetTitle ?: "Sin selección",
+                    text = plan.targetSheetTitle
+                        ?: stringResource(R.string.archive_summary_no_selection),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -602,9 +612,12 @@ private fun ArchivePlanSummaryCard(plan: ArchivePlan) {
                 fontWeight = FontWeight.Medium
             )
             Text(
-                text = "Gastos: ${formatArchiveCount(plan.archivedGastosCount)} · " +
-                    "Ingresos: ${formatArchiveCount(plan.archivedIngresosCount)} · " +
-                    "Transferencias: ${formatArchiveCount(plan.archivedTransferenciasCount)}",
+                text = stringResource(
+                    R.string.archive_summary_breakdown,
+                    formatArchiveCount(plan.archivedGastosCount),
+                    formatArchiveCount(plan.archivedIngresosCount),
+                    formatArchiveCount(plan.archivedTransferenciasCount)
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -632,7 +645,7 @@ private fun ArchiveChecklistCard(blockers: List<ArchiveBlocker>) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Validaciones previas",
+                text = stringResource(R.string.archive_checklist_heading),
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.semantics { heading() }
             )
@@ -640,17 +653,17 @@ private fun ArchiveChecklistCard(blockers: List<ArchiveBlocker>) {
                 ChecklistItemRow(
                     icon = Icons.Default.CheckCircle,
                     tint = MaterialTheme.semanticColors.positive,
-                    text = "Pendientes sincronizados"
+                    text = stringResource(R.string.archive_check_pending_ok)
                 )
                 ChecklistItemRow(
                     icon = Icons.Default.CheckCircle,
                     tint = MaterialTheme.semanticColors.positive,
-                    text = "Saldos globales y post-corte en \$0 (tolerancia ±\$1)"
+                    text = stringResource(R.string.archive_check_balances_ok)
                 )
                 ChecklistItemRow(
                     icon = Icons.Default.CheckCircle,
                     tint = MaterialTheme.semanticColors.positive,
-                    text = "Repartos completos"
+                    text = stringResource(R.string.archive_check_splits_ok)
                 )
             } else {
                 blockers.forEach { blocker ->
@@ -658,72 +671,67 @@ private fun ArchiveChecklistCard(blockers: List<ArchiveBlocker>) {
                         is ArchiveBlocker.PendingLocalMovimientos -> Triple(
                             Icons.Default.Warning,
                             MaterialTheme.semanticColors.warning,
-                            if (blocker.count == 1) {
-                                "Hay 1 movimiento pendiente por sincronizar antes de archivar."
-                            } else {
-                                "Hay ${formatArchiveCount(blocker.count)} movimientos pendientes " +
-                                    "por sincronizar antes de archivar."
-                            }
+                            pluralStringResource(
+                                R.plurals.archive_blocker_pending,
+                                blocker.count,
+                                formatArchiveCount(blocker.count)
+                            )
                         )
 
                         ArchiveBlocker.SyncInProgress -> Triple(
                             Icons.Default.Warning,
                             MaterialTheme.semanticColors.warning,
-                            "Hay una sincronización en curso. Espera a que termine."
+                            stringResource(R.string.archive_blocker_sync_in_progress)
                         )
 
                         is ArchiveBlocker.MissingEqualSplitDetails -> Triple(
                             CuadraCasaIcons.ErrorOutline,
                             MaterialTheme.semanticColors.negative,
-                            if (blocker.count == 1) {
-                                "Falta confirmar el reparto en 1 gasto en partes iguales o " +
-                                    "100% común."
-                            } else {
-                                "Falta confirmar el reparto en " +
-                                    "${formatArchiveCount(blocker.count)} gastos en partes " +
-                                    "iguales o 100% común."
-                            }
+                            pluralStringResource(
+                                R.plurals.archive_blocker_missing_splits,
+                                blocker.count,
+                                formatArchiveCount(blocker.count)
+                            )
                         )
 
                         is ArchiveBlocker.DuplicateUuids -> Triple(
                             CuadraCasaIcons.ErrorOutline,
                             MaterialTheme.semanticColors.negative,
-                            if (blocker.count == 1) {
-                                "Hay 1 ID_UUID repetido en Movimientos. Corrige la fila " +
-                                    "duplicada en Google Sheets antes de archivar."
-                            } else {
-                                "Hay ${formatArchiveCount(blocker.count)} ID_UUID repetidos en " +
-                                    "Movimientos. Corrige las filas duplicadas en Google Sheets " +
-                                    "antes de archivar."
-                            }
+                            pluralStringResource(
+                                R.plurals.archive_blocker_duplicate_uuids,
+                                blocker.count,
+                                formatArchiveCount(blocker.count)
+                            )
                         )
 
                         is ArchiveBlocker.UnsettledGlobalBalance -> Triple(
                             CuadraCasaIcons.ErrorOutline,
                             MaterialTheme.semanticColors.negative,
-                            "Hay saldos abiertos (hasta " +
-                                "${ValidationUtils.formatClp(blocker.maxAbsBalanceClp)}). " +
-                                "Salda las cuentas antes de archivar."
+                            stringResource(
+                                R.string.archive_blocker_unsettled_global,
+                                ValidationUtils.formatClp(blocker.maxAbsBalanceClp)
+                            )
                         )
 
                         is ArchiveBlocker.CrossYearSettlementBalance -> Triple(
                             CuadraCasaIcons.ErrorOutline,
                             MaterialTheme.semanticColors.negative,
-                            "Hay deudas cruzadas entre años (saldo restante hasta " +
-                                "${ValidationUtils.formatClp(blocker.maxAbsBalanceClp)}). " +
-                                "Incluye el año donde se saldaron o deja la cuenta en \$0."
+                            stringResource(
+                                R.string.archive_blocker_cross_year,
+                                ValidationUtils.formatClp(blocker.maxAbsBalanceClp)
+                            )
                         )
 
                         ArchiveBlocker.NoArchivableYears -> Triple(
                             Icons.Default.Warning,
                             MaterialTheme.semanticColors.warning,
-                            "No hay años cerrados elegibles para archivar."
+                            stringResource(R.string.archive_blocker_no_years)
                         )
 
                         ArchiveBlocker.NoMovimientosInSelection -> Triple(
                             Icons.Default.Warning,
                             MaterialTheme.semanticColors.warning,
-                            "No hay movimientos en el rango seleccionado."
+                            stringResource(R.string.archive_blocker_no_selection)
                         )
                     }
                     ChecklistItemRow(icon = icon, tint = tint, text = message)

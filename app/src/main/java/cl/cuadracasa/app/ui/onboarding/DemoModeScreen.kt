@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.ui.onboarding
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.BudgetPaceCalculator
 import cl.cuadracasa.app.domain.logic.ResumenCalculator
@@ -82,11 +85,11 @@ import cl.cuadracasa.app.ui.theme.rememberUseNavigationRail
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlin.math.roundToInt
 
-private enum class DemoTab(val label: String) {
-    RESUMEN("Resumen"),
-    SALDOS("Saldos"),
-    PRESUPUESTO("Presupuesto"),
-    MOVIMIENTOS("Datos")
+private enum class DemoTab(@param:StringRes val labelRes: Int) {
+    RESUMEN(R.string.top_bar_title_resumen),
+    SALDOS(R.string.top_bar_title_saldos),
+    PRESUPUESTO(R.string.top_bar_title_presupuesto),
+    MOVIMIENTOS(R.string.top_bar_title_datos)
 }
 
 private fun demoTabIcon(tab: DemoTab): ImageVector = when (tab) {
@@ -128,15 +131,18 @@ fun DemoModeScreen(
                     title = {
                         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
-                                text = selectedTab.label,
+                                text = stringResource(selectedTab.labelRes),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${snapshot.householdName} · " +
-                                    ResumenCalculator.formatMonthLabel(selectedMonth),
+                                text = stringResource(
+                                    R.string.top_bar_subtitle_house_month,
+                                    snapshot.householdName,
+                                    ResumenCalculator.formatMonthLabel(selectedMonth)
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -148,7 +154,9 @@ fun DemoModeScreen(
                         IconButton(onClick = onBackToWelcome) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Volver a la bienvenida"
+                                contentDescription = stringResource(
+                                    R.string.demo_back_to_welcome_a11y
+                                )
                             )
                         }
                     },
@@ -164,18 +172,19 @@ fun DemoModeScreen(
             if (!useNavigationRail) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     DemoTab.entries.forEach { tab ->
+                        val tabLabel = stringResource(tab.labelRes)
                         NavigationBarItem(
                             selected = selectedTab == tab,
                             onClick = { selectedTabName = tab.name },
                             icon = {
                                 Icon(
                                     imageVector = demoTabIcon(tab),
-                                    contentDescription = tab.label
+                                    contentDescription = tabLabel
                                 )
                             },
                             label = {
                                 Text(
-                                    text = tab.label,
+                                    text = tabLabel,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -201,18 +210,19 @@ fun DemoModeScreen(
                     )
                 ) {
                     DemoTab.entries.forEach { tab ->
+                        val tabLabel = stringResource(tab.labelRes)
                         NavigationRailItem(
                             selected = selectedTab == tab,
                             onClick = { selectedTabName = tab.name },
                             icon = {
                                 Icon(
                                     imageVector = demoTabIcon(tab),
-                                    contentDescription = tab.label
+                                    contentDescription = tabLabel
                                 )
                             },
                             label = {
                                 Text(
-                                    text = tab.label,
+                                    text = tabLabel,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -265,7 +275,7 @@ fun DemoModeScreen(
 
 @Composable
 private fun DemoModeBanner(onConnectGoogleSheets: () -> Unit) {
-    val stackVertically = LocalDensity.current.fontScale >= 1.35f
+    val stackVertically = LocalDensity.current.fontScale >= 1.2f
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth()
@@ -279,12 +289,12 @@ private fun DemoModeBanner(onConnectGoogleSheets: () -> Unit) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        text = "Modo ejemplo",
+                        text = stringResource(R.string.demo_banner_title),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Datos ficticios locales",
+                        text = stringResource(R.string.demo_banner_subtitle_stacked),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -298,7 +308,7 @@ private fun DemoModeBanner(onConnectGoogleSheets: () -> Unit) {
                         .heightIn(min = 48.dp)
                 ) {
                     Text(
-                        text = "Conectar mi Google Sheets",
+                        text = stringResource(R.string.demo_banner_connect_sheets),
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -316,14 +326,14 @@ private fun DemoModeBanner(onConnectGoogleSheets: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     Text(
-                        text = "Modo ejemplo",
+                        text = stringResource(R.string.demo_banner_title),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Datos ficticios",
+                        text = stringResource(R.string.demo_banner_subtitle_compact),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -337,7 +347,7 @@ private fun DemoModeBanner(onConnectGoogleSheets: () -> Unit) {
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(
-                        text = "Conectar mi Google Sheets",
+                        text = stringResource(R.string.demo_banner_connect_sheets),
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -438,7 +448,7 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Transferencias sugeridas",
+                            text = stringResource(R.string.demo_saldos_transfers_title),
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.semantics { heading() }
                         )
@@ -452,7 +462,7 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
                                     contentDescription = null
                                 )
                                 Text(
-                                    text = "Todas las cuentas del hogar están al día.",
+                                    text = stringResource(R.string.demo_saldos_all_settled),
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
@@ -475,7 +485,9 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
                                         )
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                            contentDescription = "paga a",
+                                            contentDescription = stringResource(
+                                                R.string.demo_saldos_pays_to_a11y
+                                            ),
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
@@ -493,8 +505,7 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
                             }
                         }
                         Text(
-                            text = "Calculado automáticamente desde las hojas Movimientos y " +
-                                "Liquidacion.",
+                            text = stringResource(R.string.demo_saldos_calculated_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
@@ -504,7 +515,7 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
 
             item(key = "demo_saldos_heading") {
                 Text(
-                    text = "Balance por integrante",
+                    text = stringResource(R.string.demo_saldos_balance_heading),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() }
                 )
@@ -518,9 +529,9 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
                     else -> MaterialTheme.colorScheme.onSurface
                 }
                 val saldoTag = when {
-                    saldo.saldoNetoClp > 0L -> "A favor"
-                    saldo.saldoNetoClp < 0L -> "Debe"
-                    else -> "Al día"
+                    saldo.saldoNetoClp > 0L -> stringResource(R.string.demo_saldos_tag_positive)
+                    saldo.saldoNetoClp < 0L -> stringResource(R.string.demo_saldos_tag_negative)
+                    else -> stringResource(R.string.demo_saldos_tag_even)
                 }
                 Card(
                     modifier = Modifier
@@ -546,7 +557,11 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = "$saldoTag · ${formatSignedClp(saldo.saldoNetoClp)}",
+                                text = stringResource(
+                                    R.string.demo_saldos_tag_amount,
+                                    saldoTag,
+                                    formatSignedClp(saldo.saldoNetoClp)
+                                ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = saldoColor
@@ -557,13 +572,18 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Pagado: ${ValidationUtils.formatClp(saldo.pagadoClp)}",
+                                text = stringResource(
+                                    R.string.demo_saldos_paid,
+                                    ValidationUtils.formatClp(saldo.pagadoClp)
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "Corresponde: " +
-                                    ValidationUtils.formatClp(saldo.correspondeClp),
+                                text = stringResource(
+                                    R.string.demo_saldos_share,
+                                    ValidationUtils.formatClp(saldo.correspondeClp)
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -605,7 +625,7 @@ private fun DemoPresupuestoTab(snapshot: DemoSnapshot, onCategoryClick: () -> Un
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Disponible del mes",
+                            text = stringResource(R.string.demo_budget_available_label),
                             style = MaterialTheme.typography.labelLarge
                         )
                         Text(
@@ -613,8 +633,11 @@ private fun DemoPresupuestoTab(snapshot: DemoSnapshot, onCategoryClick: () -> Un
                             style = MaterialTheme.typography.displaySmall
                         )
                         Text(
-                            text = "Gastado ${ValidationUtils.formatClp(totalSpent)} de " +
-                                ValidationUtils.formatClp(totalBudget),
+                            text = stringResource(
+                                R.string.demo_budget_spent_of,
+                                ValidationUtils.formatClp(totalSpent),
+                                ValidationUtils.formatClp(totalBudget)
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
@@ -636,10 +659,14 @@ private fun DemoPresupuestoTab(snapshot: DemoSnapshot, onCategoryClick: () -> Un
                     else -> MaterialTheme.colorScheme.primary
                 }
                 val statusLabel = when {
-                    isExceeded -> "Excedido"
-                    isOverPace -> "Sobre ritmo"
-                    item.porcentajeUso >= 80.0 -> "Cerca del límite"
-                    else -> "En rango"
+                    isExceeded -> stringResource(R.string.demo_budget_status_exceeded)
+
+                    isOverPace -> stringResource(R.string.demo_budget_status_over_pace)
+
+                    item.porcentajeUso >= 80.0 ->
+                        stringResource(R.string.demo_budget_status_near_limit)
+
+                    else -> stringResource(R.string.demo_budget_status_in_range)
                 }
                 Card(
                     onClick = onCategoryClick,
@@ -670,7 +697,11 @@ private fun DemoPresupuestoTab(snapshot: DemoSnapshot, onCategoryClick: () -> Un
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "$statusLabel · ${item.porcentajeUso.roundToInt()}%",
+                                text = stringResource(
+                                    R.string.demo_budget_status_percent,
+                                    statusLabel,
+                                    item.porcentajeUso.roundToInt()
+                                ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = barColor
                             )
@@ -691,13 +722,18 @@ private fun DemoPresupuestoTab(snapshot: DemoSnapshot, onCategoryClick: () -> Un
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Gastado: ${ValidationUtils.formatClp(item.gastadoMesClp)}",
+                                text = stringResource(
+                                    R.string.demo_budget_spent_value,
+                                    ValidationUtils.formatClp(item.gastadoMesClp)
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "Tope: " +
-                                    ValidationUtils.formatClp(item.presupuestoMensualClp),
+                                text = stringResource(
+                                    R.string.demo_budget_cap_value,
+                                    ValidationUtils.formatClp(item.presupuestoMensualClp)
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -746,14 +782,14 @@ private fun DemoMovimientosTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        MovimientoFilter.TODOS to "Todos",
-                        MovimientoFilter.GASTOS to "Gastos",
-                        MovimientoFilter.INGRESOS to "Ingresos"
-                    ).forEach { (filter, label) ->
+                        MovimientoFilter.TODOS to R.string.demo_mov_filter_all,
+                        MovimientoFilter.GASTOS to R.string.demo_mov_filter_expenses,
+                        MovimientoFilter.INGRESOS to R.string.demo_mov_filter_incomes
+                    ).forEach { (filter, labelRes) ->
                         FilterChip(
                             selected = selectedFilter == filter,
                             onClick = { onSelectFilter(filter) },
-                            label = { Text(label) }
+                            label = { Text(stringResource(labelRes)) }
                         )
                     }
                 }
@@ -769,9 +805,7 @@ private fun DemoMovimientosTab(
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Text(
-                        text =
-                            "En tu planilla real también puedes escanear boletas (foto o PDF), " +
-                                "importar cartolas y recibir sugerencias locales de compras bancarias.",
+                        text = stringResource(R.string.demo_mov_real_sheet_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(14.dp)

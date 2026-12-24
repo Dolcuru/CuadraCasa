@@ -1,6 +1,6 @@
 # CuadraCasa — Pendientes y Roadmap
 
-> Última actualización: 23 de diciembre de 2026 (estado posterior a publicación de **v2.3.0**, `versionCode = 18`, en Google Play `alpha`, GitHub Releases y `cuadracasa.cl`).
+> Última actualización: 23 de diciembre de 2026 (estado posterior a publicación de **v2.3.1**, `versionCode = 19`, en Google Play `alpha` y GitHub Releases).
 > Mantener este archivo actualizado al cerrar cada iteración; está referenciado desde [AGENTS.md](AGENTS.md).
 
 ---
@@ -36,17 +36,18 @@
 
 ## 4. Verificación en dispositivo y pruebas (QA)
 - [ ] **Completar checklist de pruebas manuales E2E en dispositivo real** (referencia completa en [README.md](README.md#pruebas-manuales-requeridas-en-dispositivo)):
-  - *Ya verificado en emulador `Medium_Phone_API_37.0` (API 37):* inicio de sesión OAuth 2.0 + `userinfo` en vivo (`google-http-client 2.2.1`), consentimiento incremental `drive.file` (`FullScreenConsentActivity`), cancelación limpia en `authResolutionLauncher` / `drivePickerLauncher`, reinicio en frío sin `accessToken` persistido, modo ejemplo, contraste tema claro/oscuro y arranque `ACTION_SEND` con app cerrada.
-  - *Pendiente (requiere cuenta/planilla real de prueba, 2º dispositivo/cuenta, PDFs y apps bancarias reales):*
+  - *Ya verificado en emulador `Medium_Phone_API_37.0` (API 37, APK release `v2.3.0`/`v2.3.1` con R8 + planilla real `CuadraCasa - Pruebas_QA`):*
+    - OAuth 2.0 + `userinfo` en vivo (`google-http-client 2.2.1`), consentimiento incremental `drive.file` (`FullScreenConsentActivity`), cancelación limpia en `authResolutionLauncher` / `drivePickerLauncher`, reinicio en frío sin `accessToken` persistido, modo ejemplo, contraste tema claro/oscuro, escalado de fuente `1.3x` (sin truncamiento en `DemoModeBanner` ni detalle mensual de `ResumenCharts`), rotación y `ACTION_SEND` (app cerrada y en primer plano con `Registrar` ya instanciado).
+    - Creación de planilla nueva (4 hojas) y sincronización real (`Movimientos` + recálculo `Liquidacion!A2:D30`), cuentas fijas mensuales con registro en 1 toque, y auto-reparación/edición de **Presupuesto** en locale `es_CL` (fórmulas `D:F` con `SUMPRODUCT + TO_TEXT` y `;`).
+    - **Modo offline real:** 2 gastos registrados en modo avión (incl. suma inline `10000+5000 = $15.000`), badge `2 pend.`, y sincronización automática por lotes en `SyncMovimientosWorker` al reconectar con recálculo en vivo de `Resumen`, `Presupuesto` y `Liquidacion`.
+    - **App Shortcuts (`Ver saldos`, `Registrar gasto`), exportación CSV (`FileProvider` → `cuadracasa_movimientos.csv`), vista multi-año (`2025` / `2026` en `Resumen`) y archivado histórico real (`Ajustes → Mantenimiento e historial → Historico_2025`)** con preflight, copia verificada por `ID_UUID`, limpieza en `Movimientos` y `Liquidacion` en `$0`, con 0 errores en `logcat`.
+  - *Pendiente (requiere 2º dispositivo/cuenta, PDFs reales o apps bancarias reales):*
     - **OAuth 2.0 recuperación avanzada:** denegación parcial de scopes, recuperación automática ante `401` y diálogo de correo manual tras 2 respuestas `403` consecutivas en `userinfo`.
-    - **Planilla compartida entre 2 dispositivos y sincronización real (`google-http-client-gson 2.2.1`):** creación con 4 hojas + compartir URL canónica, vinculación desde un segundo dispositivo (Google Drive Picker / enlace) y validación de error `403`/`404` sin permisos de Editor.
-    - **Modo offline real con planilla vinculada:** registrar movimientos en modo avión, comprobar pendientes en Room y verificar sincronización por lotes en `SyncMovimientosWorker` + recálculo de `Liquidacion!A2:D30` al reconectar.
-    - **Presupuesto en vivo:** creación automática al cambiar de mes y diálogo de conflicto por `Updated_At` remoto (*Recargar del servidor* vs *Sobrescribir servidor*).
-    - **Importación de cartolas PDF en dispositivo real:** comprobar la extracción de texto con `pdfbox-android` (`PDFTextStripper`) frente a PDFs reales de Itaú, deduplicación por `ID_UUID`, carga por lotes y recálculo de `Liquidacion` en vivo.
-    - **Notificaciones bancarias reales (`flavor play`) y `ACTION_SEND` con planilla vinculada:** validar detección en vivo con notificaciones reales (Itaú y otros bancos de `SupportedBank`) y prellenado completo tras compartir texto.
-    - **Atajos del launcher y exportación CSV:** probar `App Shortcuts` (*Registrar gasto*, *Pegar compra* con foco de ventana en Android 10+ y *Ver saldos*) y compartir el `.csv` filtrado vía `FileProvider`.
-    - **Multi-casa y multi-año en vivo:** cambiar entre 2+ planillas reales en Drive/Sheets y navegar con varios años cargados en **Resumen** y **Datos**.
-    - **Archivado histórico en vivo:** ejecutar **Ajustes → Mantenimiento e historial** sobre una planilla real con años cerrados, comprobar bloqueos de preflight, verificar filas copiadas en `Historico_YYYY` / `Historico_YYYY_YYYY` y confirmar que `Liquidacion` permanece en `$0`.
+    - **Planilla compartida entre 2 dispositivos:** vinculación desde un segundo dispositivo/cuenta (Google Drive Picker / enlace) y validación de error `403`/`404` sin permisos de Editor.
+    - **Presupuesto avanzado:** creación automática al cambiar de mes y diálogo de conflicto por `Updated_At` remoto (*Recargar del servidor* vs *Sobrescribir servidor*).
+    - **Importación de cartolas PDF en dispositivo real:** comprobar la extracción de texto con `pdfbox-android` (`PDFTextStripper`) frente a PDFs reales de Itaú/BCI, deduplicación por `ID_UUID`, carga por lotes y recálculo de `Liquidacion` en vivo.
+    - **Notificaciones bancarias reales (`flavor play`):** validar detección en vivo con notificaciones reales (Itaú y otros bancos de `SupportedBank`).
+    - **Multi-casa en vivo y atajo *Pegar compra*:** cambiar entre 2+ planillas reales en Drive/Sheets y probar `shortcut_pegar_compra` con portapapeles real en Android 10+.
 - [x] **Agregar pruebas instrumentadas (`app/src/androidTest/`):** agregadas `CuadraCasaDatabaseInstrumentedTest.kt` (DAOs en SQLite en memoria + `MigrationTestHelper` de Room `4 → 5`) y `NavigationAndUiInstrumentedTest.kt` (`Navigation 3` + `StateRestorationTester`, `DemoModeScreen` y `RecurringExpensesSheetContent`).
 
 ---
@@ -56,3 +57,12 @@
 - [x] **Migrar `google-http-client-gson` `1.x` → `2.x`:** migrado a `2.2.1` (`gradle/libs.versions.toml`), validado con tests unitarios (`play`/`direct`), R8 release acotado (`-66,4%` seeds) y lectura/escritura real en vivo en Google Drive/Sheets en emulador (`CuadraCasa - Pruebas_QA`).
 - [x] **Migrar a Navigation 3 (`androidx.navigation3`):** migrado atómicamente a `navigation3-runtime` / `navigation3-ui` `1.2.2` y `lifecycle-viewmodel-navigation3` `2.11.1` con claves `@Serializable` (`RootKey`, `MainTabKey`), `NavigationState`, `Navigator`, decoradores `SaveableStateHolder` + `ViewModelStore` y `NavDisplay`. Cobertura en `Navigation3Test.kt` y `NavigationAndUiInstrumentedTest.kt`.
 - [x] **Limpieza técnica y optimización R8:** des-trackeado `.idea/*` de git (`/.idea/` en `.gitignore`), movido `BankNotificationListenerService.kt` a `app/src/play/` y acotado `app/proguard-rules.pro` (sin reglas comodín `sheets.**` / `drive.**` ni reglas redundantes `ComponentRegistrar` / `ActionCallback`).
+- [x] **Endurecimiento de buenas prácticas Android/Kotlin/Compose (Pasadas 1 y 2):**
+  - Coroutines & DataStore: helpers `runCatchingCancellable` / `runCatchingNonFatal`, inyección de `@IoDispatcher` / `@DefaultDispatcher` (`DispatchersModule`), `safeData` + `.distinctUntilChanged()` en `PreferencesRepository`, `WidgetSnapshotDispatcher` con reintento tras fallo, limpieza del widget Glance (`CuadraCasaWidgetUpdater.clearSnapshot`) al cerrar sesión/reiniciar e I/O fuera del hilo principal en el widget.
+  - Arquitectura y ViewModels: `ReauthCoordinator` + `AuthResolutionQueue` (eliminados callbacks de Activity en 9 ViewModels), eventos únicos sobre `Channel(Channel.BUFFERED)` en vez de `MutableSharedFlow()` sin buffer, extracción de `MainViewModel`, `CsvExportRepository`, `SheetsRowMapper`, `RecurringExpenseRepository` (desde `NuevoGastoViewModel`) y `ArchiveHistoryCoordinator` (desde `ConfiguracionViewModel`).
+  - Compose & pruebas: orden de parámetros y `Modifier` en componentes clave, `rememberSaveable` / `rememberUpdatedState` en pantallas y snacks, sin `by lazy` en `UiState` y suite de tests de coroutines/repositorios con `kotlinx-coroutines-test` (`CoroutinesAndRepositoriesTest.kt`).
+- [x] **Migración gradual de strings UI a `app/src/main/res/values/strings.xml` (4 fases):**
+  - [x] **Fase 1 — Componentes compartidos y navegación:** base de recursos + `<plurals>` en `strings.xml`, `SignOutConfirmDialog`, `ManualEmailDialog`, `MovimientoCard`, `MainTopBar` y `CuadraCasaNavHost`.
+  - [x] **Fase 2 — Onboarding y Modo Ejemplo:** `LoginScreen` (incl. `googleScopeDescriptionRes`), `CreateSpreadsheetScreen`, `LinkSpreadsheetScreen`, `DemoModeScreen` y `tools:locale="es"` + cantidades `many` en `<plurals>` de `strings.xml`.
+  - [x] **Fase 3 — Flujo diario principal:** `NuevoGastoScreen`, `NuevoGastoComponents`, `RecurringExpensesSheet`, `DatosScreen`, `MovimientoEditorDialog` y `SaldosMovimientosScreen` (incl. `<plurals>` y `LocalResources`).
+  - [x] **Fase 4 — Analítica, mantenimiento y ajustes:** `ResumenScreen`, `ResumenCharts`, `BalancePersonalScreen`, `PresupuestoScreen`, `CategoriasScreen`, `ImportarCartolaScreen`, `ConfiguracionScreen`, `ConfiguracionDialogs`, `ArchiveHistorySheet` y `LayoutCustomizationSheets` (todas las pantallas, diálogos y hojas Compose migradas; los mensajes dinámicos de ViewModels/catálogos internos se dejan en Kotlin hasta que se decida soporte multi-idioma).

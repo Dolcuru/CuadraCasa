@@ -19,10 +19,11 @@ import cl.cuadracasa.app.ui.expense.equalPorcentajesInput
 import cl.cuadracasa.app.ui.expense.formatDecimalUs
 import cl.cuadracasa.app.ui.imports.ImportMovementFilter
 import cl.cuadracasa.app.ui.imports.ImportarCartolaUiState
-import cl.cuadracasa.app.ui.onboarding.describeGoogleScope
+import cl.cuadracasa.app.ui.onboarding.googleScopeDescriptionRes
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -66,19 +67,20 @@ class ViewModelsAndUiLogicTest {
     // --- LoginScreen scope descriptions ---
 
     @Test
-    fun describeGoogleScope_mapsKnownScopesToPlainSpanish() {
-        assertTrue(
-            describeGoogleScope(Constants.SCOPE_DRIVE_FILE).contains("Google Drive")
+    fun googleScopeDescriptionRes_mapsKnownScopesToStringResources() {
+        assertEquals(
+            R.string.onboarding_scope_drive_file,
+            googleScopeDescriptionRes(Constants.SCOPE_DRIVE_FILE)
         )
-        assertTrue(
-            describeGoogleScope(Constants.SCOPE_USERINFO_EMAIL).contains("correo")
+        assertEquals(
+            R.string.onboarding_scope_email,
+            googleScopeDescriptionRes(Constants.SCOPE_USERINFO_EMAIL)
         )
-        assertTrue(
-            describeGoogleScope(Constants.SCOPE_USERINFO_PROFILE).contains("perfil")
+        assertEquals(
+            R.string.onboarding_scope_profile,
+            googleScopeDescriptionRes(Constants.SCOPE_USERINFO_PROFILE)
         )
-        assertTrue(
-            describeGoogleScope("custom.scope").contains("custom.scope")
-        )
+        assertNull(googleScopeDescriptionRes("custom.scope"))
     }
 
     // --- NuevoGastoUiState & helpers ---

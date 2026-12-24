@@ -1,6 +1,7 @@
 package cl.cuadracasa.app
 
 import android.content.ActivityNotFoundException
+import android.content.ContentResolver
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -13,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -24,29 +26,19 @@ import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import cl.cuadracasa.app.core.ValidationUtils
-import cl.cuadracasa.app.data.analytics.AnalyticsTracker
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
 import cl.cuadracasa.app.data.local.AppShortcutAction
-import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
-import cl.cuadracasa.app.data.local.PreferencesRepository
-import cl.cuadracasa.app.data.local.SharedPurchaseImageRepository
-import cl.cuadracasa.app.data.local.SharedPurchaseTextRepository
-import cl.cuadracasa.app.data.local.SyncStatus
-import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.ThemeMode
-import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
-import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
-import cl.cuadracasa.app.data.sync.SyncScheduler
 import cl.cuadracasa.app.ui.navigation.CuadraCasaAppRoot
 import cl.cuadracasa.app.ui.onboarding.AuthOnboardingViewModel
 import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
@@ -55,32 +47,7 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var googleAuthManager: GoogleAuthManager
 
-    @Inject
-    lateinit var syncStatusRepository: SyncStatusRepository
-
-    @Inject
-    lateinit var pendingMovimientoDao: PendingMovimientoDao
-
-    @Inject
-    lateinit var syncScheduler: SyncScheduler
-
-    @Inject
-    lateinit var preferencesRepository: PreferencesRepository
-
-    @Inject
-    lateinit var sharedPurchaseTextRepository: SharedPurchaseTextRepository
-
-    @Inject
-    lateinit var sharedPurchaseImageRepository: SharedPurchaseImageRepository
-
-    @Inject
-    lateinit var receiptImageAnalyzer: ReceiptImageAnalyzer
-
-    @Inject
-    lateinit var crossTabNavigationRepository: CrossTabNavigationRepository
-
-    @Inject
-    lateinit var analyticsTracker: AnalyticsTracker
+    private val mainViewModel: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,17 +57,9 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val themeMode by preferencesRepository.themeModeFlow
-                .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
-            val dynamicColor by preferencesRepository.dynamicColorFlow
-                .collectAsStateWithLifecycle(initialValue = true)
-            LaunchedEffect(Unit) {
-                preferencesRepository.analyticsEnabledFlow.collect { enabled ->
-                    analyticsTracker.setCollectionEnabled(enabled)
-                }
-            }
+            val mainState by mainViewModel.uiState.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
-            val darkTheme = when (themeMode) {
+            val darkTheme = when (mainState.themeMode) {
                 ThemeMode.SYSTEM -> systemDark
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
@@ -119,15 +78,15 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
 
-            CuadraCasaTheme(darkTheme = darkTheme, dynamicColor = dynamicColor) {
+            CuadraCasaTheme(darkTheme = darkTheme, dynamicColor = mainState.dynamicColor) {
                 val onboardingViewModel: AuthOnboardingViewModel = hiltViewModel()
-                val syncStatus by syncStatusRepository.syncStatus
-                    .collectAsStateWithLifecycle(initialValue = SyncStatus.INACTIVO)
-                val pendingCount by pendingMovimientoDao.observePendingCount()
-                    .collectAsStateWithLifecycle(initialValue = 0)
                 val coroutineScope = rememberCoroutineScope()
-                val snackbarFlow =
-                    remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
+                val snackbarChannel = remember {
+                    Channel<String>(capacity = Channel.BUFFERED)
+                }
+                val snackbarFlow = remember(snackbarChannel) {
+                    snackbarChannel.receiveAsFlow()
+                }
 
                 val authResolutionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -148,7 +107,7 @@ class MainActivity : ComponentActivity() {
                                     diagnostic.message
                             )
                         }
-                        snackbarFlow.tryEmit(diagnostic.message)
+                        snackbarChannel.trySend(diagnostic.message)
                         return@rememberLauncherForActivityResult
                     }
 
@@ -176,16 +135,16 @@ class MainActivity : ComponentActivity() {
                             isDrivePicker = false
                         )
                         Log.w(TAG, "OAuth result processing error: $message", e)
-                        snackbarFlow.tryEmit(message)
+                        snackbarChannel.trySend(message)
                     }
                 }
 
                 val requestGoogleAuth: (
                     mode: AuthScopeMode,
-                    onAuthorized: () -> Unit
-                ) -> Unit = { mode, onAuthorized ->
+                    onResult: (Boolean) -> Unit
+                ) -> Unit = { mode, onResult ->
                     if (onboardingViewModel.isAuthResolutionInFlight) {
-                        onboardingViewModel.enqueuePendingAuthCallback(onAuthorized)
+                        onboardingViewModel.enqueuePendingAuthCallback(onResult)
                     } else {
                         coroutineScope.launch {
                             try {
@@ -197,7 +156,7 @@ class MainActivity : ComponentActivity() {
                                 if (result.hasResolution() && pendingIntent != null) {
                                     if (onboardingViewModel.beginAuthResolutionIfIdle(
                                             mode = mode,
-                                            callback = onAuthorized
+                                            callback = onResult
                                         )
                                     ) {
                                         val intentSenderRequest = IntentSenderRequest.Builder(
@@ -212,16 +171,14 @@ class MainActivity : ComponentActivity() {
                                     }
                                 } else {
                                     onboardingViewModel.handleAuthorizationSuccess(result, mode)
-                                    if (googleAuthManager.findMissingScopes(
-                                            result.grantedScopes,
-                                            mode
-                                        ).isEmpty() &&
-                                        !result.accessToken.isNullOrBlank()
-                                    ) {
-                                        onAuthorized()
-                                    }
+                                    val granted = googleAuthManager.findMissingScopes(
+                                        result.grantedScopes,
+                                        mode
+                                    ).isEmpty() && !result.accessToken.isNullOrBlank()
+                                    onResult(granted)
                                 }
                             } catch (e: CancellationException) {
+                                onResult(false)
                                 throw e
                             } catch (e: Exception) {
                                 val message = GoogleAuthManager.formatAuthorizationError(
@@ -229,8 +186,17 @@ class MainActivity : ComponentActivity() {
                                     isDrivePicker = false
                                 )
                                 Log.w(TAG, "OAuth request error: $message", e)
-                                snackbarFlow.tryEmit(message)
+                                snackbarChannel.trySend(message)
+                                onResult(false)
                             }
+                        }
+                    }
+                }
+
+                LaunchedEffect(Unit) {
+                    mainViewModel.reauthRequests.collect { request ->
+                        requestGoogleAuth(AuthScopeMode.DRIVE_FILE) { authorized ->
+                            request.complete(authorized)
                         }
                     }
                 }
@@ -254,7 +220,7 @@ class MainActivity : ComponentActivity() {
                                     diagnostic.message
                             )
                         }
-                        snackbarFlow.tryEmit(diagnostic.message)
+                        snackbarChannel.trySend(diagnostic.message)
                         return@rememberLauncherForActivityResult
                     }
 
@@ -269,7 +235,7 @@ class MainActivity : ComponentActivity() {
                             onboardingViewModel.consumeDrivePickerResult(pickedId)
                         } else {
                             onboardingViewModel.clearDrivePickerCallback()
-                            snackbarFlow.tryEmit(
+                            snackbarChannel.trySend(
                                 "No se seleccionó ninguna planilla de Google Sheets."
                             )
                         }
@@ -280,7 +246,7 @@ class MainActivity : ComponentActivity() {
                             isDrivePicker = true
                         )
                         Log.w(TAG, "Drive picker result error: $message", e)
-                        snackbarFlow.tryEmit(message)
+                        snackbarChannel.trySend(message)
                     }
                 }
 
@@ -317,7 +283,7 @@ class MainActivity : ComponentActivity() {
                                     onboardingViewModel.consumeDrivePickerResult(pickedId)
                                 } else {
                                     onboardingViewModel.clearDrivePickerCallback()
-                                    snackbarFlow.tryEmit(
+                                    snackbarChannel.trySend(
                                         "No se pudo abrir el selector de Google Drive."
                                     )
                                 }
@@ -332,26 +298,29 @@ class MainActivity : ComponentActivity() {
                                 isDrivePicker = true
                             )
                             Log.w(TAG, "Drive picker request error: $message", e)
-                            snackbarFlow.tryEmit(message)
+                            snackbarChannel.trySend(message)
                         }
                     }
                 }
 
                 CuadraCasaAppRoot(
-                    syncStatus = syncStatus,
-                    pendingCount = pendingCount,
+                    syncStatus = mainState.syncStatus,
+                    pendingCount = mainState.pendingCount,
                     externalSnackbarMessages = snackbarFlow,
-                    sharedPurchaseTextFlow = sharedPurchaseTextRepository.pendingText,
-                    sharedPurchaseImageFlow = sharedPurchaseImageRepository.pendingImageUri,
-                    onboardingViewModel = onboardingViewModel,
+                    sharedPurchaseTextFlow = mainViewModel.sharedPurchaseTextFlow,
+                    sharedPurchaseImageFlow = mainViewModel.sharedPurchaseImageFlow,
                     onRequestBasicSignIn = { onAuthorized ->
-                        requestGoogleAuth(AuthScopeMode.BASIC_SIGN_IN, onAuthorized)
+                        requestGoogleAuth(AuthScopeMode.BASIC_SIGN_IN) { granted ->
+                            if (granted) onAuthorized()
+                        }
                     },
                     onRequestGoogleAuth = { onAuthorized ->
-                        requestGoogleAuth(AuthScopeMode.DRIVE_FILE, onAuthorized)
+                        requestGoogleAuth(AuthScopeMode.DRIVE_FILE) { granted ->
+                            if (granted) onAuthorized()
+                        }
                     },
                     onPickDriveSpreadsheet = requestDriveFilePicker,
-                    onRetryManualSync = { syncScheduler.enqueueSync() },
+                    onRetryManualSync = mainViewModel::retryManualSync,
                     onOpenSpreadsheet = { spreadsheetId ->
                         val canonicalUrl = ValidationUtils.canonicalSpreadsheetUrl(
                             spreadsheetId
@@ -360,7 +329,7 @@ class MainActivity : ComponentActivity() {
                         try {
                             startActivity(intent)
                         } catch (_: ActivityNotFoundException) {
-                            snackbarFlow.tryEmit(
+                            snackbarChannel.trySend(
                                 "No se encontró una app para abrir Google Sheets."
                             )
                         }
@@ -375,7 +344,8 @@ class MainActivity : ComponentActivity() {
                             .setSubject("CuadraCasa - Gastos del hogar")
                             .setText(canonicalUrl)
                             .startChooser()
-                    }
+                    },
+                    onboardingViewModel = onboardingViewModel
                 )
             }
         }
@@ -392,7 +362,7 @@ class MainActivity : ComponentActivity() {
         if (intent.action == ACTION_SHORTCUT) {
             val target = AppShortcutAction.fromExtra(intent.getStringExtra(EXTRA_SHORTCUT_TARGET))
             if (target != null) {
-                crossTabNavigationRepository.requestShortcutAction(target)
+                mainViewModel.onShortcutAction(target)
             }
             return
         }
@@ -408,7 +378,7 @@ class MainActivity : ComponentActivity() {
                 val body = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
                 val combined = listOf(subject, body).filter { it.isNotBlank() }.joinToString(" ")
                 if (combined.isNotBlank()) {
-                    sharedPurchaseTextRepository.submitSharedText(combined)
+                    mainViewModel.onSharedText(combined)
                 }
             }
 
@@ -420,15 +390,10 @@ class MainActivity : ComponentActivity() {
                 ) ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
                 if (
                     sharedUri != null &&
-                    sharedUri.scheme == android.content.ContentResolver.SCHEME_CONTENT &&
+                    sharedUri.scheme == ContentResolver.SCHEME_CONTENT &&
                     sharedUri.authority != "$packageName.fileprovider"
                 ) {
-                    lifecycleScope.launch {
-                        val tempCopy = receiptImageAnalyzer.copySharedImageToTempFile(sharedUri)
-                        if (tempCopy != null) {
-                            sharedPurchaseImageRepository.submitSharedImage(tempCopy)
-                        }
-                    }
+                    mainViewModel.onSharedMediaUri(sharedUri)
                 }
             }
         }

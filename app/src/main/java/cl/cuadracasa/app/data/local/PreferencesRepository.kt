@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -25,9 +26,12 @@ import cl.cuadracasa.app.domain.model.SectionLayout
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -61,50 +65,94 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         val ANALYTICS_ENABLED = booleanPreferencesKey("analytics_enabled")
     }
 
-    val spreadsheetIdFlow: Flow<String?> = dataStore.data.map { it[Keys.SPREADSHEET_ID] }
-    val savedHouseholdsFlow: Flow<List<HogarOrigen>> = dataStore.data.map { prefs ->
-        val stored = parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty())
-        HogarOrigen.ensureActiveIncluded(stored, prefs[Keys.SPREADSHEET_ID])
-    }
-    val activeHouseholdFlow: Flow<HogarOrigen?> = dataStore.data.map { prefs ->
-        val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
-        if (activeId.isBlank()) return@map null
-        val households = HogarOrigen.ensureActiveIncluded(
-            parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty()),
-            activeId
-        )
-        households.firstOrNull { it.spreadsheetId == activeId }
-    }
-    val userEmailFlow: Flow<String?> = dataStore.data.map { it[Keys.USER_EMAIL] }
-    val userNameFlow: Flow<String?> = dataStore.data.map { it[Keys.USER_NAME] }
-    val themeModeFlow: Flow<ThemeMode> = dataStore.data.map {
-        ThemeMode.fromStorageValue(it[Keys.THEME_MODE])
-    }
-    val dynamicColorFlow: Flow<Boolean> = dataStore.data.map { it[Keys.DYNAMIC_COLOR] ?: true }
-    val analyticsEnabledFlow: Flow<Boolean> = dataStore.data.map {
-        it[Keys.ANALYTICS_ENABLED] ?: true
-    }
-    val enabledBankNotificationIdsFlow: Flow<Set<String>> = dataStore.data.map {
-        it[Keys.ENABLED_BANK_NOTIFICATION_IDS] ?: emptySet()
-    }
-    val lastModoRepartoFlow: Flow<ModoReparto> = dataStore.data.map { prefs ->
-        val raw = prefs[Keys.LAST_MODO_REPARTO]
-        val parsed = raw?.let { ModoReparto.fromSheetValue(it) }
-        if (parsed != null && parsed in ModoReparto.selectableModes) {
-            parsed
+    private val safeData: Flow<Preferences> = dataStore.data.catch { error ->
+        if (error is IOException) {
+            emit(emptyPreferences())
         } else {
-            ModoReparto.PERSONAL
+            throw error
         }
     }
-    val expenseTemplatesFlow: Flow<List<GastoPlantilla>> = dataStore.data.map { prefs ->
-        resolveExpenseTemplatesForActiveHousehold(prefs)
-    }
-    val categoryHistoryFlow: Flow<Map<String, String>> = dataStore.data.map { prefs ->
-        resolveCategoryHistoryForActiveHousehold(prefs)
-    }
-    val layoutConfigFlow: Flow<AppLayoutConfig> = dataStore.data.map { prefs ->
-        parseLayoutConfig(prefs[Keys.LAYOUT_CONFIG_JSON].orEmpty())
-    }
+
+    val spreadsheetIdFlow: Flow<String?> = safeData
+        .map { it[Keys.SPREADSHEET_ID] }
+        .distinctUntilChanged()
+    val savedHouseholdsFlow: Flow<List<HogarOrigen>> = safeData
+        .map { prefs -> prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty() to prefs[Keys.SPREADSHEET_ID] }
+        .distinctUntilChanged()
+        .map { (raw, activeId) ->
+            val stored = parseSavedHouseholds(raw)
+            HogarOrigen.ensureActiveIncluded(stored, activeId)
+        }
+    val activeHouseholdFlow: Flow<HogarOrigen?> = safeData
+        .map { prefs -> prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty() to prefs[Keys.SPREADSHEET_ID] }
+        .distinctUntilChanged()
+        .map { (raw, activeIdRaw) ->
+            val activeId = activeIdRaw?.trim().orEmpty()
+            if (activeId.isBlank()) return@map null
+            val households = HogarOrigen.ensureActiveIncluded(
+                parseSavedHouseholds(raw),
+                activeId
+            )
+            households.firstOrNull { it.spreadsheetId == activeId }
+        }
+    val userEmailFlow: Flow<String?> = safeData
+        .map { it[Keys.USER_EMAIL] }
+        .distinctUntilChanged()
+    val userNameFlow: Flow<String?> = safeData
+        .map { it[Keys.USER_NAME] }
+        .distinctUntilChanged()
+    val themeModeFlow: Flow<ThemeMode> = safeData
+        .map { it[Keys.THEME_MODE] }
+        .distinctUntilChanged()
+        .map { ThemeMode.fromStorageValue(it) }
+    val dynamicColorFlow: Flow<Boolean> = safeData
+        .map { it[Keys.DYNAMIC_COLOR] ?: true }
+        .distinctUntilChanged()
+    val analyticsEnabledFlow: Flow<Boolean> = safeData
+        .map { it[Keys.ANALYTICS_ENABLED] ?: true }
+        .distinctUntilChanged()
+    val enabledBankNotificationIdsFlow: Flow<Set<String>> = safeData
+        .map { it[Keys.ENABLED_BANK_NOTIFICATION_IDS] ?: emptySet() }
+        .distinctUntilChanged()
+    val lastModoRepartoFlow: Flow<ModoReparto> = safeData
+        .map { it[Keys.LAST_MODO_REPARTO] }
+        .distinctUntilChanged()
+        .map { raw ->
+            val parsed = raw?.let { ModoReparto.fromSheetValue(it) }
+            if (parsed != null && parsed in ModoReparto.selectableModes) {
+                parsed
+            } else {
+                ModoReparto.PERSONAL
+            }
+        }
+    val expenseTemplatesFlow: Flow<List<GastoPlantilla>> = safeData
+        .map { prefs ->
+            Triple(
+                prefs[Keys.SPREADSHEET_ID],
+                prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON].orEmpty(),
+                prefs[Keys.EXPENSE_TEMPLATES_JSON].orEmpty()
+            )
+        }
+        .distinctUntilChanged()
+        .map { (activeId, scopedRaw, legacyRaw) ->
+            resolveExpenseTemplatesForActiveHousehold(activeId, scopedRaw, legacyRaw)
+        }
+    val categoryHistoryFlow: Flow<Map<String, String>> = safeData
+        .map { prefs ->
+            Triple(
+                prefs[Keys.SPREADSHEET_ID],
+                prefs[Keys.CATEGORY_HISTORY_BY_HOUSEHOLD_JSON].orEmpty(),
+                prefs[Keys.CATEGORY_HISTORY_JSON].orEmpty()
+            )
+        }
+        .distinctUntilChanged()
+        .map { (activeId, scopedRaw, legacyRaw) ->
+            resolveCategoryHistoryForActiveHousehold(activeId, scopedRaw, legacyRaw)
+        }
+    val layoutConfigFlow: Flow<AppLayoutConfig> = safeData
+        .map { it[Keys.LAYOUT_CONFIG_JSON].orEmpty() }
+        .distinctUntilChanged()
+        .map { parseLayoutConfig(it) }
 
     suspend fun getLayoutConfig(): AppLayoutConfig = layoutConfigFlow.first()
 
@@ -192,7 +240,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
     }
 
     suspend fun getUsdRateCache(): UsdRateCache? {
-        val prefs = dataStore.data.first()
+        val prefs = safeData.first()
         val rate = prefs[Keys.USD_RATE] ?: return null
         val timestamp = prefs[Keys.USD_RATE_FETCHED_AT] ?: 0L
         return UsdRateCache(rate = rate, fetchedAtMillis = timestamp)
@@ -319,35 +367,37 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
     }
 
     private fun resolveExpenseTemplatesForActiveHousehold(
-        prefs: Preferences
+        activeIdRaw: String?,
+        scopedRaw: String,
+        legacyRaw: String
     ): List<GastoPlantilla> {
-        val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
-        val byHousehold = parseExpenseTemplatesByHousehold(
-            prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON].orEmpty()
-        )
+        val activeId = activeIdRaw?.trim().orEmpty()
+        val byHousehold = parseExpenseTemplatesByHousehold(scopedRaw)
         if (activeId.isBlank()) {
             return byHousehold[LOCAL_SCOPE_KEY].orEmpty()
         }
         val scoped = byHousehold[activeId]
         if (scoped != null) return scoped
         if (byHousehold.keys.none { it != LOCAL_SCOPE_KEY }) {
-            return parseExpenseTemplates(prefs[Keys.EXPENSE_TEMPLATES_JSON].orEmpty())
+            return parseExpenseTemplates(legacyRaw)
         }
         return emptyList()
     }
 
-    private fun resolveCategoryHistoryForActiveHousehold(prefs: Preferences): Map<String, String> {
-        val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
-        val byHousehold = parseCategoryHistoryByHousehold(
-            prefs[Keys.CATEGORY_HISTORY_BY_HOUSEHOLD_JSON].orEmpty()
-        )
+    private fun resolveCategoryHistoryForActiveHousehold(
+        activeIdRaw: String?,
+        scopedRaw: String,
+        legacyRaw: String
+    ): Map<String, String> {
+        val activeId = activeIdRaw?.trim().orEmpty()
+        val byHousehold = parseCategoryHistoryByHousehold(scopedRaw)
         if (activeId.isBlank()) {
             return byHousehold[LOCAL_SCOPE_KEY].orEmpty()
         }
         val scoped = byHousehold[activeId]
         if (scoped != null) return scoped
         if (byHousehold.keys.none { it != LOCAL_SCOPE_KEY }) {
-            return parseCategoryHistory(prefs[Keys.CATEGORY_HISTORY_JSON].orEmpty())
+            return parseCategoryHistory(legacyRaw)
         }
         return emptyMap()
     }
@@ -409,7 +459,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
     }
 
     suspend fun getCachedMembers(): List<Integrante> {
-        val raw = dataStore.data.first()[Keys.CACHED_MEMBERS_JSON].orEmpty()
+        val raw = safeData.first()[Keys.CACHED_MEMBERS_JSON].orEmpty()
         if (raw.isBlank()) return emptyList()
         return runCatching {
             val array = JsonParser.parseString(raw).asJsonArray

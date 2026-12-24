@@ -3,6 +3,8 @@ package cl.cuadracasa.app.ui.budget
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.DateTimeUtils
+import cl.cuadracasa.app.core.runCatchingNonFatal
+import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
@@ -14,19 +16,18 @@ import cl.cuadracasa.app.domain.model.PresupuestoItem
 import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
-import cl.cuadracasa.app.ui.common.runCatchingNonFatal
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -44,12 +45,11 @@ data class PresupuestoUiState(
     val showCopyPreviousMonthDialog: Boolean = false,
     val conflictState: BudgetConflictState? = null
 ) {
-    val availableMonths: List<String> by lazy {
-        (itemsByMonth.keys + currentMonth + selectedMonth)
+    val availableMonths: List<String>
+        get() = (itemsByMonth.keys + currentMonth + selectedMonth)
             .filter { it.isNotBlank() }
             .distinct()
             .sorted()
-    }
 
     val isViewingCurrentMonth: Boolean
         get() = selectedMonth == currentMonth
@@ -66,13 +66,17 @@ data class PresupuestoUiState(
             return idx >= 0 && idx < availableMonths.lastIndex
         }
 
-    val monthPace: BudgetMonthPace? by lazy {
-        BudgetPaceCalculator.paceForMonth(selectedMonth)
-    }
+    val monthPace: BudgetMonthPace?
+        get() = BudgetPaceCalculator.paceForMonth(selectedMonth)
 
-    val totalPresupuestado: Long by lazy { items.sumOf { it.presupuestoMensualClp } }
-    val totalGastado: Long by lazy { items.sumOf { it.gastadoMesClp } }
-    val totalDisponible: Long by lazy { totalPresupuestado - totalGastado }
+    val totalPresupuestado: Long
+        get() = items.sumOf { it.presupuestoMensualClp }
+
+    val totalGastado: Long
+        get() = items.sumOf { it.gastadoMesClp }
+
+    val totalDisponible: Long
+        get() = totalPresupuestado - totalGastado
 }
 
 @HiltViewModel
@@ -81,14 +85,15 @@ class PresupuestoViewModel @Inject constructor(
     private val householdConfigRepository: HouseholdConfigRepository,
     private val preferencesRepository: PreferencesRepository,
     syncStatusRepository: SyncStatusRepository,
-    private val topBarStateRepository: TopBarStateRepository
+    private val topBarStateRepository: TopBarStateRepository,
+    private val reauthCoordinator: ReauthCoordinator
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PresupuestoUiState())
     val uiState: StateFlow<PresupuestoUiState> = _uiState.asStateFlow()
 
-    private val _snackbarMessages = MutableSharedFlow<String>()
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    private val _snackbarMessages = Channel<String>(capacity = Channel.BUFFERED)
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
     private val refreshGate = RefreshGate()
 
@@ -105,22 +110,16 @@ class PresupuestoViewModel @Inject constructor(
         viewModelScope.observeSyncCompletion(syncStatusRepository) {
             val state = _uiState.value
             if (state.isSavingRow == null && !state.isLoading && state.conflictState == null) {
-                loadInternal(onRequireReauth = null, force = true)
+                loadInternal(allowInteractiveReauth = false, force = true)
             }
         }
     }
 
-    fun loadOrInitializeCurrentMonth(
-        onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
-        force: Boolean = true
-    ) {
-        loadInternal(onRequireReauth = onRequireReauth, force = force)
+    fun loadOrInitializeCurrentMonth(force: Boolean = true) {
+        loadInternal(allowInteractiveReauth = true, force = force)
     }
 
-    private fun loadInternal(
-        onRequireReauth: ((onAuthorized: () -> Unit) -> Unit)?,
-        force: Boolean
-    ) {
+    private fun loadInternal(allowInteractiveReauth: Boolean, force: Boolean) {
         if (!force &&
             _uiState.value.currentMonth == DateTimeUtils.currentMonthSantiago() &&
             refreshGate.isFresh(
@@ -131,7 +130,7 @@ class PresupuestoViewModel @Inject constructor(
             return
         }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = if (allowInteractiveReauth) reauthCoordinator else null,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
                 _uiState.update {
@@ -243,17 +242,13 @@ class PresupuestoViewModel @Inject constructor(
     fun requestCopyPreviousMonth() {
         val state = _uiState.value
         if (!state.isViewingCurrentMonth) {
-            viewModelScope.launch {
-                _snackbarMessages.emit("Solo puedes copiar montos en el mes actual.")
-            }
+            _snackbarMessages.trySend("Solo puedes copiar montos en el mes actual.")
             return
         }
         if (state.previousMonthItems.any { it.presupuestoMensualClp > 0L }) {
             _uiState.update { it.copy(showCopyPreviousMonthDialog = true) }
         } else {
-            viewModelScope.launch {
-                _snackbarMessages.emit("No hay montos del mes anterior para copiar.")
-            }
+            _snackbarMessages.trySend("No hay montos del mes anterior para copiar.")
         }
     }
 
@@ -261,12 +256,12 @@ class PresupuestoViewModel @Inject constructor(
         _uiState.update { it.copy(showCopyPreviousMonthDialog = false) }
     }
 
-    fun confirmCopyPreviousMonth(onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+    fun confirmCopyPreviousMonth() {
         val state = _uiState.value
         if (state.isLoading || state.isSavingRow != null) return
         _uiState.update { it.copy(showCopyPreviousMonthDialog = false, isLoading = true) }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -299,14 +294,14 @@ class PresupuestoViewModel @Inject constructor(
                         isLoading = false
                     )
                 }
-                _snackbarMessages.emit("Montos del mes anterior copiados correctamente.")
+                _snackbarMessages.trySend("Montos del mes anterior copiados correctamente.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false) }
-                _snackbarMessages.emit("No se pudieron copiar los montos: ${e.message}")
+                _snackbarMessages.trySend("No se pudieron copiar los montos: ${e.message}")
             }
         }
     }
@@ -317,18 +312,14 @@ class PresupuestoViewModel @Inject constructor(
      * - Si el Updated_At remoto es más reciente: muestra diálogo con 2 acciones.
      * - Si no es más reciente: guarda directamente escribiendo Updated_At = ahora.
      */
-    fun saveBudgetAmount(
-        item: PresupuestoItem,
-        newAmountClp: Long,
-        onRequireReauth: (onAuthorized: () -> Unit) -> Unit
-    ) {
+    fun saveBudgetAmount(item: PresupuestoItem, newAmountClp: Long) {
         if (_uiState.value.isSavingRow != null || _uiState.value.isLoading) return
         _uiState.update { it.copy(isSavingRow = item.rowNumber) }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isSavingRow = null) } },
             onAuthExpired = {
-                _snackbarMessages.emit("Sesión expirada. No se pudo guardar el presupuesto.")
+                _snackbarMessages.trySend("Sesión expirada. No se pudo guardar el presupuesto.")
             }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -346,7 +337,7 @@ class PresupuestoViewModel @Inject constructor(
                 throw e
             } catch (_: Exception) {
                 _uiState.update { it.copy(isSavingRow = null) }
-                _snackbarMessages.emit(
+                _snackbarMessages.trySend(
                     "No pudimos verificar si hay cambios remotos. Inténtalo de nuevo."
                 )
                 return@launchWithReauthRetry
@@ -354,10 +345,10 @@ class PresupuestoViewModel @Inject constructor(
 
             if (!matchesTargetRow(remoteRow, item)) {
                 _uiState.update { it.copy(isSavingRow = null) }
-                _snackbarMessages.emit(
+                _snackbarMessages.trySend(
                     "La fila del presupuesto cambió en Google Sheets. Recargando…"
                 )
-                loadOrInitializeCurrentMonth(onRequireReauth, force = true)
+                loadOrInitializeCurrentMonth(force = true)
                 return@launchWithReauthRetry
             }
 
@@ -374,7 +365,7 @@ class PresupuestoViewModel @Inject constructor(
                 return@launchWithReauthRetry
             }
 
-            writeBudgetRow(spreadsheetId, item, newAmountClp, onRequireReauth)
+            writeBudgetRow(spreadsheetId, item, newAmountClp)
         }
     }
 
@@ -386,13 +377,13 @@ class PresupuestoViewModel @Inject constructor(
      * Acción "Recargar del servidor": descarta edición local y refresca la fila afectada
      * (o recarga el mes completo si la fila se desplazó).
      */
-    fun reloadConflictedRowFromServer(onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+    fun reloadConflictedRowFromServer() {
         if (_uiState.value.isSavingRow != null) return
         val conflict = _uiState.value.conflictState ?: return
         val rowNumber = conflict.item.rowNumber
         _uiState.update { it.copy(conflictState = null, isSavingRow = rowNumber) }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isSavingRow = null) } }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -405,8 +396,8 @@ class PresupuestoViewModel @Inject constructor(
                 val refreshed = sheetsRepository.getPresupuestoRow(spreadsheetId, rowNumber)
                 if (!matchesTargetRow(refreshed, conflict.item)) {
                     _uiState.update { it.copy(isSavingRow = null) }
-                    loadOrInitializeCurrentMonth(onRequireReauth, force = true)
-                    _snackbarMessages.emit("Presupuesto recargado desde el servidor.")
+                    loadOrInitializeCurrentMonth(force = true)
+                    _snackbarMessages.trySend("Presupuesto recargado desde el servidor.")
                     return@launchWithReauthRetry
                 }
                 _uiState.update { state ->
@@ -419,14 +410,14 @@ class PresupuestoViewModel @Inject constructor(
                         isSavingRow = null
                     )
                 }
-                _snackbarMessages.emit("Fila recargada desde el servidor.")
+                _snackbarMessages.trySend("Fila recargada desde el servidor.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSavingRow = null) }
-                _snackbarMessages.emit("No se pudo recargar la fila: ${e.message}")
+                _snackbarMessages.trySend("No se pudo recargar la fila: ${e.message}")
             }
         }
     }
@@ -434,15 +425,15 @@ class PresupuestoViewModel @Inject constructor(
     /**
      * Acción "Sobrescribir servidor": envía edición local y actualiza Updated_At = ahora.
      */
-    fun overwriteConflictedRowOnServer(onRequireReauth: (onAuthorized: () -> Unit) -> Unit) {
+    fun overwriteConflictedRowOnServer() {
         if (_uiState.value.isSavingRow != null) return
         val conflict = _uiState.value.conflictState ?: return
         _uiState.update { it.copy(conflictState = null, isSavingRow = conflict.item.rowNumber) }
         viewModelScope.launchWithReauthRetry(
-            onRequireReauth = onRequireReauth,
+            reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = { _uiState.update { it.copy(isSavingRow = null) } },
             onAuthExpired = {
-                _snackbarMessages.emit("Sesión expirada. No se pudo guardar el presupuesto.")
+                _snackbarMessages.trySend("Sesión expirada. No se pudo guardar el presupuesto.")
             }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -459,24 +450,23 @@ class PresupuestoViewModel @Inject constructor(
                 throw e
             } catch (_: Exception) {
                 _uiState.update { it.copy(isSavingRow = null) }
-                _snackbarMessages.emit(
+                _snackbarMessages.trySend(
                     "No pudimos verificar la fila remota. Inténtalo de nuevo."
                 )
                 return@launchWithReauthRetry
             }
             if (!matchesTargetRow(remoteRow, conflict.item)) {
                 _uiState.update { it.copy(isSavingRow = null) }
-                _snackbarMessages.emit(
+                _snackbarMessages.trySend(
                     "La fila del presupuesto cambió en Google Sheets. Recargando…"
                 )
-                loadOrInitializeCurrentMonth(onRequireReauth, force = true)
+                loadOrInitializeCurrentMonth(force = true)
                 return@launchWithReauthRetry
             }
             writeBudgetRow(
                 spreadsheetId = spreadsheetId,
                 target = conflict.item,
-                newAmountClp = conflict.pendingLocalAmountClp,
-                onRequireReauth = onRequireReauth
+                newAmountClp = conflict.pendingLocalAmountClp
             )
         }
     }
@@ -489,8 +479,7 @@ class PresupuestoViewModel @Inject constructor(
     private suspend fun writeBudgetRow(
         spreadsheetId: String,
         target: PresupuestoItem,
-        newAmountClp: Long,
-        onRequireReauth: (onAuthorized: () -> Unit) -> Unit
+        newAmountClp: Long
     ) {
         val rowNumber = target.rowNumber
         try {
@@ -517,16 +506,16 @@ class PresupuestoViewModel @Inject constructor(
                 }
             } else {
                 _uiState.update { it.copy(isSavingRow = null) }
-                loadOrInitializeCurrentMonth(onRequireReauth, force = true)
+                loadOrInitializeCurrentMonth(force = true)
             }
-            _snackbarMessages.emit("Presupuesto actualizado.")
+            _snackbarMessages.trySend("Presupuesto actualizado.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: UnauthorizedException) {
             throw e
         } catch (e: Exception) {
             _uiState.update { it.copy(isSavingRow = null) }
-            _snackbarMessages.emit("Error al guardar presupuesto: ${e.message}")
+            _snackbarMessages.trySend("Error al guardar presupuesto: ${e.message}")
         }
     }
 }

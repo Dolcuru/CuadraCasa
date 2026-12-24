@@ -33,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -40,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.ui.navigation.MainTopBarUiState
@@ -58,8 +61,6 @@ fun MainTopBarSection(
     syncStatus: SyncStatus,
     pendingCount: Int,
     topBarState: MainTopBarUiState,
-    showNavigationIcon: Boolean = true,
-    showUtilityStrip: Boolean = true,
     onOpenDrawer: () -> Unit,
     onSyncNow: () -> Unit,
     onReauthorizeAndSync: () -> Unit,
@@ -67,27 +68,32 @@ fun MainTopBarSection(
     onShareSpreadsheet: (String) -> Unit,
     onRefreshUsdRate: () -> Unit,
     onCopyPreviousBudget: () -> Unit,
-    onNavigateToRoute: (String) -> Unit
+    onNavigateToRoute: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    showNavigationIcon: Boolean = true,
+    showUtilityStrip: Boolean = true
 ) {
     val screenTitle = when (currentRoute) {
-        Routes.TAB_RESUMEN -> "Resumen"
-        Routes.TAB_REGISTRAR -> "Registrar"
-        Routes.TAB_PRESUPUESTO -> "Presupuesto"
-        Routes.TAB_SALDOS -> "Saldos"
-        Routes.TAB_BALANCE_PERSONAL -> "Balance personal"
-        Routes.TAB_CATEGORIAS -> "Categorías"
-        Routes.TAB_DATOS -> "Datos"
-        Routes.TAB_IMPORTAR -> "Importar"
-        Routes.TAB_CONFIGURACION -> "Ajustes"
-        else -> "CuadraCasa"
+        Routes.TAB_RESUMEN -> stringResource(R.string.top_bar_title_resumen)
+        Routes.TAB_REGISTRAR -> stringResource(R.string.top_bar_title_registrar)
+        Routes.TAB_PRESUPUESTO -> stringResource(R.string.top_bar_title_presupuesto)
+        Routes.TAB_SALDOS -> stringResource(R.string.top_bar_title_saldos)
+        Routes.TAB_BALANCE_PERSONAL -> stringResource(R.string.top_bar_title_balance_personal)
+        Routes.TAB_CATEGORIAS -> stringResource(R.string.top_bar_title_categorias)
+        Routes.TAB_DATOS -> stringResource(R.string.top_bar_title_datos)
+        Routes.TAB_IMPORTAR -> stringResource(R.string.top_bar_title_importar)
+        Routes.TAB_CONFIGURACION -> stringResource(R.string.top_bar_title_ajustes)
+        else -> stringResource(R.string.app_name)
     }
     val metrics = topBarState.metrics
     val activeHouse = topBarState.activeHouseholdName?.takeIf { it.isNotBlank() }
     val showMonthInSubtitle = currentRoute == Routes.TAB_RESUMEN
-    val monthTag = metrics.currentMonthLabel.ifBlank { "Mes actual" }
+    val monthTag = metrics.currentMonthLabel.ifBlank {
+        stringResource(R.string.top_bar_current_month_fallback)
+    }
     val subtitleText = when {
         showMonthInSubtitle && topBarState.hasMultipleHouseholds && activeHouse != null ->
-            "$activeHouse · $monthTag"
+            stringResource(R.string.top_bar_subtitle_house_month, activeHouse, monthTag)
 
         showMonthInSubtitle -> monthTag
 
@@ -95,10 +101,11 @@ fun MainTopBarSection(
 
         else -> null
     }
+    val syncingA11y = stringResource(R.string.top_bar_syncing_a11y)
 
     Surface(
         color = MaterialTheme.colorScheme.background,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             TopAppBar(
@@ -110,7 +117,7 @@ fun MainTopBarSection(
                         IconButton(onClick = onOpenDrawer) {
                             Icon(
                                 imageVector = Icons.Default.Menu,
-                                contentDescription = "Abrir menú"
+                                contentDescription = stringResource(R.string.common_open_menu)
                             )
                         }
                     }
@@ -143,7 +150,7 @@ fun MainTopBarSection(
                         enabled = !isSyncing,
                         modifier = if (isSyncing) {
                             Modifier.semantics {
-                                contentDescription = "Sincronizando con Google Sheets"
+                                contentDescription = syncingA11y
                             }
                         } else {
                             Modifier
@@ -159,9 +166,13 @@ fun MainTopBarSection(
                                 Icon(
                                     imageVector = Icons.Default.Warning,
                                     contentDescription = if (pendingCount > 0) {
-                                        "Reautorizar y sincronizar ($pendingCount pendientes)"
+                                        pluralStringResource(
+                                            R.plurals.top_bar_reauthorize_and_sync_pending,
+                                            pendingCount,
+                                            pendingCount
+                                        )
                                     } else {
-                                        "Reautorizar y sincronizar"
+                                        stringResource(R.string.top_bar_reauthorize_and_sync)
                                     },
                                     tint = MaterialTheme.semanticColors.warning
                                 )
@@ -189,14 +200,17 @@ fun MainTopBarSection(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription =
-                                        "Sincronizar ahora ($pendingCount pendientes)"
+                                    contentDescription = pluralStringResource(
+                                        R.plurals.top_bar_sync_now_pending,
+                                        pendingCount,
+                                        pendingCount
+                                    )
                                 )
                             }
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = "Sincronizar ahora"
+                                contentDescription = stringResource(R.string.top_bar_sync_now)
                             )
                         }
                     }
@@ -205,13 +219,15 @@ fun MainTopBarSection(
                         IconButton(onClick = { onOpenSpreadsheet(spreadsheetId) }) {
                             Icon(
                                 imageVector = CuadraCasaIcons.OpenInNew,
-                                contentDescription = "Abrir en Google Sheets"
+                                contentDescription = stringResource(R.string.top_bar_open_sheets)
                             )
                         }
                         IconButton(onClick = { onShareSpreadsheet(spreadsheetId) }) {
                             Icon(
                                 imageVector = Icons.Default.Share,
-                                contentDescription = "Compartir planilla"
+                                contentDescription = stringResource(
+                                    R.string.top_bar_share_spreadsheet
+                                )
                             )
                         }
                     }
@@ -282,7 +298,10 @@ private fun SmartUtilityStrip(
         if (showHouseChip) {
             UtilityChip(
                 text = activeHouseName,
-                contentDescription = "Casa activa: $activeHouseName. Cambiar en Ajustes",
+                contentDescription = stringResource(
+                    R.string.top_bar_active_house_a11y,
+                    activeHouseName
+                ),
                 icon = Icons.Default.Home,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 contentColor = MaterialTheme.colorScheme.onSurface,
@@ -301,7 +320,10 @@ private fun SmartUtilityStrip(
                 ?: layoutConfig.barTabs.first()
             UtilityChip(
                 text = backTarget.label,
-                contentDescription = "Volver a ${backTarget.label}",
+                contentDescription = stringResource(
+                    R.string.top_bar_back_to_tab_a11y,
+                    backTarget.label
+                ),
                 icon = Icons.AutoMirrored.Filled.ArrowBack,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 contentColor = MaterialTheme.colorScheme.onSurface,
@@ -310,8 +332,8 @@ private fun SmartUtilityStrip(
             )
         } else if (showCopyBudgetChip) {
             UtilityChip(
-                text = "Copiar mes ant.",
-                contentDescription = "Copiar presupuesto del mes anterior",
+                text = stringResource(R.string.top_bar_copy_prev_budget),
+                contentDescription = stringResource(R.string.top_bar_copy_prev_budget_a11y),
                 icon = CuadraCasaIcons.ContentCopy,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -322,8 +344,8 @@ private fun SmartUtilityStrip(
         // 2. Estado de sincronización con Google Sheets (solo cuando requiere atención o está activo)
         val syncChipSpec = when {
             syncStatus == SyncStatus.SINCRONIZANDO -> ChipSpec(
-                label = "Sincronizando…",
-                a11yDescription = "Sincronizando movimientos con Google Sheets",
+                label = stringResource(R.string.top_bar_chip_syncing),
+                a11yDescription = stringResource(R.string.top_bar_chip_syncing_a11y),
                 icon = Icons.Default.Refresh,
                 bg = MaterialTheme.colorScheme.secondaryContainer,
                 fg = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -332,8 +354,8 @@ private fun SmartUtilityStrip(
             )
 
             syncStatus == SyncStatus.REQUIERE_REAUTORIZACION -> ChipSpec(
-                label = "Reautorizar",
-                a11yDescription = "Requiere reautorizar cuenta de Google para sincronizar",
+                label = stringResource(R.string.top_bar_chip_reauthorize),
+                a11yDescription = stringResource(R.string.top_bar_chip_reauthorize_a11y),
                 icon = Icons.Default.Warning,
                 bg = MaterialTheme.colorScheme.tertiaryContainer,
                 fg = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -342,8 +364,8 @@ private fun SmartUtilityStrip(
             )
 
             syncStatus == SyncStatus.ERROR_REINTENTAR_MANUAL -> ChipSpec(
-                label = "Error sync",
-                a11yDescription = "Error de sincronización. Tocar para reintentar",
+                label = stringResource(R.string.top_bar_chip_sync_error),
+                a11yDescription = stringResource(R.string.top_bar_chip_sync_error_a11y),
                 icon = CuadraCasaIcons.SyncProblem,
                 bg = MaterialTheme.colorScheme.errorContainer,
                 fg = MaterialTheme.colorScheme.onErrorContainer,
@@ -352,12 +374,12 @@ private fun SmartUtilityStrip(
             )
 
             pendingCount > 0 -> ChipSpec(
-                label = "$pendingCount pend.",
-                a11yDescription = if (pendingCount == 1) {
-                    "1 movimiento pendiente por sincronizar. Tocar para sincronizar"
-                } else {
-                    "$pendingCount movimientos pendientes por sincronizar. Tocar para sincronizar"
-                },
+                label = stringResource(R.string.top_bar_chip_pending_short, pendingCount),
+                a11yDescription = pluralStringResource(
+                    R.plurals.top_bar_chip_pending_a11y,
+                    pendingCount,
+                    pendingCount
+                ),
                 icon = CuadraCasaIcons.CloudUpload,
                 bg = MaterialTheme.colorScheme.tertiaryContainer,
                 fg = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -398,8 +420,8 @@ private fun SmartUtilityStrip(
                 else -> MaterialTheme.colorScheme.outlineVariant
             }
             UtilityChip(
-                text = "Saldo $formatted",
-                contentDescription = "Tu saldo personal es $formatted. Tocar para ver liquidación",
+                text = stringResource(R.string.top_bar_chip_balance, formatted),
+                contentDescription = stringResource(R.string.top_bar_chip_balance_a11y, formatted),
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = balanceContent,
                 outlined = true,
@@ -411,20 +433,21 @@ private fun SmartUtilityStrip(
         // 4. Dólar del día (MindicadorClient)
         if (showUsdChip) {
             val usdLabel = when {
-                topBarState.isRefreshingUsd -> "USD …"
+                topBarState.isRefreshingUsd -> stringResource(R.string.top_bar_chip_usd_loading)
 
-                topBarState.usdRate != null -> "USD ${ValidationUtils.formatClp(
-                    topBarState.usdRate.roundToLong()
-                )}"
+                topBarState.usdRate != null -> stringResource(
+                    R.string.top_bar_chip_usd_value,
+                    ValidationUtils.formatClp(topBarState.usdRate.roundToLong())
+                )
 
-                else -> "USD --"
+                else -> stringResource(R.string.top_bar_chip_usd_empty)
             }
             UtilityChip(
                 text = usdLabel,
                 contentDescription = if (topBarState.isRefreshingUsd) {
-                    "Actualizando valor del dólar"
+                    stringResource(R.string.top_bar_chip_usd_refreshing_a11y)
                 } else {
-                    "Dólar observado: $usdLabel. Tocar para actualizar"
+                    stringResource(R.string.top_bar_chip_usd_a11y, usdLabel)
                 },
                 icon = CuadraCasaIcons.CurrencyExchange,
                 containerColor = MaterialTheme.colorScheme.surface,

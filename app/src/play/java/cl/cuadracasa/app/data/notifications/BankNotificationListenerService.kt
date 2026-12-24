@@ -3,15 +3,17 @@ package cl.cuadracasa.app.data.notifications
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import cl.cuadracasa.app.core.runCatchingCancellable
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.db.BankSuggestionDao
 import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
+import cl.cuadracasa.app.di.IoDispatcher
 import cl.cuadracasa.app.domain.logic.BankNotificationParser
 import cl.cuadracasa.app.domain.model.SupportedBank
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -29,7 +31,11 @@ class BankNotificationListenerService : NotificationListenerService() {
     @Inject
     lateinit var bankSuggestionDao: BankSuggestionDao
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Inject
+    @IoDispatcher
+    lateinit var ioDispatcher: CoroutineDispatcher
+
+    private lateinit var serviceScope: CoroutineScope
 
     @Volatile
     private var enabledBankIds: Set<String> = emptySet()
@@ -39,6 +45,7 @@ class BankNotificationListenerService : NotificationListenerService() {
 
     override fun onCreate() {
         super.onCreate()
+        serviceScope = CoroutineScope(SupervisorJob() + ioDispatcher)
         serviceScope.launch {
             preferencesRepository.enabledBankNotificationIdsFlow.collect { ids ->
                 enabledBankIds = ids
@@ -48,6 +55,7 @@ class BankNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (!::serviceScope.isInitialized) return
         val packageName = sbn?.packageName ?: return
         if (!SupportedBank.isKnownBankPackage(packageName)) return
         if (sbn.isOngoing) return
@@ -98,7 +106,7 @@ class BankNotificationListenerService : NotificationListenerService() {
             detectedAt = now
         )
         serviceScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 bankSuggestionDao.insertIgnore(entity)
                 bankSuggestionDao.deleteOlderThan(now - RETENTION_MILLIS)
             }
@@ -106,7 +114,9 @@ class BankNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
-        serviceScope.cancel()
+        if (::serviceScope.isInitialized) {
+            serviceScope.cancel()
+        }
         super.onDestroy()
     }
 

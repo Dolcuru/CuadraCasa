@@ -122,19 +122,22 @@ class ConfiguracionTest {
         val calls = mutableListOf<String>()
 
         assertFalse(queue.isInFlight)
-        assertTrue(queue.beginIfIdle { calls.add("primero") })
+        assertTrue(queue.beginIfIdle { ok -> calls.add("primero:$ok") })
         assertTrue(queue.isInFlight)
-        assertFalse(queue.beginIfIdle { calls.add("segundo") })
-        queue.enqueue { calls.add("tercero") }
+        assertFalse(queue.beginIfIdle { ok -> calls.add("segundo:$ok") })
+        queue.enqueue { ok -> calls.add("tercero:$ok") }
 
-        queue.consumeAndRun()
+        queue.consumeAndRun(authorized = true)
         assertFalse(queue.isInFlight)
-        assertEquals(listOf("primero", "segundo", "tercero"), calls)
+        assertEquals(listOf("primero:true", "segundo:true", "tercero:true"), calls)
 
-        assertTrue(queue.beginIfIdle { calls.add("descartado") })
+        assertTrue(queue.beginIfIdle { ok -> calls.add("cancelado:$ok") })
         queue.clear()
         assertFalse(queue.isInFlight)
-        queue.consumeAndRun()
-        assertEquals(listOf("primero", "segundo", "tercero"), calls)
+        queue.consumeAndRun(authorized = true)
+        assertEquals(
+            listOf("primero:true", "segundo:true", "tercero:true", "cancelado:false"),
+            calls
+        )
     }
 }
