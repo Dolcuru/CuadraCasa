@@ -474,4 +474,183 @@ class StatementImportTest {
         assertEquals("JUMBO PROVIDENCIA", result.movements[0].descripcion)
         assertEquals(20_000L, result.movements[0].montoClp)
     }
+
+    @Test
+    fun `parsea TC Banco de Chile sin nombre de banco en texto y excluye pago anterior`() {
+        val sample = """
+            1 de 3
+            ESTADO DE CUENTA NACIONAL DE TARJETA DE CRÉDITO
+            NOMBRE DEL TITULAR PEDRO A. MORALES DIAZ
+            N° DE TARJETA DE CRÉDITO XXXX XXX2 0000 1234
+            FECHA ESTADO DE CUENTA 20/11/2026
+            2. PERÍODO ACTUAL
+            1.TOTAL OPERACIONES
+            29/10/26 301000000000 MONTO CANCELADO $ -500.000 $ -500.000 01/01 $ -500.000
+            COLINA 22/10/26 231095717134 AHUM L343 CHICUREO C/INCOLINA $ 6.460 $ 6.460 01/01 $ 6.460
+            V. DEL MAR 25/10/26 261052118076 PAYU *UBER EATS VINA DEL MAR $ 23.265 $ 23.265 01/01 $ 23.265
+            11001SANTI 28/10/26 291021203421 DL *STARLINK 11001SANTIAGO $ 50.000 $ 50.000 01/01 $ 50.000
+            SANTIAGO 02/10/26 031011112222 TIENDA HOGAR SANTIAGO $ 90.000 $ 90.000 02/03 $ 30.000
+            SANTIAGO 04/11/26 051122223333 BCI SEGUROS GENERALES SANTIAGO $ 45.000 $ 45.000 01/01 $ 45.000
+            3.CARGOS, COMISIONES, IMPUESTOS Y ABONOS
+            05/11/26 051100000000 BANCHILE SEGUROS(REC) SANTIAGO $ 120.000 $ 120.000 01/01 $ 120.000
+            06/11/26 061100000000 TRASPASO DEUDA INTERNACIONAL $ 5.343 $ 5.343 01/01 $ 5.343
+            06/11/26 061100000000 IMPUESTO DECRETO LEY 3475 TASA 0,066 % $ 4 $ 4 01/01 $ 4
+            20/11/26 201100000000 COMISION ADMINISTRACION MENSUAL $ 2.896 $ 2.896 01/01 $ 2.896
+            20/11/26 201100000000 INTERESES ROTATIVOS $ 120 $ 120 01/01 $ 120
+            4. INFORMACIÓN COMPRAS EN CUOTAS
+            SANTIAGO 15/11/26 161144445555 COMERCIO DEMO SANTIAGO $ 60.000 $ 60.000 00/03 $ 20.000
+            III. INFORMACIÓN DE PAGO
+            MONTO TOTAL FACTURADO A PAGAR ( A+B+C+D+E+F+G ) $ 283.088
+            CONOCE EL DETALLE DE ACUMULACIÓN, CANJE Y OTROS
+            EN BANCO EN LÍNEA
+            DÓLARES-PREMIO AL 18-NOV-2026
+        """.trimIndent()
+
+        val result = StatementParserRegistry.parse("Estado_Cuenta.pdf", sample)
+
+        assertEquals("Banco de Chile", result.bankName)
+        assertEquals(StatementSourceKind.TARJETA_CREDITO, result.sourceKind)
+        assertEquals(10, result.movements.size)
+        assertEquals(1, result.skipped.size)
+        assertEquals(283_088L, result.movements.sumOf { it.montoClp })
+        assertTrue(result.movements.all { it.sourceLabel == "Banco de Chile · TC" })
+        assertEquals("2026-10-22", result.movements[0].fechaIso)
+        assertEquals("Ocio/Salidas", result.movements[1].categoria)
+        assertEquals("Cuentas y Servicios", result.movements[2].categoria)
+        assertEquals("2026-11-20", result.movements[3].fechaIso)
+        assertEquals(30_000L, result.movements[3].montoClp)
+        assertTrue(result.movements[3].descripcion.contains("cuota 2/3"))
+        assertEquals("Cuentas y Servicios", result.movements[4].categoria)
+        assertEquals("Cuentas y Servicios", result.movements[5].categoria)
+        assertEquals("Cuentas y Servicios", result.movements[7].categoria)
+        assertEquals("Cuentas y Servicios", result.movements[8].categoria)
+        assertEquals("Cuentas y Servicios", result.movements[9].categoria)
+    }
+
+    @Test
+    fun `parsea Cartola Banco de Chile con saldos diarios, exclusiones y pie doble`() {
+        val sample = """
+            Estado de Cuenta
+            00112233445520261130 CUENTA CORRIENTE
+            LINEA DE CREDITO
+            SR(A)(ES) APROBADO : 300.000
+            Pedro Andres Morales Diaz UTILIZADO : 0
+            pedro.morales@ejemplo.cl DISPONIBLE : 300.000
+            VENCIMIENTO : INDEFINIDA
+            EJECUTIVO DE CUENTA : Ana Perez Soto N° DE CUENTA : 1122334455 MONEDA : PESOS
+            SUCURSAL : OFICINA QUILICURA SERVICIO AL CARTOLA N° : 11 N° DE PAGINA : 1 DE1
+            TELEFONO : 220000000 DESDE : 30/10/2026 HASTA : 30/11/2026
+            FECHA DETALLE DE TRANSACCION SUCURSAL N° DOCTO MONTO CHEQUES MONTO DEPOSITOS SALDO
+            DIA/MES O CARGOS O ABONOS
+            30/10 SALDO INICIAL 166.106
+            02/11 INTERESES LINEA DE CREDITO OF. QUILICURA 5.301
+            02/11 IMPUESTO LINEA DE CREDITO OF. QUILICURA 148 160.657
+            03/11 TRASPASO DE:Pedro Andres Mora INTERNET 500.000 660.657
+            06/11 PAGO AUTOMATICO TARJETA DE CREDITO CENTRAL 300.000
+            06/11 TRANSFERENCIA DESDE LINEA DE CREDI OF. QUILICURA 200.000 560.657
+            10/11 AMORTIZACION A LINEA DE CREDITO OF. QUILICURA 100.000
+            10/11 PAGO LINEA DE CRED:011122334456 INTERNET 100.000 360.657
+            15/11 GIRO CAJERO AUTOMATICO OF. QUILICURA 50.000
+            15/11 CHEQUE PROPIO OF. QUILICURA 0045123 30.000
+            15/11 TRASPASO DE:Maria Morales Diaz INTERNET 80.000 360.657
+            27/11 PAGO TARJETA DE CREDITO INTERNET 200.000
+            27/11 CARGO POR PAGO TC INTERNET 100.000
+            27/11 TRASPASO A:Camila Rojas INTERNET 20.000
+            27/11 TRASPASO DE:Pedro Andres Mora INTERNET 150.000
+            27/11 TRASPASO DE:Camila Rojas INTERNET 100.000
+            27/11 TRASPASO DE:Camila Rojas INTERNET 100.000
+            27/11 MOVIMIENTO DESCONOCIDO XYZ INTERNET 15.000
+            30/11 SALDO FINAL 405.657
+            RETENCION A 1 DIA RETENCION A MAS DE 1 DIA SALDO DISPONIBLE A LA FECHA
+            0 0 405.657
+            DEPOSITOS CHEQUES OTROS ABONOS OTROS CARGOS GIROS CAJERO AUTOMATICO IMPUESTOS
+            0 0 1.145.000 905.301 0 148
+            EENN WWWWWW..BBAANNCCOOCCHHIILLEE..CCLL OO EENN WWWWWW..BBAANNCCOOEEDDWWAARRDDSS..CCLL
+        """.trimIndent()
+
+        val result = StatementParserRegistry.parse("Cartola-Emitida-Cuenta.pdf", sample)
+
+        assertEquals("Banco de Chile", result.bankName)
+        assertEquals(StatementSourceKind.CUENTA_CORRIENTE, result.sourceKind)
+        // Conserva: intereses, impuesto, giro, cheque, traspaso familiar, traspaso a Camila,
+        // 2x traspaso de Camila y movimiento desconocido (resuelto como INGRESO por saldo)
+        assertEquals(9, result.movements.size)
+        // Omite: 2x traspaso propio, pago automatico TC, transferencia desde LC,
+        // amortizacion LC, pago LC, pago TC, cargo por pago TC
+        assertEquals(8, result.skipped.size)
+        assertTrue(result.movements.all { it.sourceLabel == "Banco de Chile · Cartola" })
+
+        assertEquals("2026-11-02", result.movements[0].fechaIso)
+        assertEquals("INTERESES LINEA DE CREDITO", result.movements[0].descripcion)
+        assertEquals(TipoMovimiento.GASTO, result.movements[0].tipoMovimiento)
+        assertEquals("Cuentas y Servicios", result.movements[0].categoria)
+        assertEquals(5_301L, result.movements[0].montoClp)
+
+        assertEquals("IMPUESTO LINEA DE CREDITO", result.movements[1].descripcion)
+        assertEquals("Cuentas y Servicios", result.movements[1].categoria)
+        assertEquals(148L, result.movements[1].montoClp)
+
+        assertEquals("GIRO CAJERO AUTOMATICO", result.movements[2].descripcion)
+        assertEquals(TipoMovimiento.GASTO, result.movements[2].tipoMovimiento)
+        assertEquals(50_000L, result.movements[2].montoClp)
+
+        assertEquals("CHEQUE PROPIO", result.movements[3].descripcion)
+        assertEquals(TipoMovimiento.GASTO, result.movements[3].tipoMovimiento)
+        assertEquals(30_000L, result.movements[3].montoClp)
+
+        // Familiar con mismo apellido y distinto primer nombre NO se excluye
+        assertEquals("TRASPASO DE:Maria Morales Diaz", result.movements[4].descripcion)
+        assertEquals(TipoMovimiento.INGRESO, result.movements[4].tipoMovimiento)
+        assertEquals(80_000L, result.movements[4].montoClp)
+
+        assertEquals("TRASPASO A:Camila Rojas", result.movements[5].descripcion)
+        assertEquals(TipoMovimiento.GASTO, result.movements[5].tipoMovimiento)
+        assertEquals(20_000L, result.movements[5].montoClp)
+
+        // Dos transferencias idénticas el mismo día reciben UUIDs distintos y deterministas
+        assertEquals(TipoMovimiento.INGRESO, result.movements[6].tipoMovimiento)
+        assertEquals(TipoMovimiento.INGRESO, result.movements[7].tipoMovimiento)
+        assertEquals(100_000L, result.movements[6].montoClp)
+        assertEquals(100_000L, result.movements[7].montoClp)
+        assertTrue(result.movements[6].idUuid != result.movements[7].idUuid)
+
+        // Saldo final 405.657 = 360.657 - 320.000 + 350.000 + 15.000 => resuelto como INGRESO
+        assertEquals("MOVIMIENTO DESCONOCIDO XYZ", result.movements[8].descripcion)
+        assertEquals(TipoMovimiento.INGRESO, result.movements[8].tipoMovimiento)
+        assertEquals(15_000L, result.movements[8].montoClp)
+    }
+
+    @Test
+    fun `cartola Banco de Chile resuelve cruce de anio diciembre a enero y no captura CSV`() {
+        val sample = """
+            Estado de Cuenta
+            CUENTA CORRIENTE
+            SR(A)(ES)
+            Carla Soto Vega
+            SUCURSAL : OFICINA PROVIDENCIA CARTOLA N° : 1 N° DE PAGINA : 1 DE 1
+            DESDE : 30/12/2025 HASTA : 30/01/2026
+            FECHA DETALLE DE TRANSACCION SUCURSAL N° DOCTO MONTO CHEQUES MONTO DEPOSITOS SALDO
+            DIA/MES O CARGOS O ABONOS
+            30/12 SALDO INICIAL 100.000
+            31/12 GIRO CAJERO AUTOMATICO OF. PROVIDENCIA 20.000 80.000
+            05/01 TRASPASO DE:EMPRESA DEMO SPA INTERNET 500.000 580.000
+            30/01 SALDO FINAL 580.000
+            EN WWW.BANCOCHILE.CL O EN WWW.BANCOEDWARDS.CL OPCION *CUENTAS*
+        """.trimIndent()
+
+        val result = StatementParserRegistry.parse("Cartola_BCH_Ene2026.pdf", sample)
+        assertEquals("Banco de Chile", result.bankName)
+        assertEquals(StatementSourceKind.CUENTA_CORRIENTE, result.sourceKind)
+        assertEquals(2, result.movements.size)
+        assertEquals("2025-12-31", result.movements[0].fechaIso)
+        assertEquals("2026-01-05", result.movements[1].fechaIso)
+
+        val csv = """
+            Fecha;Descripción;Cargo;Abono
+            05/01/2026;Compra Lider Banco de Chile;$25.000;
+        """.trimIndent()
+        val csvRes = StatementParserRegistry.parse("cartola_bancochile.csv", csv)
+        assertEquals(StatementSourceKind.CSV_GENERICO, csvRes.sourceKind)
+        assertEquals(1, csvRes.movements.size)
+    }
 }

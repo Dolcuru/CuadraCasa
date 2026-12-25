@@ -872,8 +872,9 @@ internal object CsvBankExportGuides {
         ),
         CsvBankExportGuide(
             bankName = "Banco de Chile",
-            steps = "Ingresa a bancochile.cl → Mi Cuenta / Tarjetas → Saldos y Movimientos → " +
-                "Descargar cartola en Excel y guárdala como .csv."
+            steps = "También soporta PDF directo (Tarjeta de Crédito y Cuenta Corriente). " +
+                "Si prefieres CSV: ingresa a bancochile.cl → Mi Cuenta / Tarjetas → Saldos y " +
+                "Movimientos → Descargar cartola en Excel y guárdala como .csv."
         ),
         CsvBankExportGuide(
             bankName = "BancoEstado",

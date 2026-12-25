@@ -37,16 +37,23 @@ object StatementCategorizer {
         return when {
             !isUsdCardPayment && (
                 "PAGO AUTOMAT. TARJETA CREDITO" in normalized ||
+                    "PAGO AUTOMATICO TARJETA DE CREDITO" in normalized ||
+                    "PAGO AUTOMATICO TARJETA CREDITO" in normalized ||
                     "PAGO TARJETA CREDITO" in normalized ||
                     "PAGO TARJETA DE CREDITO" in normalized ||
                     "PAGO DEUDA TARJETA DE CREDITO" in normalized ||
-                    "PAGO DEUDA TARJETA CREDITO" in normalized
+                    "PAGO DEUDA TARJETA CREDITO" in normalized ||
+                    "CARGO POR PAGO TC" in normalized
                 ) ->
                 "Pago de tarjeta de crédito (evita duplicar compras del estado TC)"
 
             "ABONO DESDE LINEA DE CREDITO" in normalized ||
+                "TRANSFERENCIA DESDE LINEA DE CREDI" in normalized ||
                 "CARGO LC POR FALTA DE FONDOS" in normalized ||
                 "PAGO LINEA DE CREDITO" in normalized ||
+                "PAGO LINEA DE CRED" in normalized ||
+                "AMORTIZACION A LINEA DE CREDITO" in normalized ||
+                "AMORTIZACION LINEA DE CREDITO" in normalized ||
                 "TRASPASO DESDE LINEA SOBREGIRO" in normalized ||
                 "TRASPASO DESDE LINEA DE SOBREGIRO" in normalized ||
                 "AMORTIZACION LINEA DE SOBREGIRO" in normalized ||
@@ -87,14 +94,19 @@ object StatementCategorizer {
             normalizedDesc.contains("TRANSF. A ") ||
             normalizedDesc.contains("TRANSF. DE ") ||
             normalizedDesc.contains("TRANSFER A ") ||
-            normalizedDesc.contains("TRANSFER DE ")
+            normalizedDesc.contains("TRANSFER DE ") ||
+            normalizedDesc.contains("TRASPASO A:") ||
+            normalizedDesc.contains("TRASPASO DE:") ||
+            normalizedDesc.contains("TRASPASO A ") ||
+            normalizedDesc.contains("TRASPASO DE ")
         if (!isTransfer) return false
         val firstName = holderTokens.first()
         if (!normalizedDesc.contains(firstName)) return false
         val otherTokens = holderTokens.drop(1)
         return otherTokens.any { token ->
             val prefix = token.take(5)
-            prefix.length >= 4 && normalizedDesc.contains(prefix)
+            (prefix.length >= 4 && normalizedDesc.contains(prefix)) ||
+                (token.length >= 4 && normalizedDesc.endsWith(token.take(4)))
         }
     }
 
@@ -174,6 +186,7 @@ object StatementCategorizer {
                 "MOVISTAR",
                 "VTR",
                 "CLARO",
+                "STARLINK",
                 "ENEL",
                 "CGE",
                 "AGUAS ANDINAS",
@@ -194,6 +207,7 @@ object StatementCategorizer {
                 "IMPUESTO DECRETO LEY",
                 "IMPUESTO LINEA",
                 "INTERES LINEA",
+                "INTERESES LINEA",
                 "INTERESES ROTATIVOS",
                 "PAGO CUENTAS VIA INTERNET",
                 "PAC ITAU",

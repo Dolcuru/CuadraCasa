@@ -1,6 +1,6 @@
 # CuadraCasa — Pendientes y Roadmap
 
-> Última actualización: 24 de diciembre de 2026 (lanzamiento **v2.3.2**, `versionCode = 20`).
+> Última actualización: 25 de diciembre de 2026 (lanzamiento **v2.4.0**, `versionCode = 21`).
 > Mantener este archivo actualizado al cerrar cada iteración; está referenciado desde [AGENTS.md](AGENTS.md).
 
 ---
@@ -15,8 +15,8 @@
 
 ## 2. Producto y desarrollo (Roadmap v2.2)
 - [ ] **Parsers PDF nativos para otros bancos chilenos** en `StatementParserRegistry`:
-  - **Ya soportados en PDF nativo:** **Banco Itaú** (TC + Cuenta Corriente) y **Banco BCI** (TC 2024–2026 + Cartola Cuenta Corriente Personas).
-  - Pendiente conseguir PDFs de cartolas/estados de cuenta anonimizados de **Santander**, **Banco de Chile**, **BancoEstado**, **Falabella** y **Scotiabank** (el resto sigue entrando por CSV con guía integrada).
+  - **Ya soportados en PDF nativo:** **Banco Itaú** (TC + Cuenta Corriente), **Banco BCI** (TC 2024–2026 + Cartola Cuenta Corriente Personas) y **Banco de Chile** (TC CMF + Cartola Emitida de Cuenta Corriente).
+  - Pendiente conseguir PDFs de cartolas/estados de cuenta anonimizados de **Santander**, **BancoEstado**, **Falabella** y **Scotiabank** (el resto sigue entrando por CSV con guía integrada).
 - [x] **Gastos recurrentes / cuentas fijas mensuales:** implementado 100% local en Room v5 (`RecurringExpenseEntity`, `RecurringExpenseDao`, `MIGRATION_4_5`), `RecurringExpensePlanner`, `NuevoGastoViewModel` y `RecurringExpensesSheet` / `DueRecurringBillsBanner` en **Registrar** (sin servidores propios ni permisos extra, con registro/omisión + Deshacer, edición de monto y limpieza por casa/reset). Cobertura en `RecurringExpenseTest.kt` y `CuadraCasaDatabaseInstrumentedTest.kt`.
 - [ ] **Estrategia para hogares mixtos con iOS:** evaluar con datos reales si el flujo actual (planilla compartida en Google Sheets desde iPhone/navegador) es suficiente o si conviene una web app ligera / cliente iOS futuro.
 - [ ] **Monetización (cuando termine la beta):** definir estructura (Freemium Pro mensual/anual vs pago único) y qué automatizaciones pasan a Pro según resultados de MiroFish + embudo real.

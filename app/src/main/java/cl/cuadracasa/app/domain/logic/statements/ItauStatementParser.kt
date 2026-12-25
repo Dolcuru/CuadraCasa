@@ -45,6 +45,15 @@ object ItauStatementParser : BankStatementParser {
             "CASILLA 136-D" in upper
         if (looksLikeBci && !mentionsItau) return false
 
+        val looksLikeBancoDeChile = "DÓLARES-PREMIO" in upper ||
+            "DOLARES-PREMIO" in upper ||
+            "BANCOCHILE" in upper ||
+            "BBAANNCCOOCCHHIILLEE" in upper ||
+            "EN BANCO EN LÍNEA" in upper ||
+            "EN BANCO EN LINEA" in upper ||
+            "BANCO DE CHILE" in upper
+        if (looksLikeBancoDeChile && !mentionsItau) return false
+
         val looksLikeItauTc = (
             "ESTADO DE CUENTA NACIONAL" in upper ||
                 "ESTADO DE CUENTA NACIONAL DE TARJETA" in upper

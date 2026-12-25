@@ -11,11 +11,13 @@ object StatementParserRegistry {
 
     private val parsers: List<BankStatementParser> = listOf(
         BciStatementParser,
+        BancoDeChileStatementParser,
         ItauStatementParser,
         CsvStatementParser
     )
 
-    val supportedBanksSummary: String = "Banco Itaú y BCI (PDF) y otros bancos vía CSV"
+    val supportedBanksSummary: String =
+        "Banco Itaú, BCI y Banco de Chile (PDF) y otros bancos vía CSV"
 
     fun parse(
         fileName: String,
@@ -42,8 +44,8 @@ object StatementParserRegistry {
                 movements = emptyList(),
                 warnings = listOf(
                     "Formato PDF no reconocido en \"$fileName\". Actualmente soportamos PDF de " +
-                        "Banco Itaú y Banco BCI; para otros bancos puedes exportar la cartola en " +
-                        "CSV e importarla aquí."
+                        "Banco Itaú, Banco BCI y Banco de Chile; para otros bancos puedes " +
+                        "exportar la cartola en CSV e importarla aquí."
                 )
             )
 

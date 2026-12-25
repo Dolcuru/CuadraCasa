@@ -599,7 +599,7 @@
 
     <!-- Importar cartolas -->
     <string name="import_title">Importar cartolas y estados de cuenta</string>
-    <string name="import_intro">PDF nativo disponible para Banco Itaú y BCI (el soporte PDF para otros bancos está en desarrollo). Para Santander, Banco de Chile, BancoEstado, Falabella, Scotiabank y más, exporta tu cartola en CSV y súbela aquí. Los pagos de tarjeta, traspasos propios y duplicados se omiten automáticamente.</string>
+    <string name="import_intro">PDF nativo disponible para Banco Itaú, BCI y Banco de Chile (el soporte PDF para otros bancos está en desarrollo). Para Santander, BancoEstado, Falabella, Scotiabank y más, exporta tu cartola en CSV y súbela aquí. Los pagos de tarjeta, traspasos propios y duplicados se omiten automáticamente.</string>
     <string name="import_target_sheet">Planilla destino: %1$s</string>
     <string name="import_select_files">Seleccionar PDF o CSV</string>
     <string name="import_load_other_files">Cargar otros archivos</string>
@@ -643,7 +643,7 @@
     <string name="import_understood">Entendido</string>
     <string name="import_csv_sheet_title">Cómo exportar tu cartola en CSV</string>
     <string name="import_csv_sheet_intro">El archivo se lee 100% en tu teléfono (nunca se sube a servidores externos). Si tu banco descarga Excel (.xlsx), ábrelo en Google Sheets o Excel y usa Archivo → Descargar / Guardar como CSV (.csv).</string>
-    <string name="import_csv_sheet_native_note">Banco Itaú y BCI: puedes subir directamente el PDF sin convertir a CSV. El soporte de PDF nativo para otros bancos está en desarrollo y se incluirá próximamente.</string>
+    <string name="import_csv_sheet_native_note">Banco Itaú, BCI y Banco de Chile: puedes subir directamente el PDF sin convertir a CSV. El soporte de PDF nativo para otros bancos está en desarrollo y se incluirá próximamente.</string>
 
     <!-- Ajustes y configuración -->
     <string name="settings_open_privacy_error">No se pudo abrir la Política de Privacidad.</string>

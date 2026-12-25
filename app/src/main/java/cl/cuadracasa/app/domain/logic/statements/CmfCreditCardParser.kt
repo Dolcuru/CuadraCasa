@@ -7,7 +7,7 @@ import kotlin.math.roundToLong
 
 /**
  * Parser compartido para el formato estándar CMF de Estado de Cuenta Nacional de Tarjeta de Crédito
- * en Chile (usado por Banco Itaú, Banco BCI y otros emisores locales).
+ * en Chile (usado por Banco Itaú, Banco BCI, Banco de Chile y otros emisores locales).
  */
 internal object CmfCreditCardParser {
 
