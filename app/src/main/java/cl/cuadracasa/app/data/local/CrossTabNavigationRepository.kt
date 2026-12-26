@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.data.local
 
+import cl.cuadracasa.app.domain.model.BillSplitExpensePrefill
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.ui.balances.MovimientoFilter
 import javax.inject.Inject
@@ -44,6 +45,10 @@ class CrossTabNavigationRepository @Inject constructor() {
     private val _duplicateMovimientoRequest = MutableStateFlow<Movimiento?>(null)
     val duplicateMovimientoRequest: StateFlow<Movimiento?> =
         _duplicateMovimientoRequest.asStateFlow()
+
+    private val _billSplitPrefillRequest = MutableStateFlow<BillSplitExpensePrefill?>(null)
+    val billSplitPrefillRequest: StateFlow<BillSplitExpensePrefill?> =
+        _billSplitPrefillRequest.asStateFlow()
 
     private val _shortcutAction = MutableStateFlow<AppShortcutAction?>(null)
     val shortcutAction: StateFlow<AppShortcutAction?> = _shortcutAction.asStateFlow()
@@ -99,6 +104,18 @@ class CrossTabNavigationRepository @Inject constructor() {
         val current = _duplicateMovimientoRequest.value
         if (current != null) {
             _duplicateMovimientoRequest.value = null
+        }
+        return current
+    }
+
+    fun requestBillSplitPrefill(prefill: BillSplitExpensePrefill) {
+        _billSplitPrefillRequest.value = prefill
+    }
+
+    fun consumeBillSplitPrefill(): BillSplitExpensePrefill? {
+        val current = _billSplitPrefillRequest.value
+        if (current != null) {
+            _billSplitPrefillRequest.value = null
         }
         return current
     }

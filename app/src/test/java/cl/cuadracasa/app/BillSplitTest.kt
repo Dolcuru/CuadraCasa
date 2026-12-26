@@ -1,0 +1,350 @@
+package cl.cuadracasa.app
+
+import cl.cuadracasa.app.data.local.BillSplitRepository
+import cl.cuadracasa.app.domain.logic.BillSplitCalculator
+import cl.cuadracasa.app.domain.logic.BillSplitShareFormatter
+import cl.cuadracasa.app.domain.logic.ReceiptEngine
+import cl.cuadracasa.app.domain.logic.ReceiptItemsParser
+import cl.cuadracasa.app.domain.logic.RepartoCalculator
+import cl.cuadracasa.app.domain.model.BillSplitDraft
+import cl.cuadracasa.app.domain.model.BillSplitItem
+import cl.cuadracasa.app.domain.model.BillSplitMode
+import cl.cuadracasa.app.domain.model.BillSplitParticipant
+import cl.cuadracasa.app.domain.model.BillSplitPrefillScope
+import cl.cuadracasa.app.domain.model.ExtraDistributionMode
+import cl.cuadracasa.app.domain.model.Integrante
+import cl.cuadracasa.app.domain.model.ModoReparto
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BillSplitTest {
+
+    @Test
+    fun equalModeDistributesRemainderDeterministicallyAndMatchesTotal() {
+        val p1 = BillSplitParticipant(id = "p1", nombre = "Ana")
+        val p2 = BillSplitParticipant(id = "p2", nombre = "Beto")
+        val p3 = BillSplitParticipant(id = "p3", nombre = "Carla")
+        val draft = BillSplitDraft(
+            titulo = "Pizza",
+            mode = BillSplitMode.IGUALES,
+            manualTotalClp = 10_000L,
+            participants = listOf(p1, p2, p3),
+            payerId = p1.id,
+            tipPercent = 0
+        )
+
+        val calc = BillSplitCalculator.calculate(draft)
+        assertEquals(10_000L, calc.finalTotalClp)
+        assertEquals(10_000L, calc.shares.sumOf { it.totalClp })
+        assertEquals(listOf(3334L, 3333L, 3333L), calc.shares.map { it.totalClp })
+        assertEquals(2, calc.transfers.size)
+        assertEquals(6666L, calc.pendingReceiveClp)
+        assertEquals(0L, calc.paidReceiveClp)
+    }
+
+    @Test
+    fun byItemModeHandlesIndividualSharedProportionalTipAndDiscount() {
+        val p1 = BillSplitParticipant(id = "p1", nombre = "Ana", isPagado = false)
+        val p2 = BillSplitParticipant(id = "p2", nombre = "Beto", isPagado = true)
+        val items = listOf(
+            BillSplitItem(
+                id = "i1",
+                nombre = "Lomo a lo pobre",
+                precioTotalClp = 12_000L,
+                asignadosIds = setOf(p1.id)
+            ),
+            BillSplitItem(
+                id = "i2",
+                nombre = "Ensalada",
+                precioTotalClp = 6_000L,
+                asignadosIds = setOf(p2.id)
+            ),
+            BillSplitItem(
+                id = "i3",
+                nombre = "Papas bravas",
+                precioTotalClp = 6_000L,
+                asignadosIds = setOf(p1.id, p2.id)
+            )
+        )
+        val draft = BillSplitDraft(
+            titulo = "Restaurante",
+            mode = BillSplitMode.POR_ITEM,
+            items = items,
+            participants = listOf(p1, p2),
+            payerId = p1.id,
+            tipPercent = 10,
+            adjustmentClp = -2_400L,
+            extraDistributionMode = ExtraDistributionMode.PROPORCIONAL
+        )
+
+        val calc = BillSplitCalculator.calculate(draft)
+        // Subtotal 24.000 + propina 10% (2.400) - descuento 2.400 = 24.000
+        assertEquals(24_000L, calc.itemsSubtotalClp)
+        assertEquals(2_400L, calc.tipClp)
+        assertEquals(-2_400L, calc.adjustmentClp)
+        assertEquals(24_000L, calc.finalTotalClp)
+        assertEquals(0, calc.unassignedItemsCount)
+
+        // Ana consumió 12.000 + 3.000 = 15.000; Beto consumió 6.000 + 3.000 = 9.000
+        val ana = calc.shares.first { it.participant.id == p1.id }
+        val beto = calc.shares.first { it.participant.id == p2.id }
+        assertEquals(15_000L, ana.baseClp)
+        assertEquals(1_500L, ana.tipClp)
+        assertEquals(-1_500L, ana.adjustmentClp)
+        assertEquals(15_000L, ana.totalClp)
+
+        assertEquals(9_000L, beto.baseClp)
+        assertEquals(900L, beto.tipClp)
+        assertEquals(-900L, beto.adjustmentClp)
+        assertEquals(9_000L, beto.totalClp)
+
+        assertEquals(0L, calc.pendingReceiveClp)
+        assertEquals(9_000L, calc.paidReceiveClp)
+        assertTrue(calc.allTransfersPaid)
+    }
+
+    @Test
+    fun discountNeverProducesNegativeParticipantShare() {
+        val p1 = BillSplitParticipant(id = "p1", nombre = "Ana")
+        val p2 = BillSplitParticipant(id = "p2", nombre = "Beto")
+        val draft = BillSplitDraft(
+            mode = BillSplitMode.POR_ITEM,
+            items = listOf(
+                BillSplitItem(
+                    id = "i1",
+                    nombre = "Plato",
+                    precioTotalClp = 10_000L,
+                    asignadosIds = setOf(p1.id)
+                )
+            ),
+            participants = listOf(p1, p2),
+            payerId = p1.id,
+            tipPercent = 0,
+            adjustmentClp = -4_000L,
+            extraDistributionMode = ExtraDistributionMode.IGUALES
+        )
+
+        val calc = BillSplitCalculator.calculate(draft)
+        val ana = calc.shares.first { it.participant.id == p1.id }
+        val beto = calc.shares.first { it.participant.id == p2.id }
+        assertEquals(6_000L, ana.totalClp)
+        assertEquals(0L, beto.totalClp)
+        assertEquals(6_000L, calc.finalTotalClp)
+    }
+
+    @Test
+    fun splitItemIntoUnitsPreservesExactSum() {
+        val item = BillSplitItem(
+            id = "beer",
+            nombre = "Cerveza",
+            cantidad = 3,
+            precioTotalClp = 10_000L
+        )
+        val units = BillSplitCalculator.splitItemIntoUnits(item)
+        assertEquals(3, units.size)
+        assertTrue(units.all { it.cantidad == 1 })
+        assertEquals(10_000L, units.sumOf { it.precioTotalClp })
+        assertEquals(listOf(3334L, 3333L, 3333L), units.map { it.precioTotalClp })
+    }
+
+    @Test
+    fun buildRegistrarPrefillProducesValidPercentagesForHousehold() {
+        val integrantes = listOf(
+            Integrante(email = "ana@hogar.cl", nombre = "Ana"),
+            Integrante(email = "beto@hogar.cl", nombre = "Beto"),
+            Integrante(email = "carla@hogar.cl", nombre = "Carla")
+        )
+        val pAna = BillSplitParticipant(id = "p1", nombre = "Ana", householdEmail = "ana@hogar.cl")
+        val pBeto = BillSplitParticipant(
+            id = "p2",
+            nombre = "Beto",
+            householdEmail = "beto@hogar.cl"
+        )
+        val pAmigo = BillSplitParticipant(id = "p3", nombre = "Amigo")
+
+        val draft = BillSplitDraft(
+            titulo = "Cena amigos",
+            fechaIso = "2026-12-26",
+            mode = BillSplitMode.POR_ITEM,
+            items = listOf(
+                BillSplitItem(
+                    nombre = "Plato Ana",
+                    precioTotalClp = 15_000L,
+                    asignadosIds = setOf(pAna.id)
+                ),
+                BillSplitItem(
+                    nombre = "Plato Beto",
+                    precioTotalClp = 9_000L,
+                    asignadosIds = setOf(pBeto.id)
+                ),
+                BillSplitItem(
+                    nombre = "Plato Amigo",
+                    precioTotalClp = 10_000L,
+                    asignadosIds = setOf(pAmigo.id)
+                )
+            ),
+            participants = listOf(pAna, pBeto, pAmigo),
+            payerId = pAna.id,
+            tipPercent = 0
+        )
+        val calc = BillSplitCalculator.calculate(draft)
+
+        val myPrefill = BillSplitCalculator.buildRegistrarPrefill(
+            draft = draft,
+            calculation = calc,
+            householdMembers = integrantes,
+            currentUserEmail = "ana@hogar.cl",
+            scope = BillSplitPrefillScope.MY_SHARE
+        )
+        assertNotNull(myPrefill)
+        assertEquals(15_000L, myPrefill?.montoClp)
+        assertEquals(ModoReparto.PERSONAL, myPrefill?.modoReparto)
+
+        val householdPrefill = BillSplitCalculator.buildRegistrarPrefill(
+            draft = draft,
+            calculation = calc,
+            householdMembers = integrantes,
+            currentUserEmail = "ana@hogar.cl",
+            scope = BillSplitPrefillScope.HOUSEHOLD_SHARE
+        )
+        assertNotNull(householdPrefill)
+        assertEquals(24_000L, householdPrefill?.montoClp)
+        assertEquals(ModoReparto.PORCENTAJE, householdPrefill?.modoReparto)
+
+        // Valida que el mapa de porcentajes pasa exactamente RepartoCalculator sin excepción
+        val detalle = RepartoCalculator.calcularDetalleReparto(
+            modo = ModoReparto.PORCENTAJE,
+            integrantes = integrantes,
+            pagadoPorEmail = householdPrefill!!.pagadoPorEmail,
+            porcentajesManuales = householdPrefill.porcentajesPorEmail
+        )
+        assertEquals(62.5, detalle["ana@hogar.cl"] ?: -1.0, 0.01)
+        assertEquals(37.5, detalle["beto@hogar.cl"] ?: -1.0, 0.01)
+        assertEquals(0.0, detalle["carla@hogar.cl"] ?: -1.0, 0.01)
+    }
+
+    @Test
+    fun receiptItemsParserExtractsChileanRestaurantOcrAndGeminiJson() {
+        val ocrSample = """
+            RESTAURANT EL BUEN SABOR SPA
+            RUT: 76.123.456-7
+            BOLETA ELECTRONICA FOLIO 12345
+            Fecha: 26/12/2026 21:15
+            2 x Pisco Sour $11.980
+            1 Lomo a lo Pobre $14.900
+            Papas Bravas $6.500
+            SUBTOTAL $33.380
+            PROPINA SUGERIDA 10% $3.338
+            TOTAL A PAGAR $36.718
+            IVA $5.329
+            GRACIAS POR SU COMPRA
+        """.trimIndent()
+
+        val ocrParsed = ReceiptItemsParser.parseOcrItemsText(ocrSample)
+        assertNotNull(ocrParsed)
+        assertEquals(ReceiptEngine.LOCAL_OCR, ocrParsed?.engine)
+        assertEquals("2026-12-26", ocrParsed?.fechaIso)
+        assertEquals(3, ocrParsed?.items?.size)
+        assertEquals(2, ocrParsed?.items?.get(0)?.cantidad)
+        assertEquals(11_980L, ocrParsed?.items?.get(0)?.precioTotalClp)
+        assertEquals(14_900L, ocrParsed?.items?.get(1)?.precioTotalClp)
+        assertEquals(6_500L, ocrParsed?.items?.get(2)?.precioTotalClp)
+        assertEquals(3_338L, ocrParsed?.propinaClp)
+        assertEquals(36_718L, ocrParsed?.totalClp)
+
+        val geminiJson = """
+            ```json
+            {
+              "comercio": "Pizzería Central",
+              "fecha": "2026-12-26",
+              "items": [
+                {"nombre": "Pizza Margarita", "cantidad": 1, "precio": 12990},
+                {"nombre": "Bebida Lata", "cantidad": 2, "precio": 3800}
+              ],
+              "subtotal": 16790,
+              "propina": 1679,
+              "descuento": 1000,
+              "total": 17469
+            }
+            ```
+        """.trimIndent()
+
+        val geminiParsed = ReceiptItemsParser.parseGeminiItemsJson(geminiJson)
+        assertNotNull(geminiParsed)
+        assertEquals(ReceiptEngine.GEMINI_NANO, geminiParsed?.engine)
+        assertEquals("Pizzería Central", geminiParsed?.comercio)
+        assertEquals(2, geminiParsed?.items?.size)
+        assertEquals(1_679L, geminiParsed?.propinaClp)
+        assertEquals(1_000L, geminiParsed?.descuentoClp)
+        assertEquals(17_469L, geminiParsed?.totalClp)
+    }
+
+    @Test
+    fun shareFormatterIncludesBreakdownPaidBadgeAndTransferInfo() {
+        val p1 = BillSplitParticipant(id = "p1", nombre = "Ana")
+        val p2 = BillSplitParticipant(id = "p2", nombre = "Beto", isPagado = true)
+        val draft = BillSplitDraft(
+            titulo = "Asado",
+            fechaIso = "2026-12-26",
+            mode = BillSplitMode.POR_ITEM,
+            items = listOf(
+                BillSplitItem(
+                    nombre = "Carne",
+                    precioTotalClp = 20_000L,
+                    asignadosIds = setOf(p1.id, p2.id)
+                )
+            ),
+            participants = listOf(p1, p2),
+            payerId = p1.id,
+            tipPercent = 0
+        )
+        val calc = BillSplitCalculator.calculate(draft)
+        val msg = BillSplitShareFormatter.formatForSharing(
+            draft = draft,
+            calculation = calc,
+            includeItemBreakdown = true,
+            transferInfo = "Banco Estado · CuentaRUT 12345678"
+        )
+        assertTrue(msg.contains("*Asado*"))
+        assertTrue(msg.contains("Pagó: Ana"))
+        assertTrue(msg.contains("Beto: $10.000 (Pagado ✓)"))
+        assertTrue(msg.contains("Carne (1/2)"))
+        assertTrue(msg.contains("CuentaRUT 12345678"))
+    }
+
+    @Test
+    fun repositoryDraftSerializationRoundTripsCleanly() {
+        val p1 = BillSplitParticipant(id = "p1", nombre = "Ana", householdEmail = "ana@hogar.cl")
+        val p2 = BillSplitParticipant(id = "p2", nombre = "Beto", isPagado = true)
+        val original = BillSplitDraft(
+            id = "split-1",
+            titulo = "Café",
+            fechaIso = "2026-12-26",
+            mode = BillSplitMode.POR_ITEM,
+            manualTotalClp = 12_000L,
+            scannedTotalClp = 12_000L,
+            items = listOf(
+                BillSplitItem(
+                    id = "i1",
+                    nombre = "Latte",
+                    cantidad = 2,
+                    precioTotalClp = 8_000L,
+                    asignadosIds = setOf("p1", "p2")
+                )
+            ),
+            participants = listOf(p1, p2),
+            payerId = "p1",
+            tipPercent = 10,
+            customTipClp = 0L,
+            adjustmentClp = -500L,
+            extraDistributionMode = ExtraDistributionMode.IGUALES,
+            createdAt = 123_456L
+        )
+
+        val json = BillSplitRepository.serializeDraft(original)
+        val decoded = BillSplitRepository.deserializeDraft(json)
+        assertEquals(original, decoded)
+    }
+}

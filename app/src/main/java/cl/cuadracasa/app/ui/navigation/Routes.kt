@@ -19,6 +19,7 @@ object Routes {
     const val TAB_CATEGORIAS = "tab_categorias"
     const val TAB_DATOS = "tab_datos"
     const val TAB_IMPORTAR = "tab_importar"
+    const val TAB_DIVIDIR_CUENTA = "tab_dividir_cuenta"
     const val TAB_CONFIGURACION = "tab_configuracion"
 }
 
@@ -85,6 +86,11 @@ sealed interface MainTabKey : NavKey {
     }
 
     @Serializable
+    data object DividirCuenta : MainTabKey {
+        override val route: String = Routes.TAB_DIVIDIR_CUENTA
+    }
+
+    @Serializable
     data object Configuracion : MainTabKey {
         override val route: String = Routes.TAB_CONFIGURACION
     }
@@ -99,6 +105,7 @@ sealed interface MainTabKey : NavKey {
             Categorias,
             Datos,
             Importar,
+            DividirCuenta,
             Configuracion
         )
 
@@ -111,6 +118,7 @@ sealed interface MainTabKey : NavKey {
             Routes.TAB_CATEGORIAS -> Categorias
             Routes.TAB_DATOS -> Datos
             Routes.TAB_IMPORTAR -> Importar
+            Routes.TAB_DIVIDIR_CUENTA -> DividirCuenta
             Routes.TAB_CONFIGURACION -> Configuracion
             else -> Resumen
         }

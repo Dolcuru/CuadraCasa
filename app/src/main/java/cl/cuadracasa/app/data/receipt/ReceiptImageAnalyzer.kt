@@ -15,7 +15,9 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import cl.cuadracasa.app.di.IoDispatcher
 import cl.cuadracasa.app.domain.logic.ParsedReceipt
+import cl.cuadracasa.app.domain.logic.ReceiptItemsParser
 import cl.cuadracasa.app.domain.logic.ReceiptTextParser
+import cl.cuadracasa.app.domain.model.ParsedReceiptDetailed
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.GenerateContentRequest
 import com.google.mlkit.genai.prompt.Generation
@@ -69,6 +71,22 @@ class ReceiptImageAnalyzer @Inject constructor(
         }
 
     /**
+     * Extrae ítems individuales, propina, descuento y total de una boleta (imagen o PDF)
+     * 100% en el dispositivo para la utilidad Dividir cuenta.
+     */
+    suspend fun analyzeItems(imageUri: Uri): ParsedReceiptDetailed? = withContext(ioDispatcher) {
+        try {
+            if (isPdfUri(imageUri)) {
+                analyzePdfItems(imageUri)
+            } else {
+                analyzeImageItems(imageUri)
+            }
+        } finally {
+            cleanupReceiptCacheIfTemp(imageUri)
+        }
+    }
+
+    /**
      * Copia una imagen o PDF recibido vía ACTION_SEND a cache/receipts/ para que el permiso
      * temporal del Intent no expire antes de terminar la lectura en la pestaña Registrar.
      */
@@ -91,6 +109,108 @@ class ReceiptImageAnalyzer @Inject constructor(
             if (!bitmap.isRecycled) {
                 bitmap.recycle()
             }
+        }
+    }
+
+    private suspend fun analyzeImageItems(imageUri: Uri): ParsedReceiptDetailed? {
+        val bitmap = decodeScaledBitmap(imageUri) ?: return null
+        return try {
+            val geminiResult = tryGeminiNanoItems(bitmap)
+            if (geminiResult != null && geminiResult.items.isNotEmpty()) {
+                return geminiResult
+            }
+            val ocrText = recognizeBitmapText(bitmap)
+            val ocrResult = ocrText?.let(ReceiptItemsParser::parseOcrItemsText)
+            when {
+                ocrResult != null && ocrResult.items.isNotEmpty() -> ocrResult
+                geminiResult != null -> geminiResult
+                else -> ocrResult
+            }
+        } finally {
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    private suspend fun analyzePdfItems(pdfUri: Uri): ParsedReceiptDetailed? {
+        var tempPdfFile: File? = null
+        var pfd: ParcelFileDescriptor? = null
+        var renderer: PdfRenderer? = null
+        try {
+            val directPfd = runCatching {
+                context.contentResolver.openFileDescriptor(pdfUri, "r")
+            }.getOrNull()
+            if (directPfd != null) {
+                val directRenderer = runCatching { PdfRenderer(directPfd) }.getOrNull()
+                if (directRenderer != null) {
+                    pfd = directPfd
+                    renderer = directRenderer
+                } else {
+                    runCatching { directPfd.close() }
+                }
+            }
+
+            if (renderer == null) {
+                tempPdfFile = copyUriToTempFile(pdfUri, prefix = "pdf_items_", extension = ".pdf")
+                    ?: return null
+                pfd = runCatching {
+                    ParcelFileDescriptor.open(tempPdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                }.getOrNull() ?: return null
+                renderer = runCatching { PdfRenderer(pfd) }.getOrNull() ?: return null
+            }
+
+            val pageCount = min(renderer.pageCount, MAX_PDF_PAGES)
+            if (pageCount <= 0) return null
+
+            val extractedPages = mutableListOf<String>()
+            var firstPageFallbackBitmap: Bitmap? = null
+            try {
+                for (pageIndex in 0 until pageCount) {
+                    val bitmap = renderPdfPage(renderer, pageIndex) ?: continue
+                    try {
+                        val pageText = recognizeBitmapText(bitmap)
+                        if (!pageText.isNullOrBlank()) {
+                            extractedPages += pageText
+                        }
+                        if (pageIndex == 0) {
+                            firstPageFallbackBitmap = scaleBitmapForGemini(bitmap)
+                        }
+                    } finally {
+                        if (!bitmap.isRecycled) {
+                            bitmap.recycle()
+                        }
+                    }
+                }
+
+                val combinedText = extractedPages.joinToString("\n")
+                val ocrParsed = combinedText
+                    .takeIf { it.isNotBlank() }
+                    ?.let(ReceiptItemsParser::parseOcrItemsText)
+                if (ocrParsed != null && ocrParsed.items.isNotEmpty()) {
+                    return ocrParsed
+                }
+
+                val fallbackBitmap = firstPageFallbackBitmap
+                val geminiParsed = if (fallbackBitmap != null) {
+                    tryGeminiNanoItems(fallbackBitmap)
+                } else {
+                    null
+                }
+                return geminiParsed ?: ocrParsed
+            } finally {
+                if (firstPageFallbackBitmap != null && !firstPageFallbackBitmap.isRecycled) {
+                    firstPageFallbackBitmap.recycle()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        } finally {
+            runCatching { renderer?.close() }
+            runCatching { pfd?.close() }
+            runCatching { tempPdfFile?.delete() }
         }
     }
 
@@ -282,6 +402,37 @@ class ReceiptImageAnalyzer @Inject constructor(
         }
     }
 
+    private suspend fun tryGeminiNanoItems(bitmap: Bitmap): ParsedReceiptDetailed? {
+        val model = runCatching { Generation.getClient() }.getOrNull() ?: return null
+        return try {
+            val status = withTimeoutOrNull(STATUS_CHECK_TIMEOUT) {
+                model.checkStatus()
+            }
+            if (status != FeatureStatus.AVAILABLE) return null
+
+            val request = GenerateContentRequest.builder(
+                ImagePart(bitmap),
+                TextPart(buildGeminiItemsPrompt())
+            ).apply {
+                temperature = 0.0f
+                maxOutputTokens = 650
+            }.build()
+
+            val response = withTimeoutOrNull(GEMINI_ITEMS_TIMEOUT) {
+                model.generateContent(request)
+            } ?: return null
+
+            val responseText = response.candidates.firstOrNull()?.text.orEmpty()
+            ReceiptItemsParser.parseGeminiItemsJson(responseText)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { model.close() }
+        }
+    }
+
     private suspend fun tryLocalOcr(
         bitmap: Bitmap,
         availableCategories: List<String>
@@ -421,6 +572,16 @@ class ReceiptImageAnalyzer @Inject constructor(
             "Elige categoria solo entre: $categoriesList."
     }
 
+    private fun buildGeminiItemsPrompt(): String =
+        "Extrae los productos de esta boleta chilena y responde UNICAMENTE con un objeto JSON " +
+            "valido sin texto adicional:\n" +
+            "{\"comercio\":\"nombre corto\",\"fecha\":\"YYYY-MM-DD\"," +
+            "\"items\":[{\"nombre\":\"producto\",\"cantidad\":1,\"precio\":4990}]," +
+            "\"subtotal\":14970,\"propina\":1497,\"descuento\":0,\"total\":16467}\n" +
+            "Reglas: montos enteros en CLP sin puntos ni simbolo $. " +
+            "En cada item usa el precio total de la linea. No incluyas IVA, neto, vuelto " +
+            "ni propina dentro de items. Si no ves un campo pon null o 0."
+
     companion object {
         const val RECEIPTS_CACHE_DIR = "receipts"
         const val PDF_MIME_TYPE = "application/pdf"
@@ -433,6 +594,7 @@ class ReceiptImageAnalyzer @Inject constructor(
         private const val STALE_TEMP_FILE_TTL_MS = 60L * 60L * 1000L
         private val STATUS_CHECK_TIMEOUT = 3.seconds
         private val GEMINI_INFERENCE_TIMEOUT = 12.seconds
+        private val GEMINI_ITEMS_TIMEOUT = 16.seconds
         private val OCR_TIMEOUT = 10.seconds
 
         /**

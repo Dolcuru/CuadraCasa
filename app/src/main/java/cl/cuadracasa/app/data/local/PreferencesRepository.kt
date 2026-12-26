@@ -63,6 +63,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         val SAVED_HOUSEHOLDS_JSON = stringPreferencesKey("saved_households_json")
         val LAYOUT_CONFIG_JSON = stringPreferencesKey("layout_config_json")
         val ANALYTICS_ENABLED = booleanPreferencesKey("analytics_enabled")
+        val BILL_SPLIT_TRANSFER_INFO = stringPreferencesKey("bill_split_transfer_info")
     }
 
     private val safeData: Flow<Preferences> = dataStore.data.catch { error ->
@@ -153,6 +154,21 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         .map { it[Keys.LAYOUT_CONFIG_JSON].orEmpty() }
         .distinctUntilChanged()
         .map { parseLayoutConfig(it) }
+
+    val billSplitTransferInfoFlow: Flow<String> = safeData
+        .map { it[Keys.BILL_SPLIT_TRANSFER_INFO].orEmpty() }
+        .distinctUntilChanged()
+
+    suspend fun saveBillSplitTransferInfo(info: String) {
+        val cleaned = info.trim().take(MAX_TRANSFER_INFO_LENGTH)
+        dataStore.edit { prefs ->
+            if (cleaned.isBlank()) {
+                prefs.remove(Keys.BILL_SPLIT_TRANSFER_INFO)
+            } else {
+                prefs[Keys.BILL_SPLIT_TRANSFER_INFO] = cleaned
+            }
+        }
+    }
 
     suspend fun getLayoutConfig(): AppLayoutConfig = layoutConfigFlow.first()
 
@@ -517,6 +533,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
 
     companion object {
         private const val MAX_EXPENSE_TEMPLATES = 15
+        private const val MAX_TRANSFER_INFO_LENGTH = 240
         private const val MAX_CATEGORY_HISTORY = 100
         internal const val LOCAL_SCOPE_KEY = "__local__"
 

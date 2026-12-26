@@ -9,6 +9,7 @@ enum class AppNavTab(val route: String, val label: String, val defaultInBar: Boo
     CATEGORIAS("tab_categorias", "Categorías", false),
     DATOS("tab_datos", "Datos", false),
     IMPORTAR("tab_importar", "Importar", false),
+    DIVIDIR_CUENTA("tab_dividir_cuenta", "Dividir cuenta", false),
     CONFIGURACION("tab_configuracion", "Ajustes", false);
 
     companion object {

@@ -30,6 +30,7 @@ import cl.cuadracasa.app.domain.logic.BankNotificationParser
 import cl.cuadracasa.app.domain.logic.CategoryHistoryMatcher
 import cl.cuadracasa.app.domain.logic.EvaluatedRecurringExpense
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
+import cl.cuadracasa.app.domain.model.BillSplitExpensePrefill
 import cl.cuadracasa.app.domain.model.GastoPlantilla
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
@@ -211,6 +212,16 @@ class NuevoGastoViewModel @Inject constructor(
                     val mov = crossTabNavigationRepository.consumeDuplicateMovimiento()
                     if (mov != null) {
                         applyDuplicateMovimiento(mov)
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            crossTabNavigationRepository.billSplitPrefillRequest.collect { pending ->
+                if (pending != null) {
+                    val prefill = crossTabNavigationRepository.consumeBillSplitPrefill()
+                    if (prefill != null) {
+                        applyBillSplitPrefill(prefill)
                     }
                 }
             }
@@ -543,6 +554,69 @@ class NuevoGastoViewModel @Inject constructor(
         }
         onMonedaSelected(mov.moneda)
         emitSnackbar("Movimiento copiado con fecha de hoy. Revisa y guarda.")
+    }
+
+    private fun applyBillSplitPrefill(prefill: BillSplitExpensePrefill) {
+        userPickedDate = prefill.fechaIso.isNotBlank()
+        userSelectedCategoryManually = false
+        val formattedAmount = prefill.montoClp.coerceAtLeast(0L).toString().take(MAX_CLP_DIGITS)
+        val safeDate = prefill.fechaIso.ifBlank { DateTimeUtils.todayIsoSantiago() }
+
+        _uiState.update { state ->
+            val suggested = CategoryHistoryMatcher.suggestCategory(
+                description = prefill.descripcion,
+                history = categoryHistory,
+                availableCategories = state.expenseCategories
+            )
+            val resolvedCategory = suggested
+                ?: if (state.tipoMovimiento == TipoMovimiento.GASTO &&
+                    state.expenseCategories.any { it.equals(state.categoria, ignoreCase = true) }
+                ) {
+                    state.categoria
+                } else {
+                    state.expenseCategories.firstOrNull() ?: Constants.DEFAULT_CATEGORIES.first()
+                }
+            val payer = state.integrantes.firstOrNull {
+                it.email.equals(prefill.pagadoPorEmail, ignoreCase = true)
+            }?.email ?: prefill.pagadoPorEmail.ifBlank { state.pagadoPorEmail }
+
+            val pctMap = if (prefill.modoReparto == ModoReparto.PORCENTAJE &&
+                prefill.porcentajesPorEmail.isNotEmpty()
+            ) {
+                if (state.integrantes.isNotEmpty()) {
+                    state.integrantes.associate { member ->
+                        val pct = prefill.porcentajesPorEmail.entries
+                            .firstOrNull { it.key.equals(member.email, ignoreCase = true) }
+                            ?.value ?: 0.0
+                        member.email to formatDecimalUs(pct)
+                    }
+                } else {
+                    prefill.porcentajesPorEmail.mapValues { (_, v) -> formatDecimalUs(v) }
+                }
+            } else {
+                state.porcentajesInput
+            }
+
+            state.copy(
+                tipoMovimiento = TipoMovimiento.GASTO,
+                fechaIso = safeDate,
+                pagadoPorEmail = payer,
+                categoria = resolvedCategory,
+                descripcion = prefill.descripcion,
+                montoInput = formattedAmount,
+                modoReparto = prefill.modoReparto,
+                porcentajesInput = pctMap,
+                appliedSuggestionId = null,
+                receiptScanBadge = null,
+                validationError = null
+            )
+        }
+        onMonedaSelected(Moneda.CLP)
+        emitSnackbar(
+            "Cuenta cargada: ${prefill.descripcion} · ${ValidationUtils.formatClp(
+                prefill.montoClp
+            )}"
+        )
     }
 
     fun applyBankSuggestion(suggestion: BankSuggestionEntity) {

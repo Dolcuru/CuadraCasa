@@ -5,6 +5,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -20,7 +22,12 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.data.local.db.RecurringExpenseEntity
+import cl.cuadracasa.app.domain.logic.BillSplitCalculator
 import cl.cuadracasa.app.domain.logic.RecurringExpensePlanner
+import cl.cuadracasa.app.domain.model.BillSplitDraft
+import cl.cuadracasa.app.domain.model.BillSplitItem
+import cl.cuadracasa.app.domain.model.BillSplitMode
+import cl.cuadracasa.app.domain.model.BillSplitParticipant
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.ui.components.ManualEmailDialog
@@ -31,6 +38,9 @@ import cl.cuadracasa.app.ui.navigation.rememberNavigationState
 import cl.cuadracasa.app.ui.navigation.toEntries
 import cl.cuadracasa.app.ui.onboarding.DemoModeScreen
 import cl.cuadracasa.app.ui.onboarding.MissingScopesDialog
+import cl.cuadracasa.app.ui.split.DividirCuentaContent
+import cl.cuadracasa.app.ui.split.DividirCuentaStep
+import cl.cuadracasa.app.ui.split.DividirCuentaUiState
 import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -236,5 +246,107 @@ class NavigationAndUiInstrumentedTest {
         composeRule.onNodeWithText("Reintentar autorización").performClick()
         assertTrue(dismissed)
         assertTrue(retried)
+    }
+
+    @Test
+    fun dividirCuentaContent_walksThroughThreeStepsAndMarksPaid() {
+        val pAna = BillSplitParticipant(id = "p1", nombre = "Ana", householdEmail = "ana@hogar.cl")
+        val pBeto = BillSplitParticipant(id = "p2", nombre = "Beto")
+        val initialDraft = BillSplitDraft(
+            id = "ui-test-split",
+            titulo = "Cena prueba",
+            fechaIso = "2026-12-26",
+            mode = BillSplitMode.POR_ITEM,
+            items = listOf(
+                BillSplitItem(
+                    id = "item-1",
+                    nombre = "Pizza",
+                    cantidad = 1,
+                    precioTotalClp = 14_000L,
+                    asignadosIds = setOf(pAna.id, pBeto.id)
+                )
+            ),
+            participants = listOf(pAna, pBeto),
+            payerId = pAna.id,
+            tipPercent = 10
+        )
+        var loadedInRegistrar = false
+
+        composeRule.setContent {
+            var uiState by remember {
+                mutableStateOf(
+                    DividirCuentaUiState(
+                        currentStep = DividirCuentaStep.BOLETA,
+                        draft = initialDraft,
+                        calculation = BillSplitCalculator.calculate(initialDraft)
+                    )
+                )
+            }
+            CuadraCasaTheme(dynamicColor = false) {
+                DividirCuentaContent(
+                    uiState = uiState,
+                    onSelectStep = { step -> uiState = uiState.copy(currentStep = step) },
+                    onStartNew = {},
+                    onOpenHistory = {},
+                    onOpenReceiptScanner = {},
+                    onDismissScanBadge = {},
+                    onTitleChanged = {},
+                    onOpenDatePicker = {},
+                    onModeSelected = {},
+                    onManualTotalChanged = {},
+                    onOpenAddItem = {},
+                    onEditItem = {},
+                    onDeleteItem = {},
+                    onSplitItemIntoUnits = {},
+                    onAddScannedDiff = {},
+                    onDismissScannedDiff = {},
+                    onTipPresetSelected = {},
+                    onCustomTipChanged = {},
+                    onAdjustmentTypeSelected = {},
+                    onAdjustmentAmountChanged = {},
+                    onExtraDistributionSelected = {},
+                    onAddParticipant = {},
+                    onToggleHouseholdMember = {},
+                    onRemoveParticipant = {},
+                    onSelectPayer = {},
+                    onToggleItemAssignee = { _, _ -> },
+                    onToggleItemAssignAll = {},
+                    onAssignRemainingToAll = {},
+                    onTogglePaid = { pid ->
+                        val updated = uiState.draft.copy(
+                            participants = uiState.draft.participants.map { p ->
+                                if (p.id == pid) p.copy(isPagado = !p.isPagado) else p
+                            }
+                        )
+                        uiState = uiState.copy(
+                            draft = updated,
+                            calculation = BillSplitCalculator.calculate(updated)
+                        )
+                    },
+                    onIncludeItemsChanged = {},
+                    onIncludeTransferChanged = {},
+                    onTransferInfoChanged = {},
+                    onShare = {},
+                    onCopy = {},
+                    onLoadInRegistrar = { loadedInRegistrar = true }
+                )
+            }
+        }
+
+        // Paso 1: Boleta muestra el ítem y el total con 10% de propina ($15.400)
+        composeRule.onNodeWithText("Pizza").assertIsDisplayed()
+        composeRule.onNodeWithText("$15.400").assertIsDisplayed()
+        composeRule.onNodeWithText("Continuar a reparto").performClick()
+
+        // Paso 2: Reparto muestra los participantes y avanza a Cobro
+        composeRule.onNodeWithText("¿Quién pagó la boleta?").assertIsDisplayed()
+        composeRule.onNodeWithText("Ver cobro").performClick()
+
+        // Paso 3: Cobro muestra falta por recibir ($7.700), marca Pagado y carga en Registrar
+        composeRule.onNodeWithText("Falta por recibir: $7.700").assertIsDisplayed()
+        composeRule.onNodeWithText("Pagado").performClick()
+        composeRule.onNodeWithText("Todos los cobros están saldados").assertIsDisplayed()
+        composeRule.onNodeWithText("Cargar en Registrar").performScrollTo().performClick()
+        assertTrue(loadedInRegistrar)
     }
 }

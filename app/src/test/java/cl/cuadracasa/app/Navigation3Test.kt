@@ -15,7 +15,7 @@ import org.junit.Test
 class Navigation3Test {
 
     @Test
-    fun `MainTabKey fromRoute mapea los 9 tabs y cae a Resumen`() {
+    fun `MainTabKey fromRoute mapea los 10 tabs y cae a Resumen`() {
         assertEquals(MainTabKey.Resumen, MainTabKey.fromRoute(Routes.TAB_RESUMEN))
         assertEquals(MainTabKey.Registrar, MainTabKey.fromRoute(Routes.TAB_REGISTRAR))
         assertEquals(MainTabKey.Presupuesto, MainTabKey.fromRoute(Routes.TAB_PRESUPUESTO))
@@ -24,9 +24,10 @@ class Navigation3Test {
         assertEquals(MainTabKey.Categorias, MainTabKey.fromRoute(Routes.TAB_CATEGORIAS))
         assertEquals(MainTabKey.Datos, MainTabKey.fromRoute(Routes.TAB_DATOS))
         assertEquals(MainTabKey.Importar, MainTabKey.fromRoute(Routes.TAB_IMPORTAR))
+        assertEquals(MainTabKey.DividirCuenta, MainTabKey.fromRoute(Routes.TAB_DIVIDIR_CUENTA))
         assertEquals(MainTabKey.Configuracion, MainTabKey.fromRoute(Routes.TAB_CONFIGURACION))
         assertEquals(MainTabKey.Resumen, MainTabKey.fromRoute("desconocida"))
-        assertEquals(9, MainTabKey.allKeys.size)
+        assertEquals(10, MainTabKey.allKeys.size)
     }
 
     @Test

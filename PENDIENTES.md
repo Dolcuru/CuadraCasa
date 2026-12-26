@@ -1,6 +1,6 @@
 # CuadraCasa — Pendientes y Roadmap
 
-> Última actualización: 25 de diciembre de 2026 (lanzamiento **v2.4.0**, `versionCode = 21`).
+> Última actualización: 26 de diciembre de 2026 (lanzamiento **v2.5.0**, `versionCode = 22`).
 > Mantener este archivo actualizado al cerrar cada iteración; está referenciado desde [AGENTS.md](AGENTS.md).
 
 ---
@@ -24,6 +24,7 @@
 - [x] **Separar plantillas rápidas e historial de categorías por casa/planilla:** implementado en `PreferencesRepository` (`EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON` y `CATEGORY_HISTORY_BY_HOUSEHOLD_JSON` indexados por `spreadsheetId`, con migración automática única desde claves globales heredadas, limpieza al quitar una casa inactiva y cobertura en `MultiHouseholdTest.kt`).
 - [x] **Mejorar diagnóstico de error en autorización OAuth (`MainActivity`):** implementado (`GoogleAuthManager.diagnoseNonOkResolution` / `formatAuthorizationError` + `MainActivity.kt` + tests en `ValidationUtilsTest.kt`); inspecciona extras del `Intent` en `authResolutionLauncher` y `drivePickerLauncher` para distinguir cancelación del usuario vs error real de Google Play Services (ej. `DEVELOPER_ERROR` / `28444` / SHA-1, red, etc.).
 - [x] **Archivado histórico de `Movimientos`:** implementado en `ArchiveHistoryPlanner`, `SheetsRepository.archiveMovimientosToHistorySheet` y `ArchiveHistorySheet` (accesible desde **Ajustes → Mantenimiento e historial**), con banner sugerido en `DatosScreen` desde `8.000` filas, verificación de saldos en `$0` (global y post-corte, tolerancia `±1 CLP`), cola local vacía y confirmación de `ID_UUID` antes de limpiar `Movimientos`; además se diferenciaron los timeouts HTTP de lectura (`10 s` auth/`mindicador.cl`, `30 s` Sheets/Drive, `60 s` archivado).
+- [x] **Utilidad «Dividir cuenta» desde boleta (foto/galería/PDF o manual):** implementado 100% en el dispositivo en `DividirCuentaScreen`, `DividirCuentaSteps`, `DividirCuentaViewModel`, `BillSplitCalculator`, `ReceiptItemsParser`, `BillSplitShareFormatter`, `ReceiptImageAnalyzer.analyzeItems` (Gemini Nano + ML Kit OCR local) y Room v6 (`BillSplitEntity`, `BillSplitDao`, `MIGRATION_5_6`, `BillSplitRepository`), con flujo guiado en 3 pasos (`Boleta` → `Reparto` → `Cobro`), división en partes iguales o por ítem (individual/compartido + separar unidades), propina/descuentos/cargos proporcionales o iguales, historial local con marca de **Pagado**, compartir cobro para WhatsApp con datos de transferencia opcionales locales y precarga inteligente a `Registrar` (`CrossTabNavigationRepository`). Cobertura en `BillSplitTest.kt`, `Navigation3Test.kt`, `AppLayoutConfigTest.kt` y `CuadraCasaDatabaseInstrumentedTest.kt`.
 
 ---
 

@@ -9,15 +9,17 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         PendingMovimientoEntity::class,
         BankSuggestionEntity::class,
-        RecurringExpenseEntity::class
+        RecurringExpenseEntity::class,
+        BillSplitEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class CuadraCasaDatabase : RoomDatabase() {
     abstract fun pendingMovimientoDao(): PendingMovimientoDao
     abstract fun bankSuggestionDao(): BankSuggestionDao
     abstract fun recurringExpenseDao(): RecurringExpenseDao
+    abstract fun billSplitDao(): BillSplitDao
 }
 
 object CuadraCasaMigrations {
@@ -124,6 +126,32 @@ object CuadraCasaMigrations {
                 CREATE INDEX IF NOT EXISTS
                 index_recurring_expenses_spreadsheetId_isActive_dayOfMonth
                 ON recurring_expenses (spreadsheetId, isActive, dayOfMonth)
+                """.trimIndent()
+            )
+        }
+    }
+
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS bill_splits (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    titulo TEXT NOT NULL,
+                    fechaIso TEXT NOT NULL,
+                    totalClp INTEGER NOT NULL,
+                    mode TEXT NOT NULL,
+                    payloadJson TEXT NOT NULL,
+                    allPaid INTEGER NOT NULL,
+                    createdAt INTEGER NOT NULL,
+                    updatedAt INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE INDEX IF NOT EXISTS index_bill_splits_updatedAt
+                ON bill_splits (updatedAt)
                 """.trimIndent()
             )
         }

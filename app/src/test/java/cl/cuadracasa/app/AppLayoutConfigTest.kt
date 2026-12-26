@@ -35,6 +35,7 @@ class AppLayoutConfigTest {
                 AppNavTab.CATEGORIAS,
                 AppNavTab.DATOS,
                 AppNavTab.IMPORTAR,
+                AppNavTab.DIVIDIR_CUENTA,
                 AppNavTab.CONFIGURACION
             ),
             config.drawerTabs
@@ -101,8 +102,9 @@ class AppLayoutConfigTest {
                 AppNavTab.BALANCE_PERSONAL,
                 AppNavTab.CATEGORIAS,
                 AppNavTab.DATOS,
+                AppNavTab.IMPORTAR,
                 AppNavTab.CONFIGURACION,
-                AppNavTab.IMPORTAR
+                AppNavTab.DIVIDIR_CUENTA
             ),
             movedDrawer.drawerTabs
         )

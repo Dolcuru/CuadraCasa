@@ -99,6 +99,7 @@ import cl.cuadracasa.app.ui.onboarding.MissingScopesDialog
 import cl.cuadracasa.app.ui.onboarding.OnboardingEvent
 import cl.cuadracasa.app.ui.personal.BalancePersonalScreen
 import cl.cuadracasa.app.ui.settings.ConfiguracionScreen
+import cl.cuadracasa.app.ui.split.DividirCuentaScreen
 import cl.cuadracasa.app.ui.summary.ResumenScreen
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.rememberIsCompactHeight
@@ -117,6 +118,7 @@ internal fun AppNavTab.icon(): ImageVector = when (this) {
     AppNavTab.CATEGORIAS -> CuadraCasaIcons.Category
     AppNavTab.DATOS -> CuadraCasaIcons.TableRows
     AppNavTab.IMPORTAR -> CuadraCasaIcons.UploadFile
+    AppNavTab.DIVIDIR_CUENTA -> CuadraCasaIcons.ReceiptLong
     AppNavTab.CONFIGURACION -> Icons.Default.Settings
 }
 
@@ -771,7 +773,10 @@ private fun MainTabsScaffold(
                     entry<MainTabKey.Registrar> {
                         NuevoGastoScreen(
                             onShowSnackbar = onShowSnackbar,
-                            onShowActionSnackbar = onShowActionSnackbar
+                            onShowActionSnackbar = onShowActionSnackbar,
+                            onNavigateToDividirCuenta = {
+                                navigateToTab(Routes.TAB_DIVIDIR_CUENTA)
+                            }
                         )
                     }
                     entry<MainTabKey.Presupuesto> {
@@ -829,6 +834,12 @@ private fun MainTabsScaffold(
                     }
                     entry<MainTabKey.Importar> {
                         ImportarCartolaScreen(onShowSnackbar = onShowSnackbar)
+                    }
+                    entry<MainTabKey.DividirCuenta> {
+                        DividirCuentaScreen(
+                            onShowSnackbar = onShowSnackbar,
+                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) }
+                        )
                     }
                     entry<MainTabKey.Configuracion> {
                         ConfiguracionScreen(

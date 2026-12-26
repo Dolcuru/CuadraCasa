@@ -7,6 +7,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
+import cl.cuadracasa.app.data.local.db.BillSplitEntity
 import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
 import cl.cuadracasa.app.data.local.db.CuadraCasaMigrations
 import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
@@ -221,7 +222,10 @@ class CuadraCasaDatabaseInstrumentedTest {
         migrated.close()
 
         val roomDb = Room.databaseBuilder(context, CuadraCasaDatabase::class.java, dbName)
-            .addMigrations(CuadraCasaMigrations.MIGRATION_4_5)
+            .addMigrations(
+                CuadraCasaMigrations.MIGRATION_4_5,
+                CuadraCasaMigrations.MIGRATION_5_6
+            )
             .build()
         try {
             assertEquals(
@@ -244,6 +248,104 @@ class CuadraCasaDatabaseInstrumentedTest {
                 )
             )
             assertEquals(1, roomDb.recurringExpenseDao().getByHousehold("sheet-1").size)
+        } finally {
+            roomDb.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun billSplitDao_crudAndOrdering() = runBlocking {
+        val dao = db.billSplitDao()
+        val older = BillSplitEntity(
+            id = "s-1",
+            titulo = "Cena",
+            fechaIso = "2026-12-20",
+            totalClp = 24_000L,
+            mode = "POR_ITEM",
+            payloadJson = """{"id":"s-1"}""",
+            allPaid = false,
+            createdAt = 100L,
+            updatedAt = 100L
+        )
+        val newer = older.copy(
+            id = "s-2",
+            titulo = "Pizza",
+            totalClp = 18_000L,
+            allPaid = true,
+            updatedAt = 200L
+        )
+        dao.upsert(older)
+        dao.upsert(newer)
+
+        val ordered = dao.observeAll().first()
+        assertEquals(listOf("s-2", "s-1"), ordered.map { it.id })
+        assertEquals("Pizza", dao.getById("s-2")?.titulo)
+
+        dao.deleteById("s-1")
+        assertEquals(listOf("s-2"), dao.observeAll().first().map { it.id })
+
+        dao.deleteAll()
+        assertTrue(dao.observeAll().first().isEmpty())
+    }
+
+    @Test
+    fun migrate5To6_preservesRecurringAndCreatesBillSplitsTable() = runBlocking {
+        val dbName = "migration-5-6-test.db"
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(dbName)
+
+        migrationHelper.createDatabase(dbName, 5).apply {
+            insert(
+                "recurring_expenses",
+                SQLiteDatabase.CONFLICT_ABORT,
+                ContentValues().apply {
+                    put("id", "rec-v5")
+                    put("spreadsheetId", "sheet-v5")
+                    put("descripcion", "Agua")
+                    put("categoria", "Cuentas y Servicios")
+                    put("moneda", "CLP")
+                    put("montoOriginal", 18000.0)
+                    put("modoReparto", "Partes iguales")
+                    put("dayOfMonth", 12)
+                    put("pagadoPor", "ana@hogar.cl")
+                    put("isActive", 1)
+                    put("createdAt", 999L)
+                }
+            )
+            close()
+        }
+
+        val migrated = migrationHelper.runMigrationsAndValidate(
+            dbName,
+            6,
+            true,
+            CuadraCasaMigrations.MIGRATION_5_6
+        )
+        migrated.close()
+
+        val roomDb = Room.databaseBuilder(context, CuadraCasaDatabase::class.java, dbName)
+            .addMigrations(CuadraCasaMigrations.MIGRATION_5_6)
+            .build()
+        try {
+            assertEquals(
+                listOf("rec-v5"),
+                roomDb.recurringExpenseDao().getByHousehold("sheet-v5").map { it.id }
+            )
+            roomDb.billSplitDao().upsert(
+                BillSplitEntity(
+                    id = "post-v6",
+                    titulo = "Almuerzo",
+                    fechaIso = "2026-12-26",
+                    totalClp = 15_000L,
+                    mode = "IGUALES",
+                    payloadJson = """{"id":"post-v6"}""",
+                    allPaid = false,
+                    createdAt = 1000L,
+                    updatedAt = 1000L
+                )
+            )
+            assertEquals(1, roomDb.billSplitDao().observeAll().first().size)
         } finally {
             roomDb.close()
             context.deleteDatabase(dbName)

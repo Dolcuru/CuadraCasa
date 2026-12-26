@@ -126,6 +126,7 @@ fun NuevoGastoScreen(
     onShowActionSnackbar: (String, String, () -> Unit) -> Unit = { msg, _, _ ->
         onShowSnackbar(msg)
     },
+    onNavigateToDividirCuenta: () -> Unit = {},
     viewModel: NuevoGastoViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -574,6 +575,17 @@ fun NuevoGastoScreen(
                                 )
                             },
                             label = { Text(stringResource(R.string.expense_scan_receipt)) }
+                        )
+                        AssistChip(
+                            onClick = onNavigateToDividirCuenta,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = CuadraCasaIcons.CallSplit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.expense_split_bill_chip)) }
                         )
                         AssistChip(
                             onClick = {
@@ -1314,7 +1326,7 @@ private fun CurrencyToggleRow(selected: Moneda, onSelected: (Moneda) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReceiptSourceBottomSheet(
+internal fun ReceiptSourceBottomSheet(
     onDismiss: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickFromGallery: () -> Unit,
@@ -1412,7 +1424,7 @@ private fun ReceiptSourceOptionCard(
     }
 }
 
-private fun createTempReceiptUri(context: Context): Uri? = runCatching {
+internal fun createTempReceiptUri(context: Context): Uri? = runCatching {
     val dir = File(context.cacheDir, ReceiptImageAnalyzer.RECEIPTS_CACHE_DIR).apply { mkdirs() }
     val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

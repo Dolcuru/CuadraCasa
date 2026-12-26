@@ -9,6 +9,7 @@ import cl.cuadracasa.app.data.analytics.AnalyticsBackend
 import cl.cuadracasa.app.data.analytics.AnalyticsTracker
 import cl.cuadracasa.app.data.analytics.FirebaseAnalyticsBackend
 import cl.cuadracasa.app.data.local.db.BankSuggestionDao
+import cl.cuadracasa.app.data.local.db.BillSplitDao
 import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
 import cl.cuadracasa.app.data.local.db.CuadraCasaMigrations
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
@@ -55,7 +56,8 @@ object AppModule {
                 CuadraCasaMigrations.MIGRATION_1_2,
                 CuadraCasaMigrations.MIGRATION_2_3,
                 CuadraCasaMigrations.MIGRATION_3_4,
-                CuadraCasaMigrations.MIGRATION_4_5
+                CuadraCasaMigrations.MIGRATION_4_5,
+                CuadraCasaMigrations.MIGRATION_5_6
             )
             .build()
 
@@ -69,6 +71,9 @@ object AppModule {
     @Provides
     fun provideRecurringExpenseDao(db: CuadraCasaDatabase): RecurringExpenseDao =
         db.recurringExpenseDao()
+
+    @Provides
+    fun provideBillSplitDao(db: CuadraCasaDatabase): BillSplitDao = db.billSplitDao()
 
     @Provides
     @Singleton
