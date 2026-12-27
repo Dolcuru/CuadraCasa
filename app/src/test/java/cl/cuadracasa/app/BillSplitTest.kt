@@ -14,7 +14,10 @@ import cl.cuadracasa.app.domain.model.BillSplitPrefillScope
 import cl.cuadracasa.app.domain.model.ExtraDistributionMode
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
+import cl.cuadracasa.app.ui.split.DividirCuentaStep
+import cl.cuadracasa.app.ui.split.DividirCuentaUiState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -310,8 +313,141 @@ class BillSplitTest {
         assertTrue(msg.contains("*Asado*"))
         assertTrue(msg.contains("Pagó: Ana"))
         assertTrue(msg.contains("Beto: $10.000 (Pagado ✓)"))
-        assertTrue(msg.contains("Carne (1/2)"))
+        assertTrue(msg.contains("- Carne · $10.000 (1/2)"))
         assertTrue(msg.contains("CuentaRUT 12345678"))
+    }
+
+    @Test
+    fun supermarketOcrStripsBarcodesAppliesPerItemDiscountsAndDetectsBanner() {
+        val sample = """
+            ImpPt
+            ABARROTES ECONOMICOS S.A.
+            RUT: 76.000.000-0
+            Bol. Electronica: 000012345 Caja: 0001
+            Fecha: 26/12/2026 Hora: 18:20:00
+            2106330000005 V HUACHALOMO $ 10.000
+            x 1.200 KG
+            2X2.500 CT PAN HAMBURGUESA$ 5.000
+            4X700 MOUSSE MANJAR $ 2.800
+            RF Lleve N x $ -600
+            2X3.500 HELADO SABOR VAINI$ 7.000
+            RF Precio Antes Ahora -1.200
+            7802351 002572 PEPINILLO $ 1.200
+            ág 7805000322007 QUIX 1.2LT $ 3.000
+            SUBTOTAL 27.200
+            TOTAL IVA(19.0%)$ 4.343
+            TOTAL $ 27.200
+            ######## SUPER BODEGA ACUENTA ########
+        """.trimIndent()
+
+        val parsed = ReceiptItemsParser.parseOcrItemsText(sample)
+        assertNotNull(parsed)
+        assertEquals("Super Bodega Acuenta", parsed?.comercio)
+        assertEquals(6, parsed?.items?.size)
+        assertEquals(null, parsed?.descuentoClp)
+        assertEquals(27_200L, parsed?.totalClp)
+        assertEquals(27_200L, parsed?.items?.sumOf { it.precioTotalClp })
+
+        assertEquals("Huachalomo", parsed?.items?.get(0)?.nombre)
+        assertEquals("Ct pan hamburguesa", parsed?.items?.get(1)?.nombre)
+        assertEquals(2, parsed?.items?.get(1)?.cantidad)
+
+        val mousse = parsed?.items?.get(2)
+        assertEquals("Mousse manjar", mousse?.nombre)
+        assertEquals(2_200L, mousse?.precioTotalClp)
+        assertEquals(600L, mousse?.descuentoAplicadoClp)
+
+        val helado = parsed?.items?.get(3)
+        assertEquals("Helado sabor vaini", helado?.nombre)
+        assertEquals(5_800L, helado?.precioTotalClp)
+        assertEquals(1_200L, helado?.descuentoAplicadoClp)
+
+        assertEquals("Pepinillo", parsed?.items?.get(4)?.nombre)
+        assertEquals("Quix 1.2lt", parsed?.items?.get(5)?.nombre)
+    }
+
+    @Test
+    fun repartoBlocksAdvanceToCobroUntilEveryItemIsAssigned() {
+        val p1 = BillSplitParticipant(id = "p1", nombre = "Ana")
+        val p2 = BillSplitParticipant(id = "p2", nombre = "Beto")
+        val unassignedDraft = BillSplitDraft(
+            mode = BillSplitMode.POR_ITEM,
+            items = listOf(
+                BillSplitItem(
+                    id = "i1",
+                    nombre = "Pan",
+                    precioTotalClp = 2_000L,
+                    asignadosIds = setOf(p1.id)
+                ),
+                BillSplitItem(
+                    id = "i2",
+                    nombre = "Queso",
+                    precioTotalClp = 4_000L,
+                    asignadosIds = emptySet()
+                )
+            ),
+            participants = listOf(p1, p2),
+            payerId = p1.id
+        )
+        val blockedState = DividirCuentaUiState(
+            currentStep = DividirCuentaStep.REPARTO,
+            draft = unassignedDraft,
+            calculation = BillSplitCalculator.calculate(unassignedDraft)
+        )
+        assertFalse(blockedState.canAdvanceFromReparto)
+
+        val assignedDraft = unassignedDraft.copy(
+            items = unassignedDraft.items.map { it.copy(asignadosIds = setOf(p1.id, p2.id)) }
+        )
+        val readyState = blockedState.copy(
+            draft = assignedDraft,
+            calculation = BillSplitCalculator.calculate(assignedDraft)
+        )
+        assertTrue(readyState.canAdvanceFromReparto)
+    }
+
+    @Test
+    fun shareFormatterGroupsRepeatedItemsIntoCleanVerticalLines() {
+        val p1 = BillSplitParticipant(id = "p1", nombre = "Ana")
+        val p2 = BillSplitParticipant(id = "p2", nombre = "Beto")
+        val draft = BillSplitDraft(
+            titulo = "Supermercado",
+            fechaIso = "2026-12-26",
+            mode = BillSplitMode.POR_ITEM,
+            items = listOf(
+                BillSplitItem(
+                    id = "i1",
+                    nombre = "2106330000005 V HUACHALOMO",
+                    precioTotalClp = 10_000L,
+                    asignadosIds = setOf(p1.id, p2.id)
+                ),
+                BillSplitItem(
+                    id = "i2",
+                    nombre = "2106330000005 V HUACHALOMO",
+                    precioTotalClp = 12_000L,
+                    asignadosIds = setOf(p1.id, p2.id)
+                ),
+                BillSplitItem(
+                    id = "i3",
+                    nombre = "Pan hamburguesa$",
+                    precioTotalClp = 4_000L,
+                    asignadosIds = setOf(p1.id, p2.id)
+                )
+            ),
+            participants = listOf(p1, p2),
+            payerId = p1.id,
+            tipPercent = 0
+        )
+        val calc = BillSplitCalculator.calculate(draft)
+        val msg = BillSplitShareFormatter.formatForSharing(
+            draft = draft,
+            calculation = calc,
+            includeItemBreakdown = true
+        )
+        assertTrue(msg.contains("  - 2x Huachalomo · $11.000 (1/2)"))
+        assertTrue(msg.contains("  - Pan hamburguesa · $2.000 (1/2)"))
+        assertFalse(msg.contains("2106330000005"))
+        assertFalse(msg.contains("hamburguesa$"))
     }
 
     @Test

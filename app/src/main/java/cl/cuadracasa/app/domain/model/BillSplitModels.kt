@@ -23,6 +23,7 @@ data class BillSplitItem(
     val nombre: String,
     val cantidad: Int = 1,
     val precioTotalClp: Long,
+    val descuentoAplicadoClp: Long = 0L,
     val asignadosIds: Set<String> = emptySet()
 )
 
@@ -115,7 +116,12 @@ data class BillSplitExpensePrefill(
     val porcentajesPorEmail: Map<String, Double> = emptyMap()
 )
 
-data class ParsedReceiptItem(val nombre: String, val cantidad: Int = 1, val precioTotalClp: Long)
+data class ParsedReceiptItem(
+    val nombre: String,
+    val cantidad: Int = 1,
+    val precioTotalClp: Long,
+    val descuentoAplicadoClp: Long = 0L
+)
 
 data class ParsedReceiptDetailed(
     val comercio: String,

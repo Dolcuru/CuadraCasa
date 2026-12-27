@@ -64,6 +64,8 @@ data class DividirCuentaUiState(
     val transferInfo: String = "",
     val includeItemBreakdown: Boolean = true,
     val includeTransferInfo: Boolean = false,
+    val receiptShareUri: String? = null,
+    val attachReceiptImage: Boolean = true,
     val showPrefillScopeSheet: Boolean = false
 ) {
     val canAdvanceFromBoleta: Boolean
@@ -73,7 +75,9 @@ data class DividirCuentaUiState(
         }
 
     val canAdvanceFromReparto: Boolean
-        get() = draft.participants.size >= 2 && calculation.finalTotalClp > 0L
+        get() = draft.participants.size >= 2 &&
+            calculation.finalTotalClp > 0L &&
+            (draft.mode != BillSplitMode.POR_ITEM || calculation.unassignedItemsCount == 0)
 
     val myShareAmountClp: Long
         get() = calculation.shares.firstOrNull {
@@ -172,8 +176,19 @@ class DividirCuentaViewModel @Inject constructor(
         if (step == DividirCuentaStep.COBRO) {
             ensureInitialParticipant()
             val updated = _uiState.value
-            if (updated.draft.participants.isEmpty() || updated.calculation.finalTotalClp <= 0L) {
-                emitSnackbar("Completa el monto y al menos un participante para ver el cobro.")
+            if (updated.draft.participants.size < 2 || updated.calculation.finalTotalClp <= 0L) {
+                emitSnackbar(
+                    "Completa el monto y al menos 2 participantes para ver el cobro."
+                )
+                return
+            }
+            if (updated.draft.mode == BillSplitMode.POR_ITEM &&
+                updated.calculation.unassignedItemsCount > 0
+            ) {
+                val missing = updated.calculation.unassignedItemsCount
+                val label = if (missing == 1) "1 ítem" else "$missing ítems"
+                emitSnackbar("Falta repartir toda la boleta: quedan $label sin asignar.")
+                _uiState.update { it.copy(currentStep = DividirCuentaStep.REPARTO) }
                 return
             }
             persistCurrentDraft()
@@ -182,6 +197,7 @@ class DividirCuentaViewModel @Inject constructor(
     }
 
     fun startNewSplit() {
+        receiptImageAnalyzer.deleteShareableImage(_uiState.value.receiptShareUri)
         val freshDraft = BillSplitDraft()
         _uiState.update { state ->
             state.copy(
@@ -193,12 +209,15 @@ class DividirCuentaViewModel @Inject constructor(
                 adjustmentType = BillSplitAdjustmentType.DESCUENTO,
                 adjustmentInput = "",
                 scanBadge = null,
+                receiptShareUri = null,
+                attachReceiptImage = true,
                 showPrefillScopeSheet = false
             )
         }
     }
 
     fun loadFromHistory(record: BillSplitRecord) {
+        receiptImageAnalyzer.deleteShareableImage(_uiState.value.receiptShareUri)
         val draft = record.draft
         val calc = BillSplitCalculator.calculate(draft)
         val adjType = if (draft.adjustmentClp < 0L) {
@@ -220,7 +239,9 @@ class DividirCuentaViewModel @Inject constructor(
                 },
                 adjustmentType = adjType,
                 adjustmentInput = adjDigits,
-                scanBadge = null
+                scanBadge = null,
+                receiptShareUri = null,
+                attachReceiptImage = false
             )
         }
     }
@@ -280,9 +301,10 @@ class DividirCuentaViewModel @Inject constructor(
     fun scanReceiptImage(uri: Uri) {
         if (_uiState.value.isScanningReceipt) return
         viewModelScope.launch {
+            val previousShareUri = _uiState.value.receiptShareUri
             _uiState.update { it.copy(isScanningReceipt = true, scanBadge = null) }
-            val parsed = receiptImageAnalyzer.analyzeItems(uri)
-            if (parsed == null) {
+            val result = receiptImageAnalyzer.analyzeItems(uri)
+            if (result == null) {
                 _uiState.update { it.copy(isScanningReceipt = false) }
                 emitSnackbar(
                     "No se detectaron productos ni total claros. " +
@@ -290,12 +312,16 @@ class DividirCuentaViewModel @Inject constructor(
                 )
                 return@launch
             }
+            receiptImageAnalyzer.deleteShareableImage(previousShareUri)
+            val parsed = result.parsed
+            val shareUriString = result.shareableImageUri?.toString()
 
             val items = parsed.items.map { item ->
                 BillSplitItem(
                     nombre = item.nombre,
                     cantidad = item.cantidad,
-                    precioTotalClp = item.precioTotalClp
+                    precioTotalClp = item.precioTotalClp,
+                    descuentoAplicadoClp = item.descuentoAplicadoClp
                 )
             }
             val detectedMode = if (items.isNotEmpty()) {
@@ -344,7 +370,9 @@ class DividirCuentaViewModel @Inject constructor(
                     manualTotalInput = manualTotal.takeIf { it > 0L }?.toString().orEmpty(),
                     customTipInput = customTip.takeIf { it > 0L }?.toString().orEmpty(),
                     adjustmentType = BillSplitAdjustmentType.DESCUENTO,
-                    adjustmentInput = discount.takeIf { it > 0L }?.toString().orEmpty()
+                    adjustmentInput = discount.takeIf { it > 0L }?.toString().orEmpty(),
+                    receiptShareUri = shareUriString,
+                    attachReceiptImage = shareUriString != null
                 )
             }
 
@@ -635,6 +663,10 @@ class DividirCuentaViewModel @Inject constructor(
         _uiState.update { it.copy(includeItemBreakdown = include) }
     }
 
+    fun onAttachReceiptImageChanged(attach: Boolean) {
+        _uiState.update { it.copy(attachReceiptImage = attach) }
+    }
+
     fun onIncludeTransferInfoChanged(include: Boolean) {
         _uiState.update { it.copy(includeTransferInfo = include) }
     }
@@ -742,6 +774,10 @@ class DividirCuentaViewModel @Inject constructor(
 
     private fun emitSnackbar(message: String) {
         _events.trySend(DividirCuentaEvent.ShowSnackbar(message))
+    }
+
+    override fun onCleared() {
+        receiptImageAnalyzer.deleteShareableImage(_uiState.value.receiptShareUri)
     }
 
     companion object {

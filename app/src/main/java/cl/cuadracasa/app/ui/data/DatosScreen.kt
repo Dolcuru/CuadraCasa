@@ -987,14 +987,15 @@ private fun DailyGroupHeader(label: String, subtotal: String, isFirst: Boolean) 
             .fillMaxWidth()
             .padding(top = if (isFirst) 2.dp else 8.dp, bottom = 0.dp)
             .semantics(mergeDescendants = true) { heading() },
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
         )
         Text(
             text = subtotal,
@@ -1002,6 +1003,7 @@ private fun DailyGroupHeader(label: String, subtotal: String, isFirst: Boolean) 
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
     }

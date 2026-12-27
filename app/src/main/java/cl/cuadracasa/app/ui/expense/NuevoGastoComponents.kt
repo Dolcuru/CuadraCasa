@@ -17,8 +17,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -222,9 +225,11 @@ internal fun BankSuggestionBanner(
     position: Int,
     total: Int,
     isApplied: Boolean,
+    isSaving: Boolean = false,
     onNext: () -> Unit,
     onApply: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRegisterAll: (() -> Unit)? = null
 ) {
     val formattedAmount = if (Moneda.fromCode(suggestion.moneda) == Moneda.USD) {
         stringResource(
@@ -324,25 +329,72 @@ internal fun BankSuggestionBanner(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = onApply,
+            val stackActions = LocalDensity.current.fontScale >= 1.35f
+            if (stackActions) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Button(
+                        onClick = onApply,
+                        enabled = !isSaving,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.expense_bank_suggestion_apply))
+                    }
+                    TextButton(
+                        onClick = onDismiss,
+                        enabled = !isSaving,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.expense_bank_suggestion_dismiss))
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onApply,
+                        enabled = !isSaving,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.expense_bank_suggestion_apply))
+                    }
+                    TextButton(
+                        onClick = onDismiss,
+                        enabled = !isSaving,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.expense_bank_suggestion_dismiss))
+                    }
+                }
+            }
+
+            if (total >= 2 && onRegisterAll != null) {
+                FilledTonalButton(
+                    onClick = onRegisterAll,
+                    enabled = !isSaving,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.primary
+                    ),
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
-                    Text(stringResource(R.string.expense_bank_suggestion_apply))
-                }
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(stringResource(R.string.expense_bank_suggestion_dismiss))
+                    Text(stringResource(R.string.expense_bank_suggestion_register_all, total))
                 }
             }
         }

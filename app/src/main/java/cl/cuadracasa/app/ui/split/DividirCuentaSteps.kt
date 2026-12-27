@@ -59,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -278,12 +279,14 @@ internal fun BoletaStepContent(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = stringResource(R.string.split_items_heading),
                 style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() }
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() }
             )
             TextButton(
                 onClick = onOpenAddItem,
@@ -295,7 +298,11 @@ internal fun BoletaStepContent(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.size(4.dp))
-                Text(stringResource(R.string.split_add_item_action))
+                Text(
+                    text = stringResource(R.string.split_add_item_action),
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
 
@@ -360,17 +367,20 @@ internal fun BoletaStepContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = stringResource(R.string.split_items_subtotal_label),
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
                         )
                         Text(
                             text = ValidationUtils.formatClp(uiState.calculation.itemsSubtotalClp),
-                            style = MaterialTheme.typography.titleSmall
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -578,11 +588,26 @@ private fun ReceiptItemEditRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = ValidationUtils.formatClp(item.precioTotalClp),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = ValidationUtils.formatClp(item.precioTotalClp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (item.descuentoAplicadoClp > 0L) {
+                        Text(
+                            text = stringResource(
+                                R.string.split_item_discount_applied,
+                                ValidationUtils.formatClp(item.descuentoAplicadoClp)
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.semanticColors.positive
+                        )
+                    }
+                }
             }
             IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
                 Icon(
@@ -996,6 +1021,7 @@ internal fun CobroStepContent(
     uiState: DividirCuentaUiState,
     onTogglePaid: (participantId: String) -> Unit,
     onIncludeItemsChanged: (Boolean) -> Unit,
+    onAttachReceiptImageChanged: (Boolean) -> Unit,
     onIncludeTransferChanged: (Boolean) -> Unit,
     onTransferInfoChanged: (String) -> Unit,
     onShare: () -> Unit,
@@ -1240,6 +1266,25 @@ internal fun CobroStepContent(
                     )
                 }
             }
+            if (uiState.receiptShareUri != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.split_share_attach_receipt),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = uiState.attachReceiptImage,
+                        onCheckedChange = onAttachReceiptImageChanged
+                    )
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1274,45 +1319,82 @@ internal fun CobroStepContent(
     }
 
     // Acciones finales claras (verbo + objeto)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        OutlinedButton(
-            onClick = onCopy,
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
+    val stackShareButtons = LocalDensity.current.fontScale >= 1.35f
+    if (stackShareButtons) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                imageVector = CuadraCasaIcons.ContentCopy,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.size(6.dp))
-            Text(
-                text = stringResource(R.string.split_copy_cta),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Button(
+                onClick = onShare,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(stringResource(R.string.split_share_cta))
+            }
+            OutlinedButton(
+                onClick = onCopy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(
+                    imageVector = CuadraCasaIcons.ContentCopy,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(stringResource(R.string.split_copy_cta))
+            }
         }
-        Button(
-            onClick = onShare,
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.Share,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.size(6.dp))
-            Text(
-                text = stringResource(R.string.split_share_cta),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            OutlinedButton(
+                onClick = onCopy,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(
+                    imageVector = CuadraCasaIcons.ContentCopy,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(
+                    text = stringResource(R.string.split_copy_cta),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Button(
+                onClick = onShare,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(
+                    text = stringResource(R.string.split_share_cta),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 

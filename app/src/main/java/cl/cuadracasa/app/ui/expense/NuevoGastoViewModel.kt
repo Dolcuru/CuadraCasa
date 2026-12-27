@@ -30,6 +30,7 @@ import cl.cuadracasa.app.domain.logic.BankNotificationParser
 import cl.cuadracasa.app.domain.logic.CategoryHistoryMatcher
 import cl.cuadracasa.app.domain.logic.EvaluatedRecurringExpense
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
+import cl.cuadracasa.app.domain.logic.statements.StatementCategorizer
 import cl.cuadracasa.app.domain.model.BillSplitExpensePrefill
 import cl.cuadracasa.app.domain.model.GastoPlantilla
 import cl.cuadracasa.app.domain.model.Integrante
@@ -76,6 +77,12 @@ sealed interface RecurringUndoAction {
     ) : RecurringUndoAction
 }
 
+data class BankSuggestionsBatchUndo(
+    val message: String,
+    val insertedUuids: List<String>,
+    val suggestions: List<BankSuggestionEntity>
+)
+
 @HiltViewModel
 class NuevoGastoViewModel @Inject constructor(
     private val householdConfigRepository: HouseholdConfigRepository,
@@ -104,6 +111,11 @@ class NuevoGastoViewModel @Inject constructor(
     private val _recurringUndoEvents =
         Channel<RecurringUndoAction>(capacity = Channel.BUFFERED)
     val recurringUndoEvents: Flow<RecurringUndoAction> = _recurringUndoEvents.receiveAsFlow()
+
+    private val _bankSuggestionsUndoEvents =
+        Channel<BankSuggestionsBatchUndo>(capacity = Channel.BUFFERED)
+    val bankSuggestionsUndoEvents: Flow<BankSuggestionsBatchUndo> =
+        _bankSuggestionsUndoEvents.receiveAsFlow()
 
     val autoPasteRequest: StateFlow<Boolean> = crossTabNavigationRepository.autoPasteRequest
 
@@ -670,6 +682,139 @@ class NuevoGastoViewModel @Inject constructor(
     fun restoreBankSuggestion(suggestion: BankSuggestionEntity) {
         viewModelScope.launch {
             bankSuggestionDao.insertIgnore(suggestion.copy(id = 0L))
+        }
+    }
+
+    fun registerAllBankSuggestions() {
+        val state = _uiState.value
+        if (state.isSaving || state.bankSuggestions.size < 2) return
+        if (state.userEmail.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    validationError = "Necesitas un correo configurado para registrar movimientos.",
+                    showManualEmailDialog = true
+                )
+            }
+            return
+        }
+
+        val pagadoPor = state.pagadoPorEmail.ifBlank { state.userEmail }.trim()
+        val modoReparto = if (state.integrantes.isEmpty()) {
+            ModoReparto.PERSONAL
+        } else {
+            state.modoReparto.takeIf { it in ModoReparto.selectableModes } ?: ModoReparto.IGUALES
+        }
+
+        val porcentajesManuales = if (modoReparto == ModoReparto.PORCENTAJE) {
+            state.integrantes.associate { member ->
+                val raw = state.porcentajesInput[member.email].orEmpty().replace(",", ".").trim()
+                member.email to (raw.toDoubleOrNull() ?: 0.0)
+            }
+        } else {
+            emptyMap()
+        }
+
+        val detalleReparto = try {
+            RepartoCalculator.calcularDetalleReparto(
+                modo = modoReparto,
+                integrantes = state.integrantes,
+                pagadoPorEmail = pagadoPor,
+                porcentajesManuales = porcentajesManuales
+            )
+        } catch (e: IllegalArgumentException) {
+            _uiState.update {
+                it.copy(validationError = e.message ?: "Revisa el reparto antes de registrar.")
+            }
+            return
+        }
+
+        val suggestionsSnapshot = state.bankSuggestions
+        val hasUsd = suggestionsSnapshot.any { Moneda.fromCode(it.moneda) == Moneda.USD }
+        val detalleJson = RepartoCalculator.toJson(detalleReparto)
+
+        _uiState.update { it.copy(isSaving = true, validationError = null) }
+        viewModelScope.launch {
+            try {
+                val usdRate = if (hasUsd) {
+                    val currentRate = state.tipoCambioInput
+                        .replace(",", ".")
+                        .trim()
+                        .toDoubleOrNull()
+                    if (currentRate != null && currentRate > 0.0) {
+                        currentRate
+                    } else {
+                        mindicadorClient.getUsdToClpRate().rate
+                    }
+                } else {
+                    1.0
+                }
+                if (hasUsd && (usdRate == null || usdRate <= 0.0)) {
+                    _uiState.update {
+                        it.copy(
+                            isSaving = false,
+                            validationError = "No se pudo obtener el tipo de cambio USD para " +
+                                "registrar compras en dólares."
+                        )
+                    }
+                    return@launch
+                }
+
+                val entities = buildBatchSuggestionEntities(
+                    suggestions = suggestionsSnapshot,
+                    pagadoPor = pagadoPor,
+                    registradoPor = state.userEmail.trim(),
+                    modoReparto = modoReparto,
+                    detalleRepartoJson = detalleJson,
+                    usdRate = usdRate ?: 1.0,
+                    categoryHistory = categoryHistory,
+                    expenseCategories = state.expenseCategories
+                )
+                if (entities.isEmpty()) {
+                    _uiState.update { it.copy(isSaving = false) }
+                    return@launch
+                }
+
+                pendingMovimientoDao.insertAll(entities)
+                for (suggestion in suggestionsSnapshot) {
+                    bankSuggestionDao.deleteById(suggestion.id)
+                }
+                syncScheduler.enqueueSync()
+
+                _uiState.update { current ->
+                    current.copy(
+                        isSaving = false,
+                        appliedSuggestionId = null,
+                        validationError = null
+                    )
+                }
+                _saveCompletedEvents.trySend(Unit)
+                _bankSuggestionsUndoEvents.trySend(
+                    BankSuggestionsBatchUndo(
+                        message = "${entities.size} compras registradas. Sincronización encolada.",
+                        insertedUuids = entities.map { it.idUuid },
+                        suggestions = suggestionsSnapshot
+                    )
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        validationError = e.message ?: "Error al registrar las notificaciones."
+                    )
+                }
+            }
+        }
+    }
+
+    fun undoRegisterAllBankSuggestions(action: BankSuggestionsBatchUndo) {
+        viewModelScope.launch {
+            pendingMovimientoDao.deleteByUuids(action.insertedUuids)
+            for (suggestion in action.suggestions) {
+                bankSuggestionDao.insertIgnore(suggestion.copy(id = 0L))
+            }
+            emitSnackbar("Registro masivo deshecho.")
         }
     }
 
@@ -1843,6 +1988,57 @@ class NuevoGastoViewModel @Inject constructor(
 
     companion object {
         private const val MAX_CLP_DIGITS = 12
+
+        internal fun buildBatchSuggestionEntities(
+            suggestions: List<BankSuggestionEntity>,
+            pagadoPor: String,
+            registradoPor: String,
+            modoReparto: ModoReparto,
+            detalleRepartoJson: String,
+            usdRate: Double,
+            categoryHistory: Map<String, String>,
+            expenseCategories: List<String>
+        ): List<PendingMovimientoEntity> {
+            return suggestions.mapNotNull { suggestion ->
+                val moneda = Moneda.fromCode(suggestion.moneda)
+                val montoOriginal = suggestion.montoOriginal
+                if (!montoOriginal.isFinite() || montoOriginal <= 0.0) return@mapNotNull null
+                val tipoCambio = if (moneda == Moneda.USD) usdRate else 1.0
+                val montoClp = if (moneda == Moneda.USD) {
+                    (montoOriginal * tipoCambio).roundToLong()
+                } else {
+                    montoOriginal.roundToLong()
+                }
+                if (montoClp <= 0L) return@mapNotNull null
+                val cleanDesc = suggestion.descripcion.trim().ifBlank { suggestion.bankName }
+                val categoria = CategoryHistoryMatcher.suggestCategory(
+                    description = cleanDesc,
+                    history = categoryHistory,
+                    availableCategories = expenseCategories
+                ) ?: StatementCategorizer.categorize(
+                    description = cleanDesc,
+                    tipo = TipoMovimiento.GASTO,
+                    availableExpenseCategories = expenseCategories
+                )
+                val fechaIso = suggestion.fechaIso.ifBlank { DateTimeUtils.todayIsoSantiago() }
+                PendingMovimientoEntity(
+                    idUuid = UUID.randomUUID().toString(),
+                    fecha = fechaIso,
+                    mesAnio = DateTimeUtils.deriveMesAnio(fechaIso),
+                    pagadoPor = pagadoPor,
+                    categoria = categoria,
+                    descripcion = cleanDesc,
+                    moneda = moneda.code,
+                    montoOriginal = montoOriginal,
+                    tipoCambio = tipoCambio,
+                    montoClp = montoClp,
+                    modoReparto = modoReparto.sheetValue,
+                    detalleRepartoJson = detalleRepartoJson,
+                    registradoPor = registradoPor,
+                    tipoMovimiento = TipoMovimiento.GASTO.sheetValue
+                )
+            }
+        }
         private const val MAX_RECENT_FINGERPRINTS = 20
 
         internal fun resolveUsdTipoCambioInput(fetchedRate: Double?, currentInput: String): String {

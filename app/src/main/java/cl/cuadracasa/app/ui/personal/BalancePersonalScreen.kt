@@ -733,25 +733,29 @@ private fun PersonalCategoriesCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = stringResource(R.string.personal_categories_title),
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.semantics { heading() }
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() }
                 )
                 if (categories.size > 5) {
                     TextButton(onClick = { showAll = !showAll }) {
                         Text(
-                            if (showAll) {
+                            text = if (showAll) {
                                 stringResource(R.string.personal_categories_view_top5)
                             } else {
                                 stringResource(
                                     R.string.resumen_categories_view_all,
                                     categories.size
                                 )
-                            }
+                            },
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

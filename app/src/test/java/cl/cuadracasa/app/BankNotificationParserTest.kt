@@ -1,8 +1,12 @@
 package cl.cuadracasa.app
 
+import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
 import cl.cuadracasa.app.domain.logic.BankNotificationParser
+import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.SupportedBank
+import cl.cuadracasa.app.ui.expense.NuevoGastoViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -241,5 +245,53 @@ class BankNotificationParserTest {
         authorizedPurchase!!
         assertEquals(18990.0, authorizedPurchase.montoOriginal, 0.001)
         assertEquals("JUMBO COSTANERA", authorizedPurchase.descripcion)
+    }
+
+    @Test
+    fun buildBatchSuggestionEntities_mapsClpUsdCategoriesAndReparto() {
+        val suggestions = listOf(
+            BankSuggestionEntity(
+                id = 1L,
+                bankId = "itau",
+                bankName = "Banco Itaú",
+                descripcion = "Lider Express",
+                moneda = "CLP",
+                montoOriginal = 18_500.0,
+                fechaIso = "2026-12-26",
+                dedupKey = "k1",
+                detectedAt = 100L
+            ),
+            BankSuggestionEntity(
+                id = 2L,
+                bankId = "itau",
+                bankName = "Banco Itaú",
+                descripcion = "Cloud Storage",
+                moneda = "USD",
+                montoOriginal = 10.0,
+                fechaIso = "2026-12-25",
+                dedupKey = "k2",
+                detectedAt = 200L
+            )
+        )
+        val entities = NuevoGastoViewModel.buildBatchSuggestionEntities(
+            suggestions = suggestions,
+            pagadoPor = "ana@hogar.cl",
+            registradoPor = "ana@hogar.cl",
+            modoReparto = ModoReparto.IGUALES,
+            detalleRepartoJson = """{"ana@hogar.cl":50.0,"beto@hogar.cl":50.0}""",
+            usdRate = 950.0,
+            categoryHistory = mapOf("cloud storage" to "Cuentas y Servicios"),
+            expenseCategories = Constants.DEFAULT_CATEGORIES
+        )
+        assertEquals(2, entities.size)
+        assertEquals(18_500L, entities[0].montoClp)
+        assertEquals("Supermercado", entities[0].categoria)
+        assertEquals("2026-12", entities[0].mesAnio)
+        assertEquals("Partes iguales", entities[0].modoReparto)
+
+        assertEquals(9_500L, entities[1].montoClp)
+        assertEquals(950.0, entities[1].tipoCambio, 0.001)
+        assertEquals("Cuentas y Servicios", entities[1].categoria)
+        assertNotEquals(entities[0].idUuid, entities[1].idUuid)
     }
 }

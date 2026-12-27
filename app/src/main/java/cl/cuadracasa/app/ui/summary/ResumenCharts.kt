@@ -449,19 +449,22 @@ internal fun TwelveMonthHistoryCard(
 private fun MonthDetailRow(label: String, value: String, valueColor: Color, bold: Boolean = false) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
-            color = valueColor
+            color = valueColor,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -671,7 +674,7 @@ internal fun BudgetIndicatorsCard(
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -680,7 +683,8 @@ internal fun BudgetIndicatorsCard(
                     } else {
                         stringResource(R.string.resumen_categories_top3_title)
                     },
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f)
                 )
                 if (allCategories.size > 3) {
                     TextButton(onClick = { showAllCategories = !showAllCategories }) {
@@ -692,7 +696,9 @@ internal fun BudgetIndicatorsCard(
                                     R.string.resumen_categories_view_all,
                                     allCategories.size
                                 )
-                            }
+                            },
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

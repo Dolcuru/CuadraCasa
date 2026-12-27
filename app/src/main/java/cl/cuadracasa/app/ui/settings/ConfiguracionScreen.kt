@@ -63,6 +63,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -70,6 +71,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -662,34 +664,55 @@ fun ConfiguracionScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.settings_bank_notif_permission_label
-                                        ),
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                    Text(
-                                        text = if (hasNotificationAccess) {
-                                            stringResource(
-                                                R.string.settings_bank_notif_status_active
-                                            )
-                                        } else {
-                                            stringResource(
-                                                R.string.settings_bank_notif_status_disabled
-                                            )
-                                        },
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (hasNotificationAccess) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
+                                val stackNotifStatus = LocalDensity.current.fontScale >= 1.35f
+                                val notifStatusText = if (hasNotificationAccess) {
+                                    stringResource(R.string.settings_bank_notif_status_active)
+                                } else {
+                                    stringResource(R.string.settings_bank_notif_status_disabled)
+                                }
+                                val notifStatusColor = if (hasNotificationAccess) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                                if (stackNotifStatus) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.settings_bank_notif_permission_label
+                                            ),
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Text(
+                                            text = notifStatusText,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = notifStatusColor
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.settings_bank_notif_permission_label
+                                            ),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = notifStatusText,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = notifStatusColor,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -711,11 +734,12 @@ fun ConfiguracionScreen(
                                     )
                                     Spacer(modifier = Modifier.size(8.dp))
                                     Text(
-                                        if (hasNotificationAccess) {
+                                        text = if (hasNotificationAccess) {
                                             stringResource(R.string.settings_bank_notif_manage)
                                         } else {
                                             stringResource(R.string.settings_bank_notif_enable)
-                                        }
+                                        },
+                                        textAlign = TextAlign.Center
                                     )
                                 }
                                 HorizontalDivider()
@@ -929,10 +953,8 @@ fun ConfiguracionScreen(
                                 )
                             }
                             if (!spreadsheetId.isNullOrBlank()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                                val stackSheetButtons = LocalDensity.current.fontScale >= 1.35f
+                                val openSheetsBtn: @Composable (Modifier) -> Unit = { mod ->
                                     OutlinedButton(
                                         onClick = { onOpenSpreadsheet(spreadsheetId) },
                                         shape = MaterialTheme.shapes.medium,
@@ -940,9 +962,7 @@ fun ConfiguracionScreen(
                                             horizontal = 10.dp,
                                             vertical = 8.dp
                                         ),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
+                                        modifier = mod.heightIn(min = 48.dp)
                                     ) {
                                         Icon(
                                             imageVector = CuadraCasaIcons.OpenInNew,
@@ -958,6 +978,8 @@ fun ConfiguracionScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                }
+                                val copyLinkBtn: @Composable (Modifier) -> Unit = { mod ->
                                     OutlinedButton(
                                         onClick = {
                                             val url = ValidationUtils.canonicalSpreadsheetUrl(
@@ -980,9 +1002,7 @@ fun ConfiguracionScreen(
                                             horizontal = 10.dp,
                                             vertical = 8.dp
                                         ),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
+                                        modifier = mod.heightIn(min = 48.dp)
                                     ) {
                                         Icon(
                                             imageVector = CuadraCasaIcons.ContentCopy,
@@ -995,6 +1015,23 @@ fun ConfiguracionScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                    }
+                                }
+                                if (stackSheetButtons) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        openSheetsBtn(Modifier.fillMaxWidth())
+                                        copyLinkBtn(Modifier.fillMaxWidth())
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        openSheetsBtn(Modifier.weight(1f))
+                                        copyLinkBtn(Modifier.weight(1f))
                                     }
                                 }
                             }

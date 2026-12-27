@@ -11,8 +11,10 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
+import androidx.core.net.toUri
 import cl.cuadracasa.app.di.IoDispatcher
 import cl.cuadracasa.app.domain.logic.ParsedReceipt
 import cl.cuadracasa.app.domain.logic.ReceiptItemsParser
@@ -44,6 +46,8 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+data class ReceiptItemsScanResult(val parsed: ParsedReceiptDetailed, val shareableImageUri: Uri?)
+
 /**
  * Analiza fotos y archivos PDF de boletas 100% en el dispositivo:
  * - En imágenes: intenta Gemini Nano local (ML Kit GenAI Prompt API) y usa ML Kit Text Recognition
@@ -72,9 +76,10 @@ class ReceiptImageAnalyzer @Inject constructor(
 
     /**
      * Extrae ítems individuales, propina, descuento y total de una boleta (imagen o PDF)
-     * 100% en el dispositivo para la utilidad Dividir cuenta.
+     * 100% en el dispositivo para la utilidad Dividir cuenta, conservando además una copia
+     * temporal liviana vía FileProvider para adjuntarla al compartir el cobro.
      */
-    suspend fun analyzeItems(imageUri: Uri): ParsedReceiptDetailed? = withContext(ioDispatcher) {
+    suspend fun analyzeItems(imageUri: Uri): ReceiptItemsScanResult? = withContext(ioDispatcher) {
         try {
             if (isPdfUri(imageUri)) {
                 analyzePdfItems(imageUri)
@@ -84,6 +89,12 @@ class ReceiptImageAnalyzer @Inject constructor(
         } finally {
             cleanupReceiptCacheIfTemp(imageUri)
         }
+    }
+
+    fun deleteShareableImage(uriString: String?) {
+        val raw = uriString?.trim().orEmpty()
+        if (raw.isBlank()) return
+        runCatching { cleanupReceiptCacheIfTemp(raw.toUri()) }
     }
 
     /**
@@ -112,20 +123,24 @@ class ReceiptImageAnalyzer @Inject constructor(
         }
     }
 
-    private suspend fun analyzeImageItems(imageUri: Uri): ParsedReceiptDetailed? {
+    private suspend fun analyzeImageItems(imageUri: Uri): ReceiptItemsScanResult? {
         val bitmap = decodeScaledBitmap(imageUri) ?: return null
         return try {
             val geminiResult = tryGeminiNanoItems(bitmap)
-            if (geminiResult != null && geminiResult.items.isNotEmpty()) {
-                return geminiResult
-            }
-            val ocrText = recognizeBitmapText(bitmap)
-            val ocrResult = ocrText?.let(ReceiptItemsParser::parseOcrItemsText)
-            when {
-                ocrResult != null && ocrResult.items.isNotEmpty() -> ocrResult
-                geminiResult != null -> geminiResult
-                else -> ocrResult
-            }
+            val parsed = if (geminiResult != null && geminiResult.items.isNotEmpty()) {
+                geminiResult
+            } else {
+                val ocrText = recognizeBitmapText(bitmap)
+                val ocrResult = ocrText?.let(ReceiptItemsParser::parseOcrItemsText)
+                when {
+                    ocrResult != null && ocrResult.items.isNotEmpty() -> ocrResult
+                    geminiResult != null -> geminiResult
+                    else -> ocrResult
+                }
+            } ?: return null
+
+            val shareUri = saveShareableReceiptBitmap(bitmap)
+            ReceiptItemsScanResult(parsed = parsed, shareableImageUri = shareUri)
         } finally {
             if (!bitmap.isRecycled) {
                 bitmap.recycle()
@@ -133,7 +148,7 @@ class ReceiptImageAnalyzer @Inject constructor(
         }
     }
 
-    private suspend fun analyzePdfItems(pdfUri: Uri): ParsedReceiptDetailed? {
+    private suspend fun analyzePdfItems(pdfUri: Uri): ReceiptItemsScanResult? {
         var tempPdfFile: File? = null
         var pfd: ParcelFileDescriptor? = null
         var renderer: PdfRenderer? = null
@@ -187,17 +202,20 @@ class ReceiptImageAnalyzer @Inject constructor(
                 val ocrParsed = combinedText
                     .takeIf { it.isNotBlank() }
                     ?.let(ReceiptItemsParser::parseOcrItemsText)
-                if (ocrParsed != null && ocrParsed.items.isNotEmpty()) {
-                    return ocrParsed
-                }
-
-                val fallbackBitmap = firstPageFallbackBitmap
-                val geminiParsed = if (fallbackBitmap != null) {
-                    tryGeminiNanoItems(fallbackBitmap)
+                val parsed = if (ocrParsed != null && ocrParsed.items.isNotEmpty()) {
+                    ocrParsed
                 } else {
-                    null
-                }
-                return geminiParsed ?: ocrParsed
+                    val fallbackBitmap = firstPageFallbackBitmap
+                    val geminiParsed = if (fallbackBitmap != null) {
+                        tryGeminiNanoItems(fallbackBitmap)
+                    } else {
+                        null
+                    }
+                    geminiParsed ?: ocrParsed
+                } ?: return null
+
+                val shareUri = firstPageFallbackBitmap?.let(::saveShareableReceiptBitmap)
+                return ReceiptItemsScanResult(parsed = parsed, shareableImageUri = shareUri)
             } finally {
                 if (firstPageFallbackBitmap != null && !firstPageFallbackBitmap.isRecycled) {
                     firstPageFallbackBitmap.recycle()
@@ -213,6 +231,16 @@ class ReceiptImageAnalyzer @Inject constructor(
             runCatching { tempPdfFile?.delete() }
         }
     }
+
+    private fun saveShareableReceiptBitmap(bitmap: Bitmap): Uri? = runCatching {
+        val dir = File(context.cacheDir, RECEIPTS_CACHE_DIR).apply { mkdirs() }
+        cleanupStaleTempFiles(dir)
+        val outFile = File(dir, "share_${System.currentTimeMillis()}.jpg")
+        FileOutputStream(outFile).use { stream ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, SHARE_JPEG_QUALITY, stream)
+        }
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+    }.getOrNull()
 
     private suspend fun analyzePdf(pdfUri: Uri, availableCategories: List<String>): ParsedReceipt? {
         var tempPdfFile: File? = null
@@ -576,17 +604,22 @@ class ReceiptImageAnalyzer @Inject constructor(
         "Extrae los productos de esta boleta chilena y responde UNICAMENTE con un objeto JSON " +
             "valido sin texto adicional:\n" +
             "{\"comercio\":\"nombre corto\",\"fecha\":\"YYYY-MM-DD\"," +
-            "\"items\":[{\"nombre\":\"producto\",\"cantidad\":1,\"precio\":4990}]," +
+            "\"items\":[{\"nombre\":\"producto sin codigo de barra\",\"cantidad\":1," +
+            "\"precio\":4990,\"descuento\":0}]," +
             "\"subtotal\":14970,\"propina\":1497,\"descuento\":0,\"total\":16467}\n" +
             "Reglas: montos enteros en CLP sin puntos ni simbolo $. " +
-            "En cada item usa el precio total de la linea. No incluyas IVA, neto, vuelto " +
-            "ni propina dentro de items. Si no ves un campo pon null o 0."
+            "Quita codigos de barra EAN/PLU y simbolos $ del nombre de cada producto. " +
+            "Si una linea negativa o promo (ej. RF Lleve, Precio Antes Ahora) aparece debajo " +
+            "de un producto, restala directo al precio de ese producto y pon el monto en su " +
+            "campo descuento; deja el descuento raiz solo para descuentos globales al final. " +
+            "No incluyas IVA, neto, vuelto ni propina dentro de items."
 
     companion object {
         const val RECEIPTS_CACHE_DIR = "receipts"
         const val PDF_MIME_TYPE = "application/pdf"
         private const val PDF_MAGIC_HEADER = "%PDF-"
         private const val MAX_IMAGE_DIMENSION = 1600
+        private const val SHARE_JPEG_QUALITY = 85
         private const val MAX_PDF_PAGES = 3
         private const val MAX_PDF_BITMAP_DIMENSION = 4096
         private const val MAX_PDF_BITMAP_PIXELS = 8_000_000L

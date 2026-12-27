@@ -87,6 +87,9 @@ class BillSplitRepository @Inject constructor(
                             addProperty("nombre", item.nombre)
                             addProperty("cantidad", item.cantidad)
                             addProperty("precioTotalClp", item.precioTotalClp)
+                            if (item.descuentoAplicadoClp > 0L) {
+                                addProperty("descuentoAplicadoClp", item.descuentoAplicadoClp)
+                            }
                             val assignedArr = JsonArray()
                             item.asignadosIds.forEach { assignedArr.add(it) }
                             add("asignadosIds", assignedArr)
@@ -151,6 +154,8 @@ class BillSplitRepository @Inject constructor(
                     val cantidad = itemObj.get("cantidad")?.takeIf { !it.isJsonNull }?.asInt ?: 1
                     val precio = itemObj.get("precioTotalClp")
                         ?.takeIf { !it.isJsonNull }?.asLong ?: 0L
+                    val descuentoAplicado = itemObj.get("descuentoAplicadoClp")
+                        ?.takeIf { !it.isJsonNull }?.asLong ?: 0L
                     val assigned = itemObj.getAsJsonArray("asignadosIds")
                         ?.mapNotNull { a -> a.takeIf { !it.isJsonNull }?.asString }
                         ?.toSet()
@@ -160,6 +165,7 @@ class BillSplitRepository @Inject constructor(
                         nombre = nombre,
                         cantidad = cantidad.coerceAtLeast(1),
                         precioTotalClp = precio.coerceAtLeast(0L),
+                        descuentoAplicadoClp = descuentoAplicado.coerceAtLeast(0L),
                         asignadosIds = assigned
                     )
                 }.orEmpty()

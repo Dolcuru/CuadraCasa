@@ -300,6 +300,7 @@
     <string name="expense_bank_suggestion_next_a11y">Ver siguiente compra detectada</string>
     <string name="expense_bank_suggestion_loaded">%1$s · Cargado en el formulario</string>
     <string name="expense_bank_suggestion_apply">Rellenar</string>
+    <string name="expense_bank_suggestion_register_all">Registrar todas (%1$d)</string>
     <string name="expense_bank_suggestion_dismiss">Descartar</string>
 
     <!-- Cuentas fijas mensuales -->
@@ -871,6 +872,7 @@
     <string name="split_add_item_action">Agregar ítem</string>
     <string name="split_items_empty_hint">Escanea una boleta o agrega los consumos manualmente para asignarlos a cada persona.</string>
     <string name="split_item_qty_prefix">%1$dx</string>
+    <string name="split_item_discount_applied">Incluye desc. -%1$s</string>
     <string name="split_item_split_units">Separar en %1$d</string>
     <string name="split_item_edit_a11y">Editar %1$s</string>
     <string name="split_item_delete_a11y">Eliminar %1$s</string>
@@ -932,6 +934,7 @@
     <string name="split_summary_breakdown_charge">Cargo: +%1$s</string>
     <string name="split_share_options_heading">Opciones al compartir</string>
     <string name="split_share_include_items">Incluir detalle de ítems en el mensaje</string>
+    <string name="split_share_attach_receipt">Adjuntar foto de la boleta</string>
     <string name="split_share_include_transfer">Adjuntar mis datos de transferencia</string>
     <string name="split_transfer_info_label">Datos de transferencia (solo en este teléfono)</string>
     <string name="split_transfer_info_placeholder">Ej. Banco Chile · Cta Cte 12345 · RUT · correo</string>
@@ -961,5 +964,10 @@
         <item quantity="one">%1$d persona</item>
         <item quantity="many">%1$d personas</item>
         <item quantity="other">%1$d personas</item>
+    </plurals>
+    <plurals name="split_bottom_bar_unassigned_hint">
+        <item quantity="one">Falta asignar %1$d ítem</item>
+        <item quantity="many">Faltan asignar %1$d ítems</item>
+        <item quantity="other">Faltan asignar %1$d ítems</item>
     </plurals>
 </resources>

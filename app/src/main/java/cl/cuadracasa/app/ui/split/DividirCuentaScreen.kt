@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +72,7 @@ import cl.cuadracasa.app.ui.expense.createTempReceiptUri
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.rememberReducedMotionEnabled
+import cl.cuadracasa.app.ui.theme.semanticColors
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -306,16 +308,41 @@ fun DividirCuentaScreen(
             viewModel.toggleParticipantPaid(id)
         },
         onIncludeItemsChanged = viewModel::onIncludeItemBreakdownChanged,
+        onAttachReceiptImageChanged = viewModel::onAttachReceiptImageChanged,
         onIncludeTransferChanged = viewModel::onIncludeTransferInfoChanged,
         onTransferInfoChanged = viewModel::onTransferInfoChanged,
         onShare = {
             val text = viewModel.buildShareText()
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, text)
+            val imageUri = uiState.receiptShareUri
+                ?.takeIf { uiState.attachReceiptImage }
+                ?.toUri()
+                ?.takeIf { uri ->
+                    runCatching {
+                        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true }
+                            ?: false
+                    }.getOrDefault(false)
+                }
+            val intent = if (imageUri != null) {
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "image/jpeg"
+                    putExtra(Intent.EXTRA_STREAM, imageUri)
+                    putExtra(Intent.EXTRA_TEXT, text)
+                    clipData = ClipData.newUri(context.contentResolver, "Boleta", imageUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            } else {
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+            }
+            val chooser = Intent.createChooser(intent, shareChooserTitle).apply {
+                if (imageUri != null) {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             }
             runCatching {
-                context.startActivity(Intent.createChooser(intent, shareChooserTitle))
+                context.startActivity(chooser)
             }
         },
         onCopy = {
@@ -364,6 +391,7 @@ internal fun DividirCuentaContent(
     onAssignRemainingToAll: () -> Unit,
     onTogglePaid: (String) -> Unit,
     onIncludeItemsChanged: (Boolean) -> Unit,
+    onAttachReceiptImageChanged: (Boolean) -> Unit = {},
     onIncludeTransferChanged: (Boolean) -> Unit,
     onTransferInfoChanged: (String) -> Unit,
     onShare: () -> Unit,
@@ -491,6 +519,7 @@ internal fun DividirCuentaContent(
                         onAssignRemainingToAll = onAssignRemainingToAll,
                         onTogglePaid = onTogglePaid,
                         onIncludeItemsChanged = onIncludeItemsChanged,
+                        onAttachReceiptImageChanged = onAttachReceiptImageChanged,
                         onIncludeTransferChanged = onIncludeTransferChanged,
                         onTransferInfoChanged = onTransferInfoChanged,
                         onShare = onShare,
@@ -533,6 +562,7 @@ internal fun DividirCuentaContent(
                                 onAssignRemainingToAll = onAssignRemainingToAll,
                                 onTogglePaid = onTogglePaid,
                                 onIncludeItemsChanged = onIncludeItemsChanged,
+                                onAttachReceiptImageChanged = onAttachReceiptImageChanged,
                                 onIncludeTransferChanged = onIncludeTransferChanged,
                                 onTransferInfoChanged = onTransferInfoChanged,
                                 onShare = onShare,
@@ -575,6 +605,23 @@ internal fun DividirCuentaContent(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (uiState.currentStep == DividirCuentaStep.REPARTO &&
+                                    uiState.draft.mode ==
+                                    cl.cuadracasa.app.domain.model.BillSplitMode.POR_ITEM &&
+                                    uiState.calculation.unassignedItemsCount > 0
+                                ) {
+                                    Text(
+                                        text = pluralStringResource(
+                                            R.plurals.split_bottom_bar_unassigned_hint,
+                                            uiState.calculation.unassignedItemsCount,
+                                            uiState.calculation.unassignedItemsCount
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.semanticColors.warning,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                             if (uiState.currentStep == DividirCuentaStep.REPARTO) {
                                 OutlinedButton(
@@ -653,6 +700,7 @@ private fun StepBody(
     onAssignRemainingToAll: () -> Unit,
     onTogglePaid: (String) -> Unit,
     onIncludeItemsChanged: (Boolean) -> Unit,
+    onAttachReceiptImageChanged: (Boolean) -> Unit = {},
     onIncludeTransferChanged: (Boolean) -> Unit,
     onTransferInfoChanged: (String) -> Unit,
     onShare: () -> Unit,
@@ -697,6 +745,7 @@ private fun StepBody(
             uiState = uiState,
             onTogglePaid = onTogglePaid,
             onIncludeItemsChanged = onIncludeItemsChanged,
+            onAttachReceiptImageChanged = onAttachReceiptImageChanged,
             onIncludeTransferChanged = onIncludeTransferChanged,
             onTransferInfoChanged = onTransferInfoChanged,
             onShare = onShare,

@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -312,18 +313,14 @@ internal fun HouseholdSourcesCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            val stackHouseholdButtons = LocalDensity.current.fontScale >= 1.35f
+            val linkBtn: @Composable (Modifier) -> Unit = { mod ->
                 OutlinedButton(
                     onClick = onLinkHouseholdClick,
                     enabled = canSwitch,
                     shape = MaterialTheme.shapes.medium,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
+                    modifier = mod.heightIn(min = 48.dp)
                 ) {
                     Icon(
                         imageVector = CuadraCasaIcons.AddLink,
@@ -337,14 +334,14 @@ internal fun HouseholdSourcesCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+            val createBtn: @Composable (Modifier) -> Unit = { mod ->
                 OutlinedButton(
                     onClick = onCreateHouseholdClick,
                     enabled = canSwitch,
                     shape = MaterialTheme.shapes.medium,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
+                    modifier = mod.heightIn(min = 48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -357,6 +354,23 @@ internal fun HouseholdSourcesCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+            }
+            if (stackHouseholdButtons) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    linkBtn(Modifier.fillMaxWidth())
+                    createBtn(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    linkBtn(Modifier.weight(1f))
+                    createBtn(Modifier.weight(1f))
                 }
             }
         }

@@ -249,6 +249,13 @@ fun NuevoGastoScreen(
                 }
             }
         }
+        launch {
+            viewModel.bankSuggestionsUndoEvents.collect { action ->
+                currentOnShowActionSnackbar(action.message, currentUndoLabel) {
+                    viewModel.undoRegisterAllBankSuggestions(action)
+                }
+            }
+        }
     }
 
     LaunchedEffect(viewModel, windowInfo) {
@@ -490,6 +497,7 @@ fun NuevoGastoScreen(
                         position = safeIndex + 1,
                         total = uiState.bankSuggestions.size,
                         isApplied = uiState.appliedSuggestionId == suggestion.id,
+                        isSaving = uiState.isSaving,
                         onNext = {
                             activeIndex = (safeIndex + 1) % uiState.bankSuggestions.size
                         },
@@ -499,7 +507,8 @@ fun NuevoGastoScreen(
                             onShowActionSnackbar(dismissedMsg, undoLabel) {
                                 viewModel.restoreBankSuggestion(suggestion)
                             }
-                        }
+                        },
+                        onRegisterAll = viewModel::registerAllBankSuggestions
                     )
                 }
 
