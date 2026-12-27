@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -58,6 +59,15 @@ import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
+
+private val StringMapSaver = mapSaver<Map<String, String>>(
+    save = { it },
+    restore = { restored ->
+        restored.mapNotNull { (key, value) ->
+            (value as? String)?.let { key to it }
+        }.toMap()
+    }
+)
 
 private val EditorTipoOptions = listOf(
     TipoMovimiento.GASTO to R.string.expense_type_expense,
@@ -137,7 +147,12 @@ internal fun MovimientoEditorDialog(
         mutableStateOf(initial.tipoCambio.toString())
     }
     var modoReparto by rememberSaveable(initial.idUuid) { mutableStateOf(initialNormalizedModo) }
-    var porcentajesInput by remember(initial.idUuid) { mutableStateOf(initialPorcentajesMap) }
+    var porcentajesInput by rememberSaveable(
+        initial.idUuid,
+        stateSaver = StringMapSaver
+    ) {
+        mutableStateOf(initialPorcentajesMap)
+    }
     var saveError by rememberSaveable(initial.idUuid) { mutableStateOf<String?>(null) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var categoryExpanded by rememberSaveable { mutableStateOf(false) }

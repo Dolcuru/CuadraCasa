@@ -85,7 +85,6 @@ import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.local.ThemeMode
 import cl.cuadracasa.app.data.notifications.BankNotificationAccessHelper
-import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.SupportedBank
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
@@ -125,12 +124,24 @@ fun ConfiguracionScreen(
         )
     }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
-    var editingMember by remember { mutableStateOf<Integrante?>(null) }
-    var deletingMember by remember { mutableStateOf<Integrante?>(null) }
+    var editingMemberEmail by rememberSaveable { mutableStateOf<String?>(null) }
+    var deletingMemberEmail by rememberSaveable { mutableStateOf<String?>(null) }
     var showLinkHouseholdDialog by rememberSaveable { mutableStateOf(false) }
     var showCreateHouseholdDialog by rememberSaveable { mutableStateOf(false) }
-    var renamingHousehold by remember { mutableStateOf<HogarOrigen?>(null) }
-    var removingHousehold by remember { mutableStateOf<HogarOrigen?>(null) }
+    var renamingHouseholdId by rememberSaveable { mutableStateOf<String?>(null) }
+    var removingHouseholdId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingMember = editingMemberEmail?.let { email ->
+        uiState.integrantes.firstOrNull { it.email.equals(email, ignoreCase = true) }
+    }
+    val deletingMember = deletingMemberEmail?.let { email ->
+        uiState.integrantes.firstOrNull { it.email.equals(email, ignoreCase = true) }
+    }
+    val renamingHousehold = renamingHouseholdId?.let { id ->
+        uiState.savedHouseholds.firstOrNull { it.spreadsheetId == id }
+    }
+    val removingHousehold = removingHouseholdId?.let { id ->
+        uiState.savedHouseholds.firstOrNull { it.spreadsheetId == id }
+    }
     var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
     var showNotificationDisclosureDialog by rememberSaveable { mutableStateOf(false) }
     var showTabsCustomizationSheet by rememberSaveable { mutableStateOf(false) }
@@ -216,21 +227,21 @@ fun ConfiguracionScreen(
                 .filterNot { it.email.equals(member.email, ignoreCase = true) }
                 .map { it.email },
             isEditing = true,
-            onDismiss = { editingMember = null },
+            onDismiss = { editingMemberEmail = null },
             onConfirm = { newNombre, newEmail ->
                 viewModel.updateMember(
                     originalEmail = member.email,
                     newEmail = newEmail,
                     newNombre = newNombre
                 )
-                editingMember = null
+                editingMemberEmail = null
             }
         )
     }
 
     deletingMember?.let { member ->
         AlertDialog(
-            onDismissRequest = { deletingMember = null },
+            onDismissRequest = { deletingMemberEmail = null },
             title = { Text(stringResource(R.string.settings_delete_member_title)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
@@ -247,7 +258,7 @@ fun ConfiguracionScreen(
                 TextButton(
                     onClick = {
                         viewModel.removeMember(member.email)
-                        deletingMember = null
+                        deletingMemberEmail = null
                     }
                 ) {
                     Text(
@@ -257,7 +268,7 @@ fun ConfiguracionScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deletingMember = null }) {
+                TextButton(onClick = { deletingMemberEmail = null }) {
                     Text(stringResource(R.string.common_cancel))
                 }
             }
@@ -291,17 +302,17 @@ fun ConfiguracionScreen(
     renamingHousehold?.let { house ->
         RenameHouseholdDialog(
             initialName = house.nombre,
-            onDismiss = { renamingHousehold = null },
+            onDismiss = { renamingHouseholdId = null },
             onConfirm = { newName ->
                 viewModel.renameHousehold(house.spreadsheetId, newName)
-                renamingHousehold = null
+                renamingHouseholdId = null
             }
         )
     }
 
     removingHousehold?.let { house ->
         AlertDialog(
-            onDismissRequest = { removingHousehold = null },
+            onDismissRequest = { removingHouseholdId = null },
             title = { Text(stringResource(R.string.settings_remove_household_title)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
@@ -314,7 +325,7 @@ fun ConfiguracionScreen(
                 TextButton(
                     onClick = {
                         viewModel.removeSavedHousehold(house.spreadsheetId)
-                        removingHousehold = null
+                        removingHouseholdId = null
                     }
                 ) {
                     Text(
@@ -324,7 +335,7 @@ fun ConfiguracionScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { removingHousehold = null }) {
+                TextButton(onClick = { removingHouseholdId = null }) {
                     Text(stringResource(R.string.common_cancel))
                 }
             }
@@ -520,8 +531,8 @@ fun ConfiguracionScreen(
                         pendingCount = pendingCount,
                         isBusy = uiState.isSaving,
                         onSelectHousehold = viewModel::switchHousehold,
-                        onRenameHousehold = { renamingHousehold = it },
-                        onRemoveHousehold = { removingHousehold = it },
+                        onRenameHousehold = { renamingHouseholdId = it.spreadsheetId },
+                        onRemoveHousehold = { removingHouseholdId = it.spreadsheetId },
                         onLinkHouseholdClick = { showLinkHouseholdDialog = true },
                         onCreateHouseholdClick = { showCreateHouseholdDialog = true }
                     )
@@ -872,8 +883,8 @@ fun ConfiguracionScreen(
                                         isCurrentUser = isCurrentUser,
                                         canDelete = uiState.canRemoveMembers,
                                         enabled = !uiState.isSaving,
-                                        onEditClick = { editingMember = member },
-                                        onDeleteClick = { deletingMember = member }
+                                        onEditClick = { editingMemberEmail = member.email },
+                                        onDeleteClick = { deletingMemberEmail = member.email }
                                     )
                                 }
                             }

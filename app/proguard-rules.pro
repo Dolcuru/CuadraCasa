@@ -1,13 +1,12 @@
-# Keep Google API GenericData/GenericJson models (Sheets/Drive/HttpHeaders/GoogleJsonError) and @Key fields
--keepclassmembers class * extends com.google.api.client.util.GenericData {
+# Keep referenced Google API GenericData/GenericJson models (Sheets/Drive/HttpHeaders/GoogleJsonError)
+# under R8 Full Mode, including response-only DTOs instantiated exclusively via reflection (e.g. GridProperties).
+-if class * extends com.google.api.client.util.GenericData
+-keep class <1> {
     <init>();
     @com.google.api.client.util.Key <fields>;
 }
 -keep class com.google.api.client.googleapis.json.GoogleJsonError** {
     <init>();
-    @com.google.api.client.util.Key <fields>;
-}
--keepclassmembers class * {
     @com.google.api.client.util.Key <fields>;
 }
 -keepattributes Signature,RuntimeVisibleAnnotations,AnnotationDefault

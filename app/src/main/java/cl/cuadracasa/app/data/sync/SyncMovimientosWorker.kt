@@ -17,6 +17,7 @@ import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.RetryableApiException
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
+import cl.cuadracasa.app.data.remote.safeLogSummary
 import cl.cuadracasa.app.domain.logic.LiquidacionCalculator
 import cl.cuadracasa.app.domain.model.Movimiento
 import dagger.assisted.Assisted
@@ -216,8 +217,12 @@ class SyncMovimientosWorker @AssistedInject constructor(
             stepName: String,
             runAttemptCount: Int,
             setStatus: suspend (SyncStatus) -> Unit,
-            logWarn: (String, Throwable) -> Unit = { msg, t -> Log.w(TAG, msg, t) },
-            logError: (String, Throwable) -> Unit = { msg, t -> Log.e(TAG, msg, t) },
+            logWarn: (String, Throwable) -> Unit = { msg, t ->
+                Log.w(TAG, "$msg (${t.safeLogSummary()})")
+            },
+            logError: (String, Throwable) -> Unit = { msg, t ->
+                Log.e(TAG, "$msg (${t.safeLogSummary()})")
+            },
             block: suspend () -> T
         ): SyncStepOutcome<T> = try {
             SyncStepOutcome.Success(block())

@@ -12,6 +12,7 @@ import cl.cuadracasa.app.data.local.StatementFileReader
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
+import cl.cuadracasa.app.data.remote.safeLogSummary
 import cl.cuadracasa.app.di.DefaultDispatcher
 import cl.cuadracasa.app.domain.logic.LiquidacionCalculator
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
@@ -191,7 +192,10 @@ class ImportarCartolaViewModel @Inject constructor(
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "No se pudo cargar configuración remota para importar", e)
+                Log.w(
+                    TAG,
+                    "No se pudo cargar configuración remota para importar (${e.safeLogSummary()})"
+                )
                 val cached = preferencesRepository.getCachedMembers()
                 _uiState.update { state ->
                     state.copy(
@@ -419,29 +423,31 @@ class ImportarCartolaViewModel @Inject constructor(
                 val effectiveMembers = integrantes.ifEmpty {
                     listOf(Integrante(email = payerEmail, nombre = ""))
                 }
-                val newMovimientos = uniqueNew.map { item ->
-                    val (resolvedModo, resolvedDetalleJson) = resolveImportReparto(
-                        tipoMovimiento = item.tipoMovimiento,
-                        selectedModoReparto = modoReparto,
-                        integrantes = effectiveMembers,
-                        pagadoPorEmail = payerEmail
-                    )
-                    Movimiento(
-                        idUuid = item.idUuid,
-                        fecha = item.fechaIso,
-                        mesAnio = item.mesAnio,
-                        pagadoPor = payerEmail,
-                        categoria = item.categoria,
-                        descripcion = item.descripcion,
-                        moneda = Moneda.CLP,
-                        montoOriginal = item.montoClp.toDouble(),
-                        tipoCambio = 1.0,
-                        montoClp = item.montoClp,
-                        modoReparto = resolvedModo,
-                        detalleRepartoJson = resolvedDetalleJson,
-                        registradoPor = userEmail.ifBlank { payerEmail },
-                        tipoMovimiento = item.tipoMovimiento
-                    )
+                val newMovimientos = withContext(defaultDispatcher) {
+                    uniqueNew.map { item ->
+                        val (resolvedModo, resolvedDetalleJson) = resolveImportReparto(
+                            tipoMovimiento = item.tipoMovimiento,
+                            selectedModoReparto = modoReparto,
+                            integrantes = effectiveMembers,
+                            pagadoPorEmail = payerEmail
+                        )
+                        Movimiento(
+                            idUuid = item.idUuid,
+                            fecha = item.fechaIso,
+                            mesAnio = item.mesAnio,
+                            pagadoPor = payerEmail,
+                            categoria = item.categoria,
+                            descripcion = item.descripcion,
+                            moneda = Moneda.CLP,
+                            montoOriginal = item.montoClp.toDouble(),
+                            tipoCambio = 1.0,
+                            montoClp = item.montoClp,
+                            modoReparto = resolvedModo,
+                            detalleRepartoJson = resolvedDetalleJson,
+                            registradoPor = userEmail.ifBlank { payerEmail },
+                            tipoMovimiento = item.tipoMovimiento
+                        )
+                    }
                 }
 
                 if (newMovimientos.isNotEmpty()) {
@@ -460,16 +466,19 @@ class ImportarCartolaViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(importProgressText = "Recalculando saldos y liquidación…")
                     }
-                    val combinedMovimientos = existingMovimientos + newMovimientos
-                    val liquidacionData = LiquidacionCalculator.calcular(
-                        integrantes = integrantes,
-                        movimientos = combinedMovimientos,
-                        onWarning = { msg -> Log.w(TAG, msg) }
-                    )
-                    val rowsA2ToD30 = LiquidacionCalculator.buildSheetRowsA2ToD30(
-                        data = liquidacionData,
-                        onWarning = { msg -> Log.w(TAG, msg) }
-                    )
+                    val (liquidacionData, rowsA2ToD30) = withContext(defaultDispatcher) {
+                        val combinedMovimientos = existingMovimientos + newMovimientos
+                        val data = LiquidacionCalculator.calcular(
+                            integrantes = integrantes,
+                            movimientos = combinedMovimientos,
+                            onWarning = { msg -> Log.w(TAG, msg) }
+                        )
+                        val rows = LiquidacionCalculator.buildSheetRowsA2ToD30(
+                            data = data,
+                            onWarning = { msg -> Log.w(TAG, msg) }
+                        )
+                        data to rows
+                    }
                     sheetsRepository.overwriteLiquidacion(spreadsheetId, rowsA2ToD30)
                     val userSaldo = liquidacionData.saldos.firstOrNull {
                         it.integrante.equals(userEmail, ignoreCase = true)

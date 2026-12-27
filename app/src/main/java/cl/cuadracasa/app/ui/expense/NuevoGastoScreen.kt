@@ -153,6 +153,10 @@ fun NuevoGastoScreen(
         pendingCameraUriString = null
         if (success && !uriString.isNullOrBlank()) {
             viewModel.scanReceiptImage(uriString.toUri())
+        } else if (!uriString.isNullOrBlank()) {
+            coroutineScope.launch(Dispatchers.IO) {
+                deleteTempReceiptUri(context, uriString.toUri())
+            }
         }
     }
 
@@ -1438,3 +1442,16 @@ internal fun createTempReceiptUri(context: Context): Uri? = runCatching {
     val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 }.getOrNull()
+
+internal fun deleteTempReceiptUri(context: Context, uri: Uri) {
+    val lastSegment = uri.lastPathSegment?.takeIf { it.isNotBlank() } ?: return
+    if (uri.authority != "${context.packageName}.fileprovider") return
+    runCatching {
+        val dir = File(context.cacheDir, ReceiptImageAnalyzer.RECEIPTS_CACHE_DIR)
+        val candidate = File(dir, lastSegment)
+        val canonicalDir = dir.canonicalPath.trimEnd(File.separatorChar) + File.separatorChar
+        if (candidate.canonicalPath.startsWith(canonicalDir) && candidate.exists()) {
+            candidate.delete()
+        }
+    }
+}

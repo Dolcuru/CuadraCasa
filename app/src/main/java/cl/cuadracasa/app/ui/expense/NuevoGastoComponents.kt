@@ -31,7 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,11 +60,14 @@ internal fun ExpenseTemplatesRow(
     onApply: (GastoPlantilla) -> Unit,
     onDelete: (String) -> Unit
 ) {
-    var pendingDeleteTemplate by remember { mutableStateOf<GastoPlantilla?>(null) }
+    var pendingDeleteTemplateId by rememberSaveable { mutableStateOf<String?>(null) }
+    val pendingDeleteTemplate = pendingDeleteTemplateId?.let { id ->
+        templates.firstOrNull { it.id == id }
+    }
 
     pendingDeleteTemplate?.let { target ->
         AlertDialog(
-            onDismissRequest = { pendingDeleteTemplate = null },
+            onDismissRequest = { pendingDeleteTemplateId = null },
             title = { Text(stringResource(R.string.expense_template_delete_title)) },
             text = {
                 Text(
@@ -75,7 +78,7 @@ internal fun ExpenseTemplatesRow(
                 TextButton(
                     onClick = {
                         onDelete(target.id)
-                        pendingDeleteTemplate = null
+                        pendingDeleteTemplateId = null
                     }
                 ) {
                     Text(
@@ -85,7 +88,7 @@ internal fun ExpenseTemplatesRow(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteTemplate = null }) {
+                TextButton(onClick = { pendingDeleteTemplateId = null }) {
                     Text(stringResource(R.string.common_cancel))
                 }
             }
@@ -99,7 +102,11 @@ internal fun ExpenseTemplatesRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(items = templates, key = { it.id }) { plantilla ->
+            items(
+                items = templates,
+                key = { it.id },
+                contentType = { "expense_template" }
+            ) { plantilla ->
                 val amountLabel = if (Moneda.fromCode(plantilla.moneda) == Moneda.USD) {
                     stringResource(
                         R.string.common_usd_amount,
@@ -138,7 +145,7 @@ internal fun ExpenseTemplatesRow(
                                 .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
                         )
                         IconButton(
-                            onClick = { pendingDeleteTemplate = plantilla },
+                            onClick = { pendingDeleteTemplateId = plantilla.id },
                             modifier = Modifier.size(48.dp)
                         ) {
                             Icon(

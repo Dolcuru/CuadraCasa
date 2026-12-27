@@ -42,6 +42,9 @@ import kotlin.math.sqrt
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -91,10 +94,25 @@ class ReceiptImageAnalyzer @Inject constructor(
         }
     }
 
-    fun deleteShareableImage(uriString: String?) {
+    suspend fun deleteShareableImage(uriString: String?) = withContext(ioDispatcher) {
+        val raw = uriString?.trim().orEmpty()
+        if (raw.isBlank()) return@withContext
+        runCatching { cleanupReceiptCacheIfTemp(raw.toUri()) }
+    }
+
+    fun deleteShareableImageAsync(uriString: String?) {
         val raw = uriString?.trim().orEmpty()
         if (raw.isBlank()) return
-        runCatching { cleanupReceiptCacheIfTemp(raw.toUri()) }
+        CoroutineScope(SupervisorJob() + ioDispatcher).launch {
+            deleteShareableImage(raw)
+        }
+    }
+
+    suspend fun clearReceiptsCache() = withContext(ioDispatcher) {
+        val receiptsDir = File(context.cacheDir, RECEIPTS_CACHE_DIR)
+        receiptsDir.listFiles()?.forEach { file ->
+            runCatching { file.delete() }
+        }
     }
 
     /**

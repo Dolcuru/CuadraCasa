@@ -73,6 +73,7 @@
     <string name="top_bar_title_categorias">Categorías</string>
     <string name="top_bar_title_datos">Datos</string>
     <string name="top_bar_title_importar">Importar</string>
+    <string name="top_bar_title_dividir_cuenta">Dividir cuenta</string>
     <string name="top_bar_title_ajustes">Ajustes</string>
     <string name="top_bar_current_month_fallback">Mes actual</string>
     <string name="top_bar_subtitle_house_month">%1$s · %2$s</string>
@@ -278,7 +279,7 @@
     <string name="expense_save_expense">Guardar gasto</string>
     <string name="expense_save_template_a11y">Guardar gasto frecuente</string>
     <string name="expense_saving_movement_a11y">Guardando movimiento</string>
-    <string name="expense_receipt_sheet_subtitle">La imagen o PDF se analiza 100% en tu teléfono para sugerir comercio, monto y fecha. Nada se guarda sin tu confirmación.</string>
+    <string name="expense_receipt_sheet_subtitle" formatted="false">La imagen o PDF se analiza 100% en tu teléfono para sugerir comercio, monto y fecha. Nada se guarda sin tu confirmación.</string>
     <string name="expense_receipt_take_photo_title">Tomar foto de boleta</string>
     <string name="expense_receipt_take_photo_subtitle">Usa la cámara del sistema sin permisos permanentes</string>
     <string name="expense_receipt_gallery_title">Elegir foto de galería</string>
@@ -643,7 +644,7 @@
     <string name="import_skipped_more_ellipsis">… y %1$s.</string>
     <string name="import_understood">Entendido</string>
     <string name="import_csv_sheet_title">Cómo exportar tu cartola en CSV</string>
-    <string name="import_csv_sheet_intro">El archivo se lee 100% en tu teléfono (nunca se sube a servidores externos). Si tu banco descarga Excel (.xlsx), ábrelo en Google Sheets o Excel y usa Archivo → Descargar / Guardar como CSV (.csv).</string>
+    <string name="import_csv_sheet_intro" formatted="false">El archivo se lee 100% en tu teléfono (nunca se sube a servidores externos). Si tu banco descarga Excel (.xlsx), ábrelo en Google Sheets o Excel y usa Archivo → Descargar / Guardar como CSV (.csv).</string>
     <string name="import_csv_sheet_native_note">Banco Itaú, BCI y Banco de Chile: puedes subir directamente el PDF sin convertir a CSV. El soporte de PDF nativo para otros bancos está en desarrollo y se incluirá próximamente.</string>
 
     <!-- Ajustes y configuración -->
@@ -857,7 +858,7 @@
     <string name="split_history_action_count">Historial (%1$d)</string>
     <string name="split_new_action">Nueva</string>
     <string name="split_scan_receipt_cta">Escanear boleta</string>
-    <string name="split_scan_receipt_subtitle">Foto, galería o PDF · 100% en tu teléfono</string>
+    <string name="split_scan_receipt_subtitle" formatted="false">Foto, galería o PDF · 100% en tu teléfono</string>
     <string name="split_scanning_message">Leyendo productos y total de la boleta…</string>
     <string name="split_scanning_a11y">Leyendo boleta</string>
     <string name="split_scan_badge_items">Leído con %1$s · %2$d ítems detectados</string>
@@ -928,7 +929,6 @@
     <string name="split_summary_pending_badge">Pendiente</string>
     <string name="split_summary_mark_paid_a11y">Marcar como pagado a %1$s</string>
     <string name="split_summary_mark_unpaid_a11y">Marcar como pendiente a %1$s</string>
-    <string name="split_summary_breakdown_base">Consumo: %1$s</string>
     <string name="split_summary_breakdown_tip">Propina: %1$s</string>
     <string name="split_summary_breakdown_discount">Descuento: -%1$s</string>
     <string name="split_summary_breakdown_charge">Cargo: +%1$s</string>

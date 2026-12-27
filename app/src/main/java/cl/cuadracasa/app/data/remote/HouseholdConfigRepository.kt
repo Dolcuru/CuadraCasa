@@ -179,15 +179,18 @@ class HouseholdConfigRepository @Inject constructor(
         } catch (error: Throwable) {
             Log.e(
                 TAG,
-                "Fallo inicializando o guardando planilla; eliminando huérfana $createdId",
-                error
+                "Fallo inicializando o guardando planilla; eliminando huérfana " +
+                    "(${error.safeLogSummary()})"
             )
             try {
                 withContext(NonCancellable + ioDispatcher) {
                     drive.files().delete(createdId).execute()
                 }
             } catch (deleteError: Exception) {
-                Log.e(TAG, "No se pudo eliminar la planilla huérfana $createdId", deleteError)
+                Log.e(
+                    TAG,
+                    "No se pudo eliminar la planilla huérfana (${deleteError.safeLogSummary()})"
+                )
             }
             throw error
         }
@@ -467,7 +470,7 @@ class HouseholdConfigRepository @Inject constructor(
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "No se pudo agregar \"$clean\" a Presupuesto", e)
+                Log.w(TAG, "No se pudo agregar categoría a Presupuesto (${e.safeLogSummary()})")
                 presupuestoWarning =
                     "Categoría guardada, pero no se pudo actualizar la hoja Presupuesto."
             }
@@ -564,8 +567,8 @@ class HouseholdConfigRepository @Inject constructor(
             } catch (error: Exception) {
                 Log.w(
                     TAG,
-                    "No se pudo compartir automáticamente la planilla con un integrante",
-                    error
+                    "No se pudo compartir automáticamente la planilla con un integrante " +
+                        "(${error.safeLogSummary()})"
                 )
                 unsharedEmails.add(email)
             }

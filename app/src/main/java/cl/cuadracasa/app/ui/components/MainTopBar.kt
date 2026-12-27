@@ -82,6 +82,7 @@ fun MainTopBarSection(
         Routes.TAB_CATEGORIAS -> stringResource(R.string.top_bar_title_categorias)
         Routes.TAB_DATOS -> stringResource(R.string.top_bar_title_datos)
         Routes.TAB_IMPORTAR -> stringResource(R.string.top_bar_title_importar)
+        Routes.TAB_DIVIDIR_CUENTA -> stringResource(R.string.top_bar_title_dividir_cuenta)
         Routes.TAB_CONFIGURACION -> stringResource(R.string.top_bar_title_ajustes)
         else -> stringResource(R.string.app_name)
     }

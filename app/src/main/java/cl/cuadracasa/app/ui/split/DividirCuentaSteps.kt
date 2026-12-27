@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -59,9 +60,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -203,35 +207,68 @@ internal fun BoletaStepContent(
     }
 
     // Comercio / título + fecha
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        OutlinedTextField(
-            value = uiState.draft.titulo,
-            onValueChange = onTitleChanged,
-            label = { Text(stringResource(R.string.split_title_label)) },
-            placeholder = { Text(stringResource(R.string.split_title_placeholder)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Sentences,
-                imeAction = ImeAction.Done
-            ),
-            modifier = Modifier.weight(1f)
-        )
-        AssistChip(
-            onClick = onOpenDatePicker,
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.DateRange,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-            },
-            label = { Text(uiState.draft.fechaIso) },
-            modifier = Modifier.heightIn(min = 48.dp)
-        )
+    val stackTitleAndDate = LocalDensity.current.fontScale >= 1.35f
+    if (stackTitleAndDate) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = uiState.draft.titulo,
+                onValueChange = onTitleChanged,
+                label = { Text(stringResource(R.string.split_title_label)) },
+                placeholder = { Text(stringResource(R.string.split_title_placeholder)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            AssistChip(
+                onClick = onOpenDatePicker,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.DateRange,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                label = { Text(uiState.draft.fechaIso) },
+                modifier = Modifier.heightIn(min = 48.dp)
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = uiState.draft.titulo,
+                onValueChange = onTitleChanged,
+                label = { Text(stringResource(R.string.split_title_label)) },
+                placeholder = { Text(stringResource(R.string.split_title_placeholder)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done
+                ),
+                modifier = Modifier.weight(1f)
+            )
+            AssistChip(
+                onClick = onOpenDatePicker,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.DateRange,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                label = { Text(uiState.draft.fechaIso) },
+                modifier = Modifier.heightIn(min = 48.dp)
+            )
+        }
     }
 
     // Selector de modo: Partes iguales vs Por ítem
@@ -1251,18 +1288,28 @@ internal fun CobroStepContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp),
+                        .heightIn(min = 48.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .toggleable(
+                            value = uiState.includeItemBreakdown,
+                            role = Role.Switch,
+                            onValueChange = onIncludeItemsChanged
+                        )
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = stringResource(R.string.split_share_include_items),
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
                     )
                     Switch(
                         checked = uiState.includeItemBreakdown,
-                        onCheckedChange = onIncludeItemsChanged
+                        onCheckedChange = null,
+                        modifier = Modifier.clearAndSetSemantics {}
                     )
                 }
             }
@@ -1270,36 +1317,56 @@ internal fun CobroStepContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp),
+                        .heightIn(min = 48.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .toggleable(
+                            value = uiState.attachReceiptImage,
+                            role = Role.Switch,
+                            onValueChange = onAttachReceiptImageChanged
+                        )
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = stringResource(R.string.split_share_attach_receipt),
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
                     )
                     Switch(
                         checked = uiState.attachReceiptImage,
-                        onCheckedChange = onAttachReceiptImageChanged
+                        onCheckedChange = null,
+                        modifier = Modifier.clearAndSetSemantics {}
                     )
                 }
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp),
+                    .heightIn(min = 48.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .toggleable(
+                        value = uiState.includeTransferInfo,
+                        role = Role.Switch,
+                        onValueChange = onIncludeTransferChanged
+                    )
+                    .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = stringResource(R.string.split_share_include_transfer),
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp)
                 )
                 Switch(
                     checked = uiState.includeTransferInfo,
-                    onCheckedChange = onIncludeTransferChanged
+                    onCheckedChange = null,
+                    modifier = Modifier.clearAndSetSemantics {}
                 )
             }
             if (uiState.includeTransferInfo) {
@@ -1607,12 +1674,13 @@ internal fun BillSplitHistorySheet(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
-    var pendingDelete by remember { mutableStateOf<BillSplitRecord?>(null) }
+    var pendingDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
+    val pendingDelete = pendingDeleteId?.let { id -> history.firstOrNull { it.id == id } }
     val semantic = MaterialTheme.semanticColors
 
     pendingDelete?.let { target ->
         AlertDialog(
-            onDismissRequest = { pendingDelete = null },
+            onDismissRequest = { pendingDeleteId = null },
             title = { Text(stringResource(R.string.split_history_delete_title)) },
             text = {
                 Text(stringResource(R.string.split_history_delete_message, target.titulo))
@@ -1621,7 +1689,7 @@ internal fun BillSplitHistorySheet(
                 TextButton(
                     onClick = {
                         onDeleteRecord(target.id)
-                        pendingDelete = null
+                        pendingDeleteId = null
                     }
                 ) {
                     Text(
@@ -1631,7 +1699,7 @@ internal fun BillSplitHistorySheet(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
+                TextButton(onClick = { pendingDeleteId = null }) {
                     Text(stringResource(R.string.common_cancel))
                 }
             }
@@ -1670,7 +1738,11 @@ internal fun BillSplitHistorySheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.heightIn(max = 420.dp)
                 ) {
-                    items(items = history, key = { it.id }) { record ->
+                    items(
+                        items = history,
+                        key = { it.id },
+                        contentType = { "bill_split_history" }
+                    ) { record ->
                         Surface(
                             shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1698,7 +1770,10 @@ internal fun BillSplitHistorySheet(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
                                             Text(
                                                 text = record.fechaIso,
                                                 style = MaterialTheme.typography.bodySmall,
@@ -1728,7 +1803,7 @@ internal fun BillSplitHistorySheet(
                                     }
                                 }
                                 IconButton(
-                                    onClick = { pendingDelete = record },
+                                    onClick = { pendingDeleteId = record.id },
                                     modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(

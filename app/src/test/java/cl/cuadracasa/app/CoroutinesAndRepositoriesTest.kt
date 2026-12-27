@@ -32,8 +32,10 @@ import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.settings.ArchiveHistoryCoordinator
+import cl.cuadracasa.app.widget.CuadraCasaWidgetPrefsKeys
 import cl.cuadracasa.app.widget.CuadraCasaWidgetSnapshot
 import cl.cuadracasa.app.widget.WidgetSnapshotDispatcher
+import cl.cuadracasa.app.widget.toWidgetSnapshotOrNull
 import com.google.api.client.http.javanet.NetHttpTransport
 import java.io.IOException
 import java.time.LocalDate
@@ -216,6 +218,15 @@ class CoroutinesAndRepositoriesTest {
         collectJob.cancel()
     }
 
+    @Test
+    fun widgetPreferences_distinguishesUninitializedFromClearedSession() {
+        val uninitialized = mutablePreferencesOf()
+        assertNull(uninitialized.toWidgetSnapshotOrNull())
+
+        val cleared = mutablePreferencesOf(CuadraCasaWidgetPrefsKeys.HAS_DATA to false)
+        assertEquals(CuadraCasaWidgetSnapshot(), cleared.toWidgetSnapshotOrNull())
+    }
+
     // --- WidgetSnapshotDispatcher retry safety ---
 
     @Test
@@ -364,6 +375,28 @@ class CoroutinesAndRepositoriesTest {
             "2026-12",
             recurringDao.getByHousehold("sheet-casa-1").single().lastAppliedMesAnio
         )
+
+        // Doble toque con snapshot desactualizado no debe insertar duplicado
+        assertEquals(
+            RegisterRecurringOutcome.AlreadyApplied,
+            repo.registerNow(
+                item = evaluated,
+                integrantes = integrantes,
+                userEmail = "ana@example.com",
+                today = today
+            )
+        )
+        assertEquals(
+            RegisterAllDueOutcome.NothingToRegister,
+            repo.registerAllDue(
+                dueItems = listOf(evaluated),
+                integrantes = integrantes,
+                userEmail = "ana@example.com",
+                today = today
+            )
+        )
+        assertEquals(1, pendingDao.countPending())
+        assertEquals(1, syncCalls)
 
         repo.undoRegister(
             entityId = registered.entityId,

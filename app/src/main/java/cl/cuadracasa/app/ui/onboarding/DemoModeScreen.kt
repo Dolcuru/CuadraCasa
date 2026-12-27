@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -420,7 +421,9 @@ private fun DemoResumenTab(
                     onMemberClick = { onMemberClick() }
                 )
             }
-            item { Spacer(modifier = Modifier.height(12.dp)) }
+            item(key = "demo_bottom_spacer", contentType = "spacer") {
+                Spacer(modifier = Modifier.height(12.dp))
+            }
         }
     }
 }
@@ -522,7 +525,11 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
                 )
             }
 
-            items(items = liquidacion.saldos, key = { it.integrante }) { saldo ->
+            items(
+                items = liquidacion.saldos,
+                key = { it.integrante },
+                contentType = { "demo_saldo_card" }
+            ) { saldo ->
                 val semanticColors = MaterialTheme.semanticColors
                 val saldoColor = when {
                     saldo.saldoNetoClp > 0L -> semanticColors.positive
@@ -650,7 +657,11 @@ private fun DemoPresupuestoTab(snapshot: DemoSnapshot, onCategoryClick: () -> Un
                 }
             }
 
-            items(items = snapshot.presupuestosMesActual, key = { it.categoria }) { item ->
+            items(
+                items = snapshot.presupuestosMesActual,
+                key = { it.categoria },
+                contentType = { "demo_budget_card" }
+            ) { item ->
                 val semanticColors = MaterialTheme.semanticColors
                 val isExceeded = item.gastadoMesClp > item.presupuestoMensualClp
                 val isOverPace = BudgetPaceCalculator.isOverPace(
@@ -711,6 +722,11 @@ private fun DemoPresupuestoTab(snapshot: DemoSnapshot, onCategoryClick: () -> Un
                                 color = barColor
                             )
                         }
+                        val progressA11y = stringResource(
+                            R.string.budget_category_usage_a11y,
+                            item.categoria,
+                            item.porcentajeUso.roundToInt()
+                        )
                         LinearProgressIndicator(
                             progress = {
                                 (item.porcentajeUso / 100.0).toFloat().coerceIn(0f, 1f)
@@ -721,6 +737,7 @@ private fun DemoPresupuestoTab(snapshot: DemoSnapshot, onCategoryClick: () -> Un
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(8.dp)
+                                .semantics { contentDescription = progressA11y }
                         )
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
@@ -782,10 +799,11 @@ private fun DemoMovimientosTab(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item(key = "demo_mov_filters") {
-                Row(
+            item(key = "demo_mov_filters", contentType = "filter_chips") {
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     listOf(
                         MovimientoFilter.TODOS to R.string.demo_mov_filter_all,
@@ -801,7 +819,7 @@ private fun DemoMovimientosTab(
                 }
             }
 
-            item(key = "demo_mov_note") {
+            item(key = "demo_mov_note", contentType = "note_card") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.medium,
@@ -819,7 +837,11 @@ private fun DemoMovimientosTab(
                 }
             }
 
-            items(items = filteredMovimientos, key = { it.idUuid }) { mov ->
+            items(
+                items = filteredMovimientos,
+                key = { it.idUuid },
+                contentType = { "movimiento_card" }
+            ) { mov ->
                 MovimientoCard(
                     movimiento = mov,
                     payerDisplayName = snapshot.displayNameFor(mov.pagadoPor)

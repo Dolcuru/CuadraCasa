@@ -54,6 +54,13 @@ class CsvExportRepository @Inject constructor(
         ExportedCsvFile(fileName = fileName, uri = uri)
     }
 
+    suspend fun clearExportsCache() = withContext(ioDispatcher) {
+        val exportsDir = File(context.cacheDir, EXPORTS_DIR)
+        exportsDir.listFiles()?.forEach { file ->
+            runCatching { file.delete() }
+        }
+    }
+
     companion object {
         private const val EXPORTS_DIR = "exports"
     }

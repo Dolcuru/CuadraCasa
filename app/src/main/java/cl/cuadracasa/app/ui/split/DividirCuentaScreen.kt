@@ -43,7 +43,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -69,6 +68,7 @@ import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
 import cl.cuadracasa.app.domain.model.BillSplitItem
 import cl.cuadracasa.app.ui.expense.ReceiptSourceBottomSheet
 import cl.cuadracasa.app.ui.expense.createTempReceiptUri
+import cl.cuadracasa.app.ui.expense.deleteTempReceiptUri
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.rememberReducedMotionEnabled
@@ -97,7 +97,10 @@ fun DividirCuentaScreen(
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showHistorySheet by rememberSaveable { mutableStateOf(false) }
     var showItemDialog by rememberSaveable { mutableStateOf(false) }
-    var editingItem by remember { mutableStateOf<BillSplitItem?>(null) }
+    var editingItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingItem = editingItemId?.let { id ->
+        uiState.draft.items.firstOrNull { it.id == id }
+    }
     var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
@@ -107,6 +110,10 @@ fun DividirCuentaScreen(
         pendingCameraUriString = null
         if (success && !uriString.isNullOrBlank()) {
             viewModel.scanReceiptImage(uriString.toUri())
+        } else if (!uriString.isNullOrBlank()) {
+            coroutineScope.launch(Dispatchers.IO) {
+                deleteTempReceiptUri(context, uriString.toUri())
+            }
         }
     }
 
@@ -200,7 +207,7 @@ fun DividirCuentaScreen(
             initialItem = editingItem,
             onDismiss = {
                 showItemDialog = false
-                editingItem = null
+                editingItemId = null
             },
             onConfirm = { nombre, cantidad, precio ->
                 viewModel.upsertItem(
@@ -210,7 +217,7 @@ fun DividirCuentaScreen(
                     precioTotalClp = precio
                 )
                 showItemDialog = false
-                editingItem = null
+                editingItemId = null
             }
         )
     }
@@ -280,11 +287,11 @@ fun DividirCuentaScreen(
         onModeSelected = viewModel::onModeSelected,
         onManualTotalChanged = viewModel::onManualTotalChanged,
         onOpenAddItem = {
-            editingItem = null
+            editingItemId = null
             showItemDialog = true
         },
         onEditItem = { item ->
-            editingItem = item
+            editingItemId = item.id
             showItemDialog = true
         },
         onDeleteItem = viewModel::deleteItem,

@@ -12,13 +12,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+
+private class SyncedTextValueHolder(var value: String)
 
 /**
  * Formatea visualmente montos enteros en CLP con separador de miles chileno (ej. `53000` -> `53.000`)
@@ -79,7 +80,7 @@ internal fun AmountOutlinedTextField(
     val state = rememberTextFieldState(initialText = value)
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     val latestInputFilter by rememberUpdatedState(inputFilter)
-    var lastSyncedValue by remember { mutableStateOf(value) }
+    val lastSyncedValue = remember { SyncedTextValueHolder(value) }
 
     val inputTransformation = remember {
         InputTransformation {
@@ -95,16 +96,16 @@ internal fun AmountOutlinedTextField(
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }
             .collect { current ->
-                if (current != lastSyncedValue) {
-                    lastSyncedValue = current
+                if (current != lastSyncedValue.value) {
+                    lastSyncedValue.value = current
                     latestOnValueChange(current)
                 }
             }
     }
 
-    LaunchedEffect(value) {
-        if (value != lastSyncedValue && value != state.text.toString()) {
-            lastSyncedValue = value
+    SideEffect(value) {
+        if (value != lastSyncedValue.value && value != state.text.toString()) {
+            lastSyncedValue.value = value
             state.setTextAndPlaceCursorAtEnd(value)
         }
     }

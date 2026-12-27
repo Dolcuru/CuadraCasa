@@ -6,6 +6,10 @@ import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
 import cl.cuadracasa.app.data.auth.TokenRepository
+import cl.cuadracasa.app.data.remote.ApiHttpException
+import cl.cuadracasa.app.data.remote.RetryableApiException
+import cl.cuadracasa.app.data.remote.safeLogSummary
+import cl.cuadracasa.app.domain.logic.MovimientosCsvExporter
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
@@ -195,5 +199,31 @@ class ValidationUtilsTest {
             isDrivePicker = true
         )
         assertEquals("Error al usar Google Drive: Sin conexión", genericDriveError)
+    }
+
+    @Test
+    fun `csv escapeCell protege formulas incluso con espacios o saltos de linea iniciales`() {
+        assertEquals("' =SUM(A1:A2)", MovimientosCsvExporter.escapeCell(" =SUM(A1:A2)"))
+        assertEquals(
+            "\"' =HYPERLINK(\"\"x\"\")\"",
+            MovimientosCsvExporter.escapeCell("\n=HYPERLINK(\"x\")")
+        )
+        assertEquals("'  +1+1", MovimientosCsvExporter.escapeCell("  +1+1"))
+        assertEquals("Supermercado", MovimientosCsvExporter.escapeCell("Supermercado"))
+    }
+
+    @Test
+    fun `safeLogSummary omite URLs, spreadsheetId y correos de mensajes de error`() {
+        val retryable = RetryableApiException(
+            statusCode = 503,
+            message = "https://sheets.googleapis.com/v4/spreadsheets/secret_id_123"
+        )
+        assertEquals("RetryableApiException(status=503)", retryable.safeLogSummary())
+
+        val http = ApiHttpException(statusCode = 400, message = "user@example.com")
+        assertEquals("ApiHttpException(status=400)", http.safeLogSummary())
+
+        val generic = IllegalStateException("token=abc123 user@example.com")
+        assertEquals("IllegalStateException", generic.safeLogSummary())
     }
 }

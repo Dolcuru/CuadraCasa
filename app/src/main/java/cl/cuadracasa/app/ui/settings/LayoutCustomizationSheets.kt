@@ -259,7 +259,11 @@ internal fun TabsCustomizationSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(end = 8.dp)
                 ) {
-                    items(items = AppNavTab.entries, key = { it.name }) { tab ->
+                    items(
+                        items = AppNavTab.entries,
+                        key = { it.name },
+                        contentType = { "nav_tab_chip" }
+                    ) { tab ->
                         val selected = layoutConfig.startTab == tab
                         FilterChip(
                             selected = selected,
@@ -521,7 +525,11 @@ internal fun SectionsCustomizationSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(end = 8.dp)
             ) {
-                items(items = CustomizableScreenTab.entries, key = { it.name }) { tab ->
+                items(
+                    items = CustomizableScreenTab.entries,
+                    key = { it.name },
+                    contentType = { "screen_tab_chip" }
+                ) { tab ->
                     FilterChip(
                         selected = selectedScreen == tab,
                         onClick = { selectedScreen = tab },

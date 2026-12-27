@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -194,6 +195,7 @@ internal fun TwelveMonthHistoryCard(
                 )
 
                 // Gráfico de barras pareadas en Canvas nativo
+                val currentOnMonthSelected by rememberUpdatedState(onMonthSelected)
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -205,7 +207,7 @@ internal fun TwelveMonthHistoryCard(
                                 val tappedIndex = (offset.x / slotWidth)
                                     .toInt()
                                     .coerceIn(0, historial.lastIndex)
-                                onMonthSelected(historial[tappedIndex].mesAnio)
+                                currentOnMonthSelected(historial[tappedIndex].mesAnio)
                             }
                         }
                 ) {
@@ -286,7 +288,7 @@ internal fun TwelveMonthHistoryCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (selectedYear != null) {
-                        item(key = "whole_year_$selectedYear") {
+                        item(key = "whole_year_$selectedYear", contentType = "month_chip") {
                             FilterChip(
                                 selected = isWholeYear,
                                 onClick = onSelectWholeYear,
@@ -303,7 +305,11 @@ internal fun TwelveMonthHistoryCard(
                             )
                         }
                     }
-                    items(items = historial, key = { it.mesAnio }) { month ->
+                    items(
+                        items = historial,
+                        key = { it.mesAnio },
+                        contentType = { "month_chip" }
+                    ) { month ->
                         val isSelected = !isWholeYear && month.mesAnio == selectedMonth
                         val chipDescription = stringResource(
                             R.string.resumen_chart_month_chip_a11y,

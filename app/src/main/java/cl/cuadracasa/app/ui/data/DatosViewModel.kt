@@ -3,6 +3,7 @@ package cl.cuadracasa.app.ui.data
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.core.runCatchingNonFatal
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
@@ -65,7 +66,10 @@ private val SHORT_SPANISH_MONTHS = arrayOf(
     "jul", "ago", "sep", "oct", "nov", "dic"
 )
 
-internal fun formatDayGroupLabel(fechaIso: String, today: LocalDate = LocalDate.now()): String {
+internal fun formatDayGroupLabel(
+    fechaIso: String,
+    today: LocalDate = DateTimeUtils.todaySantiago()
+): String {
     val clean = fechaIso.trim().take(10)
     val parsed = runCatching { LocalDate.parse(clean) }.getOrNull()
         ?: return fechaIso.trim().ifBlank { "Sin fecha" }
@@ -99,7 +103,7 @@ internal fun formatDailySubtotal(group: DailyMovimientosGroup): String {
 internal fun groupMovimientosByDay(
     movimientos: List<Movimiento>,
     keys: List<String>,
-    today: LocalDate = LocalDate.now()
+    today: LocalDate = DateTimeUtils.todaySantiago()
 ): List<DailyMovimientosGroup> {
     if (movimientos.isEmpty()) return emptyList()
     val grouped = LinkedHashMap<String, MutableList<DailyMovimientoEntry>>()

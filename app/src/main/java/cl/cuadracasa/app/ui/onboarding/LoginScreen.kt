@@ -44,10 +44,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -361,12 +362,13 @@ private fun WelcomePreviewCarousel(onCarouselCompleted: () -> Unit) {
     val pagerState = rememberPagerState(pageCount = { 3 })
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotionEnabled()
+    val currentOnCarouselCompleted by rememberUpdatedState(onCarouselCompleted)
     var reportedCompleted by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(pagerState.currentPage) {
+    SideEffect(pagerState.currentPage) {
         if (pagerState.currentPage == 2 && !reportedCompleted) {
             reportedCompleted = true
-            onCarouselCompleted()
+            currentOnCarouselCompleted()
         }
     }
 

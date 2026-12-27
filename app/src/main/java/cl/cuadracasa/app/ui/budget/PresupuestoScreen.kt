@@ -1,11 +1,13 @@
 package cl.cuadracasa.app.ui.budget
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,11 +45,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -93,17 +95,14 @@ fun PresupuestoScreen(
 
     LaunchedEffect(Unit) {
         viewModel.loadOrInitializeCurrentMonth(force = false)
+        viewModel.snackbarMessages.collect { message ->
+            currentOnShowSnackbar(message)
+        }
     }
 
     LaunchedEffect(copyPreviousMonthEvents) {
         copyPreviousMonthEvents.collect {
             viewModel.requestCopyPreviousMonth()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.snackbarMessages.collect { message ->
-            currentOnShowSnackbar(message)
         }
     }
 
@@ -649,12 +648,7 @@ private fun PresupuestoCategoryCard(
     )
 
     Card(
-        onClick = onCardClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics {
-                onClick(label = cardClickLabel, action = null)
-            },
+        modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -673,6 +667,9 @@ private fun PresupuestoCategoryCard(
                 Row(
                     modifier = Modifier
                         .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable(onClickLabel = cardClickLabel, onClick = onCardClick)
                         .padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -734,75 +731,83 @@ private fun PresupuestoCategoryCard(
                 }
             }
 
-            LinearProgressIndicator(
-                progress = { progress },
-                color = progressColor,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                strokeCap = StrokeCap.Round,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
-                    .semantics {
-                        contentDescription = categoryUsageA11y
-                    }
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(onClickLabel = cardClickLabel, onClick = onCardClick),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = stringResource(
-                        R.string.demo_budget_spent_value,
-                        ValidationUtils.formatClp(item.gastadoMesClp)
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f)
+                LinearProgressIndicator(
+                    progress = { progress },
+                    color = progressColor,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .semantics {
+                            contentDescription = categoryUsageA11y
+                        }
                 )
-                Text(
-                    text = stringResource(
-                        R.string.budget_category_amount_value,
-                        ValidationUtils.formatClp(item.presupuestoMensualClp)
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f)
-                )
-            }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(
-                        R.string.resumen_budget_available,
-                        ValidationUtils.formatClp(item.disponibleClp)
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (item.disponibleClp < 0) {
-                        semanticColors.negative
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.weight(1f)
-                )
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = stringResource(R.string.budget_percent_value, percentInt),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = progressColor
+                        text = stringResource(
+                            R.string.demo_budget_spent_value,
+                            ValidationUtils.formatClp(item.gastadoMesClp)
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
                     )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                    Text(
+                        text = stringResource(
+                            R.string.budget_category_amount_value,
+                            ValidationUtils.formatClp(item.presupuestoMensualClp)
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f)
                     )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.resumen_budget_available,
+                            ValidationUtils.formatClp(item.disponibleClp)
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (item.disponibleClp < 0) {
+                            semanticColors.negative
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.budget_percent_value, percentInt),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = progressColor
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }

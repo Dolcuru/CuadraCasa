@@ -13,6 +13,7 @@ import cl.cuadracasa.app.data.auth.GoogleAuthManager
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.auth.TokenRepository
 import cl.cuadracasa.app.data.auth.UserInfoResult
+import cl.cuadracasa.app.data.local.CsvExportRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.SyncStatusRepository
@@ -20,6 +21,7 @@ import cl.cuadracasa.app.data.local.db.BankSuggestionDao
 import cl.cuadracasa.app.data.local.db.BillSplitDao
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.local.db.RecurringExpenseDao
+import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.HouseholdFullException
 import cl.cuadracasa.app.data.remote.MissingEmailException
@@ -97,7 +99,9 @@ class AuthOnboardingViewModel @Inject constructor(
     private val topBarStateRepository: TopBarStateRepository,
     private val analyticsTracker: AnalyticsTracker,
     private val reauthCoordinator: ReauthCoordinator,
-    private val widgetUpdater: CuadraCasaWidgetUpdater
+    private val widgetUpdater: CuadraCasaWidgetUpdater,
+    private val csvExportRepository: CsvExportRepository,
+    private val receiptImageAnalyzer: ReceiptImageAnalyzer
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AuthOnboardingUiState())
@@ -604,6 +608,8 @@ class AuthOnboardingViewModel @Inject constructor(
                 preferencesRepository.clearSession()
             }
             widgetUpdater.clearSnapshot()
+            csvExportRepository.clearExportsCache()
+            receiptImageAnalyzer.clearReceiptsCache()
             syncStatusRepository.setSyncStatus(SyncStatus.INACTIVO)
             _events.trySend(OnboardingEvent.NavigateToLogin)
             _events.trySend(OnboardingEvent.ShowSnackbar(snackbarMessage))

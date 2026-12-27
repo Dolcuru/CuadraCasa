@@ -119,6 +119,9 @@ class NuevoGastoViewModel @Inject constructor(
 
     val autoPasteRequest: StateFlow<Boolean> = crossTabNavigationRepository.autoPasteRequest
 
+    private val registeringRecurringIds = mutableSetOf<String>()
+    private var isRegisteringAllRecurring = false
+
     fun consumeAutoPasteRequest(): Boolean =
         crossTabNavigationRepository.consumeAutoPasteFromClipboard()
 
@@ -1833,35 +1836,43 @@ class NuevoGastoViewModel @Inject constructor(
             }
             return
         }
+        val entityId = item.entity.id
+        if (isRegisteringAllRecurring || !registeringRecurringIds.add(entityId)) return
         viewModelScope.launch {
-            when (
-                val outcome = recurringExpenseRepository.registerNow(
-                    item = item,
-                    integrantes = state.integrantes,
-                    userEmail = state.userEmail
-                )
-            ) {
-                RegisterRecurringOutcome.RequiresUsdConfirmation -> {
-                    prefillFromRecurringExpense(item)
-                    emitSnackbar(
-                        "Confirma el tipo de cambio antes de guardar esta cuenta fija en USD."
+            try {
+                when (
+                    val outcome = recurringExpenseRepository.registerNow(
+                        item = item,
+                        integrantes = state.integrantes,
+                        userEmail = state.userEmail
                     )
-                }
+                ) {
+                    RegisterRecurringOutcome.AlreadyApplied -> Unit
 
-                is RegisterRecurringOutcome.ValidationError -> emitSnackbar(outcome.message)
-
-                is RegisterRecurringOutcome.Registered -> {
-                    _saveCompletedEvents.trySend(Unit)
-                    _recurringUndoEvents.trySend(
-                        RecurringUndoAction.UndoRegister(
-                            message = "\"${outcome.descripcion}\" registrada. " +
-                                "Sincronización encolada.",
-                            entityId = outcome.entityId,
-                            previousAppliedMesAnio = outcome.previousAppliedMesAnio,
-                            pendingUuid = outcome.pendingUuid
+                    RegisterRecurringOutcome.RequiresUsdConfirmation -> {
+                        prefillFromRecurringExpense(item)
+                        emitSnackbar(
+                            "Confirma el tipo de cambio antes de guardar esta cuenta fija en USD."
                         )
-                    )
+                    }
+
+                    is RegisterRecurringOutcome.ValidationError -> emitSnackbar(outcome.message)
+
+                    is RegisterRecurringOutcome.Registered -> {
+                        _saveCompletedEvents.trySend(Unit)
+                        _recurringUndoEvents.trySend(
+                            RecurringUndoAction.UndoRegister(
+                                message = "\"${outcome.descripcion}\" registrada. " +
+                                    "Sincronización encolada.",
+                                entityId = outcome.entityId,
+                                previousAppliedMesAnio = outcome.previousAppliedMesAnio,
+                                pendingUuid = outcome.pendingUuid
+                            )
+                        )
+                    }
                 }
+            } finally {
+                registeringRecurringIds.remove(entityId)
             }
         }
     }
@@ -1878,6 +1889,7 @@ class NuevoGastoViewModel @Inject constructor(
     }
 
     fun registerAllDueRecurringExpenses() {
+        if (isRegisteringAllRecurring || registeringRecurringIds.isNotEmpty()) return
         val state = _uiState.value
         val dueItems = state.recurringSummary?.dueNow.orEmpty()
         if (dueItems.isEmpty()) return
@@ -1891,30 +1903,35 @@ class NuevoGastoViewModel @Inject constructor(
             }
             return
         }
+        isRegisteringAllRecurring = true
         viewModelScope.launch {
-            when (
-                val outcome = recurringExpenseRepository.registerAllDue(
-                    dueItems = dueItems,
-                    integrantes = state.integrantes,
-                    userEmail = state.userEmail
-                )
-            ) {
-                RegisterAllDueOutcome.NothingToRegister -> Unit
+            try {
+                when (
+                    val outcome = recurringExpenseRepository.registerAllDue(
+                        dueItems = dueItems,
+                        integrantes = state.integrantes,
+                        userEmail = state.userEmail
+                    )
+                ) {
+                    RegisterAllDueOutcome.NothingToRegister -> Unit
 
-                is RegisterAllDueOutcome.RequiresUsdConfirmation -> {
-                    prefillFromRecurringExpense(outcome.firstItem)
-                    emitSnackbar("Confirma el tipo de cambio antes de guardar cuentas en USD.")
-                }
-
-                is RegisterAllDueOutcome.Registered -> {
-                    _saveCompletedEvents.trySend(Unit)
-                    val label = if (outcome.count == 1) {
-                        "Se registró 1 cuenta fija pendiente."
-                    } else {
-                        "Se registraron ${outcome.count} cuentas fijas pendientes."
+                    is RegisterAllDueOutcome.RequiresUsdConfirmation -> {
+                        prefillFromRecurringExpense(outcome.firstItem)
+                        emitSnackbar("Confirma el tipo de cambio antes de guardar cuentas en USD.")
                     }
-                    emitSnackbar(label)
+
+                    is RegisterAllDueOutcome.Registered -> {
+                        _saveCompletedEvents.trySend(Unit)
+                        val label = if (outcome.count == 1) {
+                            "Se registró 1 cuenta fija pendiente."
+                        } else {
+                            "Se registraron ${outcome.count} cuentas fijas pendientes."
+                        }
+                        emitSnackbar(label)
+                    }
                 }
+            } finally {
+                isRegisteringAllRecurring = false
             }
         }
     }

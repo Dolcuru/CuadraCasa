@@ -14,6 +14,7 @@ import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.SyncScheduler
+import cl.cuadracasa.app.di.DefaultDispatcher
 import cl.cuadracasa.app.domain.logic.LiquidacionCalculator
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
 import cl.cuadracasa.app.domain.model.LiquidacionData
@@ -31,6 +32,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -43,6 +46,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class MovimientoFilter(val label: String) {
     TODOS("Todos"),
@@ -118,7 +122,9 @@ class SaldosMovimientosViewModel @Inject constructor(
     private val syncScheduler: SyncScheduler,
     syncStatusRepository: SyncStatusRepository,
     private val topBarStateRepository: TopBarStateRepository,
-    private val reauthCoordinator: ReauthCoordinator
+    private val reauthCoordinator: ReauthCoordinator,
+    @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher =
+        Dispatchers.Default
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SaldosMovimientosUiState())
@@ -281,29 +287,35 @@ class SaldosMovimientosViewModel @Inject constructor(
                 val resolvedIntegrantes = integrantes?.takeIf { it.isNotEmpty() }
                     ?: preferencesRepository.getCachedMembers()
                 val activeMembersCount = resolvedIntegrantes.count { it.email.isNotBlank() }
-                val missingEqualSplit = LiquidacionCalculator.findMissingEqualSplitMovimientos(
-                    movimientos
-                )
-                val liquidacion = if (resolvedIntegrantes.isNotEmpty() &&
-                    movimientos.isNotEmpty()
-                ) {
-                    LiquidacionCalculator.calcular(
-                        integrantes = resolvedIntegrantes,
-                        movimientos = movimientos,
-                        applyEqualSplitFallback = false
-                    )
-                } else {
-                    sheetLiquidacion
-                }
-                if (resolvedIntegrantes.isNotEmpty() &&
-                    movimientos.isNotEmpty() &&
-                    liquidacion != sheetLiquidacion
-                ) {
-                    runCatchingNonFatal {
-                        sheetsRepository.overwriteLiquidacion(
-                            spreadsheetId,
-                            LiquidacionCalculator.buildSheetRowsA2ToD30(liquidacion)
+                val (missingEqualSplit, liquidacion, liquidacionRows) =
+                    withContext(defaultDispatcher) {
+                        val missing = LiquidacionCalculator.findMissingEqualSplitMovimientos(
+                            movimientos
                         )
+                        val computed = if (resolvedIntegrantes.isNotEmpty() &&
+                            movimientos.isNotEmpty()
+                        ) {
+                            LiquidacionCalculator.calcular(
+                                integrantes = resolvedIntegrantes,
+                                movimientos = movimientos,
+                                applyEqualSplitFallback = false
+                            )
+                        } else {
+                            sheetLiquidacion
+                        }
+                        val rows = if (resolvedIntegrantes.isNotEmpty() &&
+                            movimientos.isNotEmpty() &&
+                            computed != sheetLiquidacion
+                        ) {
+                            LiquidacionCalculator.buildSheetRowsA2ToD30(computed)
+                        } else {
+                            null
+                        }
+                        Triple(missing, computed, rows)
+                    }
+                if (liquidacionRows != null) {
+                    runCatchingNonFatal {
+                        sheetsRepository.overwriteLiquidacion(spreadsheetId, liquidacionRows)
                     }
                 }
                 val namesMap = resolvedIntegrantes.associate {
@@ -385,8 +397,10 @@ class SaldosMovimientosViewModel @Inject constructor(
                 val resolvedIntegrantes = integrantes?.takeIf { it.isNotEmpty() }
                     ?: preferencesRepository.getCachedMembers()
                 val activeMembers = resolvedIntegrantes.filter { it.email.isNotBlank() }
-                val missing = LiquidacionCalculator.findMissingEqualSplitMovimientos(movimientos)
-                    .filter { it.idUuid.isNotBlank() }
+                val missing = withContext(defaultDispatcher) {
+                    LiquidacionCalculator.findMissingEqualSplitMovimientos(movimientos)
+                        .filter { it.idUuid.isNotBlank() }
+                }
                 if (missing.isEmpty() || activeMembers.isEmpty()) {
                     _uiState.update {
                         it.copy(
@@ -411,20 +425,29 @@ class SaldosMovimientosViewModel @Inject constructor(
                     detalleJsonByUuid = updatesByUuid
                 )
 
-                val updatedMovimientos = movimientos.map { mov ->
-                    val newDetalle = updatesByUuid[mov.idUuid]
-                    if (newDetalle != null) mov.copy(detalleRepartoJson = newDetalle) else mov
-                }
-                val liquidacion = LiquidacionCalculator.calcular(
-                    integrantes = resolvedIntegrantes,
-                    movimientos = updatedMovimientos,
-                    applyEqualSplitFallback = false
-                )
+                val (updatedMovimientos, liquidacion, liquidacionRows) =
+                    withContext(defaultDispatcher) {
+                        val patched = movimientos.map { mov ->
+                            val newDetalle = updatesByUuid[mov.idUuid]
+                            if (newDetalle != null) {
+                                mov.copy(detalleRepartoJson = newDetalle)
+                            } else {
+                                mov
+                            }
+                        }
+                        val computed = LiquidacionCalculator.calcular(
+                            integrantes = resolvedIntegrantes,
+                            movimientos = patched,
+                            applyEqualSplitFallback = false
+                        )
+                        Triple(
+                            patched,
+                            computed,
+                            LiquidacionCalculator.buildSheetRowsA2ToD30(computed)
+                        )
+                    }
                 runCatchingNonFatal {
-                    sheetsRepository.overwriteLiquidacion(
-                        spreadsheetId,
-                        LiquidacionCalculator.buildSheetRowsA2ToD30(liquidacion)
-                    )
+                    sheetsRepository.overwriteLiquidacion(spreadsheetId, liquidacionRows)
                 }
 
                 val currentUserEmail = preferencesRepository.getUserEmail()?.trim().orEmpty()
@@ -443,9 +466,11 @@ class SaldosMovimientosViewModel @Inject constructor(
                 val namesMap = resolvedIntegrantes.associate {
                     it.email.trim().lowercase() to it.displayName
                 }
-                val remainingMissing = LiquidacionCalculator
-                    .findMissingEqualSplitMovimientos(updatedMovimientos)
-                    .size
+                val remainingMissing = withContext(defaultDispatcher) {
+                    LiquidacionCalculator
+                        .findMissingEqualSplitMovimientos(updatedMovimientos)
+                        .size
+                }
                 _uiState.update { state ->
                     state.copy(
                         isApplyingEqualSplitFallback = false,

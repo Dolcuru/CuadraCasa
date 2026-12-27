@@ -50,6 +50,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -200,7 +201,7 @@ fun CuadraCasaAppRoot(
     }
 
     // Si ya tiene token con acceso Drive y spreadsheetId persistido, entra directo a Main
-    LaunchedEffect(
+    SideEffect(
         uiState.isAuthorized,
         uiState.hasDriveAccess,
         uiState.spreadsheetId,
@@ -459,12 +460,6 @@ private fun MainTabsScaffold(
 
     val currentOnShowSnackbar by rememberUpdatedState(onShowSnackbar)
 
-    LaunchedEffect(Unit) {
-        topBarViewModel.snackbarMessages.collect { message ->
-            currentOnShowSnackbar(message)
-        }
-    }
-
     val drawerBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
     NavigationBackHandler(
         state = drawerBackState,
@@ -478,41 +473,46 @@ private fun MainTabsScaffold(
         navigator.navigate(MainTabKey.fromRoute(route))
     }
 
-    LaunchedEffect(sharedPurchaseTextFlow) {
-        sharedPurchaseTextFlow.collect { sharedText ->
-            if (!sharedText.isNullOrBlank()) {
-                navigateToTab(Routes.TAB_REGISTRAR)
+    LaunchedEffect(topBarViewModel, sharedPurchaseTextFlow, sharedPurchaseImageFlow) {
+        launch {
+            topBarViewModel.snackbarMessages.collect { message ->
+                currentOnShowSnackbar(message)
             }
         }
-    }
-
-    LaunchedEffect(sharedPurchaseImageFlow) {
-        sharedPurchaseImageFlow.collect { sharedImage ->
-            if (sharedImage != null) {
-                navigateToTab(Routes.TAB_REGISTRAR)
+        launch {
+            sharedPurchaseTextFlow.collect { sharedText ->
+                if (!sharedText.isNullOrBlank()) {
+                    navigateToTab(Routes.TAB_REGISTRAR)
+                }
             }
         }
-    }
+        launch {
+            sharedPurchaseImageFlow.collect { sharedImage ->
+                if (sharedImage != null) {
+                    navigateToTab(Routes.TAB_REGISTRAR)
+                }
+            }
+        }
+        launch {
+            topBarViewModel.shortcutAction.collect { pending ->
+                if (pending != null) {
+                    when (topBarViewModel.consumeShortcutAction()) {
+                        AppShortcutAction.REGISTRAR -> navigateToTab(Routes.TAB_REGISTRAR)
 
-    LaunchedEffect(topBarViewModel) {
-        topBarViewModel.shortcutAction.collect { pending ->
-            if (pending != null) {
-                when (topBarViewModel.consumeShortcutAction()) {
-                    AppShortcutAction.REGISTRAR -> navigateToTab(Routes.TAB_REGISTRAR)
+                        AppShortcutAction.PEGAR_COMPRA -> {
+                            topBarViewModel.requestAutoPasteFromClipboard()
+                            navigateToTab(Routes.TAB_REGISTRAR)
+                        }
 
-                    AppShortcutAction.PEGAR_COMPRA -> {
-                        topBarViewModel.requestAutoPasteFromClipboard()
-                        navigateToTab(Routes.TAB_REGISTRAR)
+                        AppShortcutAction.ESCANEAR_BOLETA -> {
+                            topBarViewModel.requestOpenReceiptScanner()
+                            navigateToTab(Routes.TAB_REGISTRAR)
+                        }
+
+                        AppShortcutAction.SALDOS -> navigateToTab(Routes.TAB_SALDOS)
+
+                        null -> Unit
                     }
-
-                    AppShortcutAction.ESCANEAR_BOLETA -> {
-                        topBarViewModel.requestOpenReceiptScanner()
-                        navigateToTab(Routes.TAB_REGISTRAR)
-                    }
-
-                    AppShortcutAction.SALDOS -> navigateToTab(Routes.TAB_SALDOS)
-
-                    null -> Unit
                 }
             }
         }

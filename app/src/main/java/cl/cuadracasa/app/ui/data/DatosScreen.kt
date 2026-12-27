@@ -281,7 +281,7 @@ fun DatosScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    item {
+                    item(key = "datos_header", contentType = "header") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -423,7 +423,7 @@ fun DatosScreen(
                         }
                     }
 
-                    item {
+                    item(key = "datos_search", contentType = "search_field") {
                         OutlinedTextField(
                             value = uiState.searchQuery,
                             onValueChange = viewModel::onSearchQueryChanged,
@@ -459,7 +459,7 @@ fun DatosScreen(
                     }
 
                     // Barra compacta de toggle para filtros + resumen rápido de filtros activos
-                    item {
+                    item(key = "datos_filters", contentType = "filter_controls") {
                         DatosFilterControls(
                             uiState = uiState,
                             expanded = filtersExpanded,
@@ -473,7 +473,7 @@ fun DatosScreen(
                     }
 
                     if (uiState.filteredCount > 0 || uiState.hasActiveFilters) {
-                        item {
+                        item(key = "datos_subtotal", contentType = "subtotal_strip") {
                             DatosFilteredSubtotalStrip(
                                 uiState = uiState,
                                 onClearFilters = viewModel::clearFilters
@@ -482,7 +482,7 @@ fun DatosScreen(
                     }
 
                     if (uiState.isSaving) {
-                        item {
+                        item(key = "datos_saving", contentType = "saving_indicator") {
                             LinearProgressIndicator(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -494,7 +494,9 @@ fun DatosScreen(
                     }
 
                     uiState.errorMessage?.let { error ->
-                        item { ErrorBannerCard(message = error) }
+                        item(key = "datos_error", contentType = "error_banner") {
+                            ErrorBannerCard(message = error)
+                        }
                     }
 
                     if (pendingList.isNotEmpty()) {
@@ -657,7 +659,9 @@ fun DatosScreen(
                         }
                     }
 
-                    item { Spacer(modifier = Modifier.height(16.dp)) }
+                    item(key = "datos_bottom_spacer", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
                 }
             }
         }
@@ -778,7 +782,7 @@ private fun DatosFilterControls(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                item(key = "year_all") {
+                                item(key = "year_all", contentType = "filter_chip") {
                                     FilterChip(
                                         selected = uiState.selectedYear == null,
                                         onClick = { onYearSelected(null) },
@@ -787,7 +791,11 @@ private fun DatosFilterControls(
                                         }
                                     )
                                 }
-                                items(uiState.availableYears, key = { "year_$it" }) { year ->
+                                items(
+                                    items = uiState.availableYears,
+                                    key = { "year_$it" },
+                                    contentType = { "filter_chip" }
+                                ) { year ->
                                     FilterChip(
                                         selected = uiState.selectedYear == year,
                                         onClick = { onYearSelected(year) },
@@ -809,7 +817,7 @@ private fun DatosFilterControls(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                item(key = "month_all") {
+                                item(key = "month_all", contentType = "filter_chip") {
                                     FilterChip(
                                         selected = uiState.selectedMonth == null,
                                         onClick = { onMonthSelected(null) },
@@ -818,7 +826,11 @@ private fun DatosFilterControls(
                                         }
                                     )
                                 }
-                                items(uiState.availableMonths, key = { "month_$it" }) { month ->
+                                items(
+                                    items = uiState.availableMonths,
+                                    key = { "month_$it" },
+                                    contentType = { "filter_chip" }
+                                ) { month ->
                                     FilterChip(
                                         selected = uiState.selectedMonth == month,
                                         onClick = { onMonthSelected(month) },
@@ -840,7 +852,7 @@ private fun DatosFilterControls(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                item(key = "payer_all") {
+                                item(key = "payer_all", contentType = "filter_chip") {
                                     FilterChip(
                                         selected = uiState.selectedPayerEmail == null,
                                         onClick = { onPayerSelected(null) },
@@ -850,8 +862,9 @@ private fun DatosFilterControls(
                                     )
                                 }
                                 items(
-                                    uiState.availablePayers,
-                                    key = { (email, _) -> "payer_${email.lowercase()}" }
+                                    items = uiState.availablePayers,
+                                    key = { (email, _) -> "payer_${email.lowercase()}" },
+                                    contentType = { "filter_chip" }
                                 ) { (email, displayName) ->
                                     FilterChip(
                                         selected = uiState.selectedPayerEmail
@@ -874,7 +887,11 @@ private fun DatosFilterControls(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            items(DatosSortOrder.entries, key = { "sort_${it.name}" }) { order ->
+                            items(
+                                items = DatosSortOrder.entries,
+                                key = { "sort_${it.name}" },
+                                contentType = { "filter_chip" }
+                            ) { order ->
                                 FilterChip(
                                     selected = uiState.sortOrder == order,
                                     onClick = { onSortOrderSelected(order) },

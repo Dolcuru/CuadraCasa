@@ -1,6 +1,6 @@
 # CuadraCasa — Pendientes y Roadmap
 
-> Última actualización: 26 de diciembre de 2026 (lanzamiento **v2.5.1**, `versionCode = 23`).
+> Última actualización: 26 de diciembre de 2026 (lanzamiento **v2.5.2**, `versionCode = 24`).
 > Mantener este archivo actualizado al cerrar cada iteración; está referenciado desde [AGENTS.md](AGENTS.md).
 
 ---
@@ -65,6 +65,10 @@
   - Coroutines & DataStore: helpers `runCatchingCancellable` / `runCatchingNonFatal`, inyección de `@IoDispatcher` / `@DefaultDispatcher` (`DispatchersModule`), `safeData` + `.distinctUntilChanged()` en `PreferencesRepository`, `WidgetSnapshotDispatcher` con reintento tras fallo, limpieza del widget Glance (`CuadraCasaWidgetUpdater.clearSnapshot`) al cerrar sesión/reiniciar e I/O fuera del hilo principal en el widget.
   - Arquitectura y ViewModels: `ReauthCoordinator` + `AuthResolutionQueue` (eliminados callbacks de Activity en 9 ViewModels), eventos únicos sobre `Channel(Channel.BUFFERED)` en vez de `MutableSharedFlow()` sin buffer, extracción de `MainViewModel`, `CsvExportRepository`, `SheetsRowMapper`, `RecurringExpenseRepository` (desde `NuevoGastoViewModel`) y `ArchiveHistoryCoordinator` (desde `ConfiguracionViewModel`).
   - Compose & pruebas: orden de parámetros y `Modifier` en componentes clave, `rememberSaveable` / `rememberUpdatedState` en pantallas y snacks, sin `by lazy` en `UiState` y suite de tests de coroutines/repositorios con `kotlinx-coroutines-test` (`CoroutinesAndRepositoriesTest.kt`).
+- [x] **Auditoría integral Kotlin/ANR/Seguridad/R8/Compose/a11y (Pasada 3 — `v2.5.2`):**
+  - Integridad y rendimiento: guarda anti-duplicados (`Mutex` + lectura viva) en registro de cuentas fijas (`RecurringExpenseRepository` / `NuevoGastoViewModel`), prevención de envenenamiento de caché de separador de fórmulas en `SheetsRepository`, descarga de cálculos de `LiquidacionCalculator` / `ResumenCalculator` y limpieza de archivos de boletas fuera de `Dispatchers.Main`, debounce sin recorte al escribir datos de transferencia en `DividirCuentaViewModel`, endurecimiento de `MovimientosCsvExporter.escapeCell` y zona horaria `America/Santiago` en `DatosViewModel`.
+  - Seguridad, privacidad, Glance y R8: regla `-if class * extends GenericData` en `proguard-rules.pro` para R8 Full Mode, `safeLogSummary()` para evitar URLs/`spreadsheetId`/correos en logcat de release, limpieza de cachés `exports/` y `receipts/` al cerrar sesión/reiniciar o cancelar cámara, corrección de fallback obsoleto en `CuadraCasaWidget` tras cerrar sesión y endurecimiento de intents entrantes en `MainActivity`.
+  - Compose, a11y y Lint: 0 errores/warnings propios en Android Lint completo (`formatted="false"` en `strings.xml`), título de `Dividir cuenta` en `MainTopBar`, eliminación de clickables anidados en `PresupuestoScreen` y `ConfiguracionDialogs`, `Switch` accesibles (`.toggleable`) y `fontScale >= 1.35f` en `DividirCuentaSteps`, `SideEffect` con claves, `contentType`/`key` en `Lazy*` y `rememberSaveable` en diálogos/porcentajes.
 - [x] **Migración gradual de strings UI a `app/src/main/res/values/strings.xml` (4 fases):**
   - [x] **Fase 1 — Componentes compartidos y navegación:** base de recursos + `<plurals>` en `strings.xml`, `SignOutConfirmDialog`, `ManualEmailDialog`, `MovimientoCard`, `MainTopBar` y `CuadraCasaNavHost`.
   - [x] **Fase 2 — Onboarding y Modo Ejemplo:** `LoginScreen` (incl. `googleScopeDescriptionRes`), `CreateSpreadsheetScreen`, `LinkSpreadsheetScreen`, `DemoModeScreen` y `tools:locale="es"` + cantidades `many` en `<plurals>` de `strings.xml`.

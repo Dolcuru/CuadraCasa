@@ -12,6 +12,7 @@ import cl.cuadracasa.app.domain.model.LiquidacionData
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.PresupuestoItem
 import cl.cuadracasa.app.domain.model.TipoMovimiento
+import com.google.api.client.googleapis.json.GoogleJsonResponseException
 import com.google.api.services.sheets.v4.Sheets
 import com.google.api.services.sheets.v4.model.BatchUpdateValuesRequest
 import com.google.api.services.sheets.v4.model.ValueRange
@@ -261,18 +262,27 @@ class SheetsRepository @Inject constructor(
         bumpDataVersion()
     }
 
-    private fun resolveFormulaArgSeparator(sheets: Sheets, spreadsheetId: String): String =
-        spreadsheetArgSeparators.getOrPut(spreadsheetId) {
-            val locale = runCatching {
-                sheets.spreadsheets()
-                    .get(spreadsheetId)
-                    .setFields("properties.locale")
-                    .execute()
-                    .properties
-                    ?.locale
-            }.getOrNull()
-            formulaArgSeparatorForLocale(locale)
+    private fun resolveFormulaArgSeparator(sheets: Sheets, spreadsheetId: String): String {
+        spreadsheetArgSeparators[spreadsheetId]?.let { return it }
+        val locale = try {
+            sheets.spreadsheets()
+                .get(spreadsheetId)
+                .setFields("properties.locale")
+                .execute()
+                .properties
+                ?.locale
+        } catch (e: GoogleJsonResponseException) {
+            if (e.statusCode == 401) throw e
+            null
+        } catch (_: Exception) {
+            null
         }
+        val separator = formulaArgSeparatorForLocale(locale)
+        if (!locale.isNullOrBlank()) {
+            spreadsheetArgSeparators[spreadsheetId] = separator
+        }
+        return separator
+    }
 
     /**
      * Repara una sola vez por sesión las fórmulas en Presupuesto!D:F que presenten errores de

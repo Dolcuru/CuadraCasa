@@ -637,6 +637,7 @@ private fun ImportMovementRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clip(MaterialTheme.shapes.small)
                     .clickable(
                         enabled = canInteract,

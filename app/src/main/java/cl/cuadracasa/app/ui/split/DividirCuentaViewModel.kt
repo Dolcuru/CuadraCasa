@@ -24,7 +24,10 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -124,6 +127,7 @@ class DividirCuentaViewModel @Inject constructor(
     val events: Flow<DividirCuentaEvent> = _events.receiveAsFlow()
 
     private var transferInfoLoadedOnce = false
+    private var transferInfoSaveJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -153,17 +157,14 @@ class DividirCuentaViewModel @Inject constructor(
         }
         viewModelScope.launch {
             preferencesRepository.billSplitTransferInfoFlow.collect { info ->
-                _uiState.update { state ->
-                    val shouldEnable = if (!transferInfoLoadedOnce) {
-                        transferInfoLoadedOnce = true
-                        info.isNotBlank()
-                    } else {
-                        state.includeTransferInfo
+                if (!transferInfoLoadedOnce) {
+                    transferInfoLoadedOnce = true
+                    _uiState.update { state ->
+                        state.copy(
+                            transferInfo = info,
+                            includeTransferInfo = info.isNotBlank()
+                        )
                     }
-                    state.copy(
-                        transferInfo = info,
-                        includeTransferInfo = shouldEnable
-                    )
                 }
             }
         }
@@ -197,7 +198,12 @@ class DividirCuentaViewModel @Inject constructor(
     }
 
     fun startNewSplit() {
-        receiptImageAnalyzer.deleteShareableImage(_uiState.value.receiptShareUri)
+        val previousShareUri = _uiState.value.receiptShareUri
+        if (!previousShareUri.isNullOrBlank()) {
+            viewModelScope.launch {
+                receiptImageAnalyzer.deleteShareableImage(previousShareUri)
+            }
+        }
         val freshDraft = BillSplitDraft()
         _uiState.update { state ->
             state.copy(
@@ -217,7 +223,12 @@ class DividirCuentaViewModel @Inject constructor(
     }
 
     fun loadFromHistory(record: BillSplitRecord) {
-        receiptImageAnalyzer.deleteShareableImage(_uiState.value.receiptShareUri)
+        val previousShareUri = _uiState.value.receiptShareUri
+        if (!previousShareUri.isNullOrBlank()) {
+            viewModelScope.launch {
+                receiptImageAnalyzer.deleteShareableImage(previousShareUri)
+            }
+        }
         val draft = record.draft
         val calc = BillSplitCalculator.calculate(draft)
         val adjType = if (draft.adjustmentClp < 0L) {
@@ -673,8 +684,11 @@ class DividirCuentaViewModel @Inject constructor(
 
     fun onTransferInfoChanged(info: String) {
         val capped = info.take(MAX_TRANSFER_INFO)
+        transferInfoLoadedOnce = true
         _uiState.update { it.copy(transferInfo = capped) }
-        viewModelScope.launch {
+        transferInfoSaveJob?.cancel()
+        transferInfoSaveJob = viewModelScope.launch {
+            delay(TRANSFER_INFO_SAVE_DEBOUNCE)
             preferencesRepository.saveBillSplitTransferInfo(capped)
         }
     }
@@ -777,10 +791,11 @@ class DividirCuentaViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        receiptImageAnalyzer.deleteShareableImage(_uiState.value.receiptShareUri)
+        receiptImageAnalyzer.deleteShareableImageAsync(_uiState.value.receiptShareUri)
     }
 
     companion object {
+        private val TRANSFER_INFO_SAVE_DEBOUNCE = 300.milliseconds
         private const val MAX_CLP_DIGITS = 9
         private const val MAX_TITLE_LENGTH = 60
         private const val MAX_ITEM_NAME_LENGTH = 56

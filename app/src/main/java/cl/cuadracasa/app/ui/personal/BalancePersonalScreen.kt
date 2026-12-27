@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -76,7 +77,7 @@ fun BalancePersonalScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isExpanded = rememberIsExpandedWidth()
 
-    LaunchedEffect(Unit) {
+    SideEffect(Unit) {
         viewModel.refresh(force = false)
     }
 
@@ -121,7 +122,7 @@ fun BalancePersonalScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                item {
+                item(key = "personal_header", contentType = "header") {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -148,7 +149,8 @@ fun BalancePersonalScreen(
                             ) {
                                 items(
                                     items = uiState.members,
-                                    key = { "member_${it.email.lowercase()}" }
+                                    key = { "member_${it.email.lowercase()}" },
+                                    contentType = { "member_chip" }
                                 ) { member ->
                                     val selected = member.email.equals(
                                         data.personEmail,
@@ -176,7 +178,8 @@ fun BalancePersonalScreen(
                             ) {
                                 items(
                                     items = data.availableYears,
-                                    key = { "year_$it" }
+                                    key = { "year_$it" },
+                                    contentType = { "year_chip" }
                                 ) { year ->
                                     FilterChip(
                                         selected = data.selectedYear == year,
@@ -196,11 +199,13 @@ fun BalancePersonalScreen(
                 }
 
                 uiState.errorMessage?.let { error ->
-                    item { ErrorBannerCard(message = error) }
+                    item(key = "personal_error", contentType = "error_banner") {
+                        ErrorBannerCard(message = error)
+                    }
                 }
 
                 if (uiState.members.isEmpty() && !uiState.isLoading) {
-                    item {
+                    item(key = "personal_empty", contentType = "empty_card") {
                         EmptyPersonalBalanceCard(onNavigateToRegistrar = onNavigateToRegistrar)
                     }
                 } else {
@@ -305,7 +310,9 @@ fun BalancePersonalScreen(
                     }
                 }
 
-                item { Spacer(modifier = Modifier.height(16.dp)) }
+                item(key = "personal_bottom_spacer", contentType = "spacer") {
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
             }
         }
     }

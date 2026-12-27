@@ -37,7 +37,8 @@ internal object CuadraCasaWidgetPrefsKeys {
 }
 
 internal fun Preferences.toWidgetSnapshotOrNull(): CuadraCasaWidgetSnapshot? {
-    if (this[CuadraCasaWidgetPrefsKeys.HAS_DATA] != true) return null
+    val hasData = this[CuadraCasaWidgetPrefsKeys.HAS_DATA] ?: return null
+    if (!hasData) return CuadraCasaWidgetSnapshot()
     val balance = if (this[CuadraCasaWidgetPrefsKeys.HAS_BALANCE] == true) {
         this[CuadraCasaWidgetPrefsKeys.USER_BALANCE_CLP]
     } else {
@@ -206,6 +207,8 @@ class CuadraCasaWidgetUpdater @Inject constructor(
                 ) { prefs ->
                     prefs.toMutablePreferences().apply {
                         clear()
+                        // Marca borrado explícito para no caer en cachedFallback durante sesión activa
+                        this[CuadraCasaWidgetPrefsKeys.HAS_DATA] = false
                     }
                 }
                 widget.update(context, glanceId)

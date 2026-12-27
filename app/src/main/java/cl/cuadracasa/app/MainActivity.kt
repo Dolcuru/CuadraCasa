@@ -16,8 +16,8 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
 
-            DisposableEffect(darkTheme) {
+            SideEffect(darkTheme) {
                 val barStyle = if (darkTheme) {
                     SystemBarStyle.dark(Color.TRANSPARENT)
                 } else {
@@ -75,7 +75,6 @@ class MainActivity : ComponentActivity() {
                     statusBarStyle = barStyle,
                     navigationBarStyle = barStyle
                 )
-                onDispose {}
             }
 
             CuadraCasaTheme(darkTheme = darkTheme, dynamicColor = mainState.dynamicColor) {
@@ -360,7 +359,10 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
         if (intent.action == ACTION_SHORTCUT) {
-            val target = AppShortcutAction.fromExtra(intent.getStringExtra(EXTRA_SHORTCUT_TARGET))
+            val rawTarget = runCatching {
+                intent.getStringExtra(EXTRA_SHORTCUT_TARGET)
+            }.getOrNull()
+            val target = AppShortcutAction.fromExtra(rawTarget)
             if (target != null) {
                 mainViewModel.onShortcutAction(target)
             }
@@ -374,24 +376,31 @@ class MainActivity : ComponentActivity() {
         val mimeType = intent.type.orEmpty()
         when {
             mimeType == "text/plain" -> {
-                val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
-                val body = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
-                val combined = listOf(subject, body).filter { it.isNotBlank() }.joinToString(" ")
+                val combined = runCatching {
+                    val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+                    val body = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+                    listOf(subject, body)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ")
+                        .take(MAX_SHARED_TEXT_LENGTH)
+                }.getOrNull().orEmpty()
                 if (combined.isNotBlank()) {
                     mainViewModel.onSharedText(combined)
                 }
             }
 
             mimeType.startsWith("image/") || mimeType == "application/pdf" -> {
-                val sharedUri = IntentCompat.getParcelableExtra(
-                    intent,
-                    Intent.EXTRA_STREAM,
-                    Uri::class.java
-                ) ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                val sharedUri = runCatching {
+                    IntentCompat.getParcelableExtra(
+                        intent,
+                        Intent.EXTRA_STREAM,
+                        Uri::class.java
+                    ) ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                }.getOrNull()
                 if (
                     sharedUri != null &&
                     sharedUri.scheme == ContentResolver.SCHEME_CONTENT &&
-                    sharedUri.authority != "$packageName.fileprovider"
+                    !isSelfFileProviderUri(sharedUri)
                 ) {
                     mainViewModel.onSharedMediaUri(sharedUri)
                 }
@@ -399,8 +408,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun isSelfFileProviderUri(uri: Uri): Boolean {
+        if (uri.userInfo != null) return true
+        val authority = uri.authority?.substringAfter('@').orEmpty()
+        return authority.equals("$packageName.fileprovider", ignoreCase = true)
+    }
+
     companion object {
         private const val TAG = "MainActivity"
+        private const val MAX_SHARED_TEXT_LENGTH = 4_000
         internal const val ACTION_SHORTCUT = "cl.cuadracasa.app.ACTION_SHORTCUT"
         internal const val EXTRA_SHORTCUT_TARGET = "shortcut_target"
     }

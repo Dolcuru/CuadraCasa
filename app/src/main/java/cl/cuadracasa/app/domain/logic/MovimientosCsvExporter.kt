@@ -74,7 +74,12 @@ object MovimientosCsvExporter {
 
     internal fun escapeCell(raw: String): String {
         val cleaned = raw.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
-        val safe = if (cleaned.isNotEmpty() && cleaned[0] in formulaPrefixes) {
+        val firstNonWhitespace = cleaned.trimStart().firstOrNull()
+        val needsFormulaEscape = cleaned.isNotEmpty() && (
+            cleaned[0] in formulaPrefixes ||
+                (firstNonWhitespace != null && firstNonWhitespace in formulaPrefixes)
+            )
+        val safe = if (needsFormulaEscape) {
             "'$cleaned"
         } else {
             cleaned

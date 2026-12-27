@@ -213,75 +213,87 @@ internal fun HouseholdSourcesCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable(
-                            enabled = !isActive && canSwitch,
-                            onClickLabel = stringResource(
-                                R.string.settings_households_switch_a11y,
-                                house.nombre
-                            ),
-                            onClick = { onSelectHousehold(house) }
-                        )
-                        .semantics {
-                            stateDescription = if (isActive) stateActiveText else stateInactiveText
-                        }
-                        .padding(vertical = 8.dp),
+                        .defaultMinSize(minHeight = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        imageVector = if (isActive) {
-                            Icons.Default.CheckCircle
-                        } else {
-                            CuadraCasaIcons.RadioButtonUnchecked
-                        },
-                        contentDescription = null,
-                        tint = if (isActive) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = house.nombre,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (isActive) {
-                                    FontWeight.SemiBold
-                                } else {
-                                    FontWeight.Normal
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable(
+                                enabled = !isActive && canSwitch,
+                                onClickLabel = stringResource(
+                                    R.string.settings_households_switch_a11y,
+                                    house.nombre
+                                ),
+                                onClick = { onSelectHousehold(house) }
                             )
-                            if (isActive) {
-                                Text(
-                                    text = stringResource(R.string.recurring_status_active),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                            .semantics {
+                                stateDescription = if (isActive) {
+                                    stateActiveText
+                                } else {
+                                    stateInactiveText
+                                }
                             }
-                        }
-                        Text(
-                            text = stringResource(
-                                R.string.settings_households_sheet_id,
-                                HogarOrigen.shortSpreadsheetId(house.spreadsheetId)
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isActive) {
+                                Icons.Default.CheckCircle
+                            } else {
+                                CuadraCasaIcons.RadioButtonUnchecked
+                            },
+                            contentDescription = null,
+                            tint = if (isActive) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(22.dp)
                         )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = house.nombre,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (isActive) {
+                                        FontWeight.SemiBold
+                                    } else {
+                                        FontWeight.Normal
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (isActive) {
+                                    Text(
+                                        text = stringResource(R.string.recurring_status_active),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(
+                                    R.string.settings_households_sheet_id,
+                                    HogarOrigen.shortSpreadsheetId(house.spreadsheetId)
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     IconButton(
                         onClick = { onRenameHousehold(house) },

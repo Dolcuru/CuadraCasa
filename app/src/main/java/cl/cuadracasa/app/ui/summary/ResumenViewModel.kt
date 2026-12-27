@@ -28,6 +28,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class ResumenRemoteState(
     val sheetMovimientos: List<Movimiento> = emptyList(),
@@ -87,6 +89,7 @@ class ResumenViewModel @Inject constructor(
 
     private val refreshGate = RefreshGate()
     private var userPickedPeriod: Boolean = false
+    private var selectLast12MonthsJob: Job? = null
 
     private val pendingMovimientosState: StateFlow<List<Movimiento>> = pendingMovimientoDao
         .observePending()
@@ -168,15 +171,22 @@ class ResumenViewModel @Inject constructor(
                 .map { it.selectedResumenMonth }
                 .distinctUntilChanged()
                 .collect { month ->
-                    val current = periodSelection.value
-                    if (month.length == 7 &&
-                        (current.wholeYear || current.selectedMonth != month)
-                    ) {
-                        userPickedPeriod = true
-                        periodSelection.value = current.copy(
-                            selectedMonth = month,
-                            wholeYear = false
-                        )
+                    if (month.length == 7) {
+                        var changed = false
+                        periodSelection.update { current ->
+                            if (current.wholeYear || current.selectedMonth != month) {
+                                changed = true
+                                current.copy(
+                                    selectedMonth = month,
+                                    wholeYear = false
+                                )
+                            } else {
+                                current
+                            }
+                        }
+                        if (changed) {
+                            userPickedPeriod = true
+                        }
                     }
                 }
         }
@@ -185,6 +195,7 @@ class ResumenViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {
+                    selectLast12MonthsJob?.cancel()
                     userPickedPeriod = false
                     refreshGate.invalidate()
                     periodSelection.value = ResumenPeriodSelection()
@@ -198,33 +209,41 @@ class ResumenViewModel @Inject constructor(
 
     fun onSelectLast12Months() {
         userPickedPeriod = true
-        val currentMonth = DateTimeUtils.currentMonthSantiago()
-        val movs = ResumenCalculator.mergeMovimientos(
-            sheetMovimientos = remoteState.value.sheetMovimientos,
-            pendingMovimientos = pendingMovimientosState.value
-        )
-        val base = ResumenCalculator.calcular(
-            movimientos = movs,
-            presupuestoMesActual = emptyList(),
-            integrantes = emptyList()
-        )
-        val targetMonth = if (base.ingresosMesClp > 0L || base.gastosMesClp > 0L) {
-            currentMonth
-        } else {
-            ResumenCalculator.mostRecentActiveMonth(
-                movimientos = movs,
-                windowMonths = base.historial12Meses.map { it.mesAnio }
-            ) ?: currentMonth
+        selectLast12MonthsJob?.cancel()
+        val sheetMovimientos = remoteState.value.sheetMovimientos
+        val pendingMovimientos = pendingMovimientosState.value
+        selectLast12MonthsJob = viewModelScope.launch {
+            val currentMonth = DateTimeUtils.currentMonthSantiago()
+            val targetMonth = withContext(defaultDispatcher) {
+                val movs = ResumenCalculator.mergeMovimientos(
+                    sheetMovimientos = sheetMovimientos,
+                    pendingMovimientos = pendingMovimientos
+                )
+                val base = ResumenCalculator.calcular(
+                    movimientos = movs,
+                    presupuestoMesActual = emptyList(),
+                    integrantes = emptyList()
+                )
+                if (base.ingresosMesClp > 0L || base.gastosMesClp > 0L) {
+                    currentMonth
+                } else {
+                    ResumenCalculator.mostRecentActiveMonth(
+                        movimientos = movs,
+                        windowMonths = base.historial12Meses.map { it.mesAnio }
+                    ) ?: currentMonth
+                }
+            }
+            periodSelection.value = ResumenPeriodSelection(
+                selectedYear = null,
+                selectedMonth = targetMonth,
+                wholeYear = false
+            )
+            topBarStateRepository.selectResumenMonth(targetMonth)
         }
-        periodSelection.value = ResumenPeriodSelection(
-            selectedYear = null,
-            selectedMonth = targetMonth,
-            wholeYear = false
-        )
-        topBarStateRepository.selectResumenMonth(targetMonth)
     }
 
     fun onSelectYear(year: Int) {
+        selectLast12MonthsJob?.cancel()
         userPickedPeriod = true
         periodSelection.value = ResumenPeriodSelection(
             selectedYear = year,
@@ -235,14 +254,20 @@ class ResumenViewModel @Inject constructor(
     }
 
     fun onSelectWholeYear() {
-        val current = periodSelection.value
-        val year = current.selectedYear ?: return
+        selectLast12MonthsJob?.cancel()
+        var resolvedYear: Int? = null
+        periodSelection.update { current ->
+            val year = current.selectedYear ?: return@update current
+            resolvedYear = year
+            current.copy(wholeYear = true)
+        }
+        val year = resolvedYear ?: return
         userPickedPeriod = true
-        periodSelection.value = current.copy(wholeYear = true)
         topBarStateRepository.selectResumenMonth(year.toString())
     }
 
     fun onMonthSelected(mesAnio: String) {
+        selectLast12MonthsJob?.cancel()
         userPickedPeriod = true
         periodSelection.update {
             it.copy(selectedMonth = mesAnio, wholeYear = false)
@@ -310,24 +335,33 @@ class ResumenViewModel @Inject constructor(
                 // enfocar automáticamente el mes más reciente con actividad en los últimos 12 meses
                 if (!userPickedPeriod && periodSelection.value.selectedYear == null) {
                     val currentMonth = DateTimeUtils.currentMonthSantiago()
-                    val mergedForFocus = ResumenCalculator.mergeMovimientos(
-                        sheetMovimientos = movimientos,
-                        pendingMovimientos = pendingMovimientosState.value
-                    )
-                    val preview = ResumenCalculator.calcular(
-                        movimientos = mergedForFocus,
-                        presupuestoMesActual = emptyList(),
-                        integrantes = emptyList()
-                    )
-                    if (preview.ingresosMesClp == 0L && preview.gastosMesClp == 0L) {
-                        val latestActive = ResumenCalculator.mostRecentActiveMonth(
-                            movimientos = mergedForFocus,
-                            windowMonths = preview.historial12Meses.map { it.mesAnio }
+                    val pendingSnapshot = pendingMovimientosState.value
+                    val latestActive = withContext(defaultDispatcher) {
+                        val mergedForFocus = ResumenCalculator.mergeMovimientos(
+                            sheetMovimientos = movimientos,
+                            pendingMovimientos = pendingSnapshot
                         )
-                        if (latestActive != null && latestActive != currentMonth) {
-                            periodSelection.update {
-                                it.copy(selectedMonth = latestActive, wholeYear = false)
-                            }
+                        val preview = ResumenCalculator.calcular(
+                            movimientos = mergedForFocus,
+                            presupuestoMesActual = emptyList(),
+                            integrantes = emptyList()
+                        )
+                        if (preview.ingresosMesClp == 0L && preview.gastosMesClp == 0L) {
+                            ResumenCalculator.mostRecentActiveMonth(
+                                movimientos = mergedForFocus,
+                                windowMonths = preview.historial12Meses.map { it.mesAnio }
+                            )
+                        } else {
+                            null
+                        }
+                    }
+                    if (!userPickedPeriod &&
+                        periodSelection.value.selectedYear == null &&
+                        latestActive != null &&
+                        latestActive != currentMonth
+                    ) {
+                        periodSelection.update {
+                            it.copy(selectedMonth = latestActive, wholeYear = false)
                         }
                     }
                 }
