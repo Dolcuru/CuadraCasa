@@ -14,6 +14,8 @@ import cl.cuadracasa.app.domain.model.BillSplitPrefillScope
 import cl.cuadracasa.app.domain.model.ExtraDistributionMode
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
+import cl.cuadracasa.app.domain.model.ParsedReceiptDetailed
+import cl.cuadracasa.app.domain.model.ParsedReceiptItem
 import cl.cuadracasa.app.ui.split.DividirCuentaStep
 import cl.cuadracasa.app.ui.split.DividirCuentaUiState
 import org.junit.Assert.assertEquals
@@ -348,7 +350,7 @@ class BillSplitTest {
         assertEquals(27_200L, parsed?.totalClp)
         assertEquals(27_200L, parsed?.items?.sumOf { it.precioTotalClp })
 
-        assertEquals("Huachalomo", parsed?.items?.get(0)?.nombre)
+        assertEquals("Huachalomo (1,20 kg)", parsed?.items?.get(0)?.nombre)
         assertEquals("Ct pan hamburguesa", parsed?.items?.get(1)?.nombre)
         assertEquals(2, parsed?.items?.get(1)?.cantidad)
 
@@ -364,6 +366,119 @@ class BillSplitTest {
 
         assertEquals("Pepinillo", parsed?.items?.get(4)?.nombre)
         assertEquals("Quix 1.2lt", parsed?.items?.get(5)?.nombre)
+        assertTrue(ReceiptItemsParser.isReconciledWithTotal(parsed!!))
+    }
+
+    @Test
+    fun cencosudJumboOcrHandlesWeightMultipliersOffersAndSummaryDiscountWithoutDoubling() {
+        val sample = """
+            JUMBO.CL
+            NUMERO OP: 100000001
+            RUT 81.000.000-0
+            BOLETA ELECTRONICA N°10000001
+            SII VALPARAISO
+            CENCOSUD RETAIL S.A.
+            CALLE EJEMPLO 2901, LOC 4039
+            1,188 KG X $2.090
+            2401582024831 TOMATE LARGA VIDA 2.483
+            2 X $3. 290
+            7801620001643 BEBIDA SODA 3L 6.580
+            TMP OFERTA 2X4590 --1.990
+            0,190 KG X $5.990
+            2482894010439 AJI VERDE GRANEL 1.138
+            7803946001192 PEREJIL PAQUETE 1 790
+            0,914 KG X $1.990
+            2404029018196 CEBOLLAS GRANEL 1.819
+            2 X $15.890
+            7804671160086 COCTEL 1LT 24 S 31.780
+            TMP OFERTA 2X23990 -7.790
+            1,920 KG X $2.390
+            2493950045890 MARRAQUETA GDE KG 4.589
+            2 X $9.490
+            7801610993200 BEBIDA TRIPACK 3L 18.980
+            TMP OFERTA 6740 - C-5.500
+            2 X $7.990
+            8421328900216 LONGANIZA BRATWUR 15.980
+            7803946000942 CILANTRO BANDEJA 1.790
+            SUB TOTAL $ 85.929
+            DESCUENTOS $ 15.280
+            TOTAL $ 70.649
+            NETO $ 59.367
+            TOTAL IVA 19,00% $ 11.282
+            T. CREDITO $ 70.649
+            VUELTO 0
+            SALDO DE PUNTOS al 21-12-2026: 40000
+            Puntos Cencosud : 471
+            Extra Jumbo Prime : 470
+            FECHA HORA LOCAL CA TRX ID
+            23/12/26 10:28 1408 300 0464 750
+        """.trimIndent()
+
+        val parsed = ReceiptItemsParser.parseOcrItemsText(sample)
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals("Jumbo", parsed.comercio)
+        assertEquals("2026-12-23", parsed.fechaIso)
+        assertEquals(10, parsed.items.size)
+        assertEquals(70_649L, parsed.totalClp)
+        // El resumen DESCUENTOS $ 15.280 ya fue descontado por ítem -> no se duplica como global
+        assertEquals(null, parsed.descuentoClp)
+        assertEquals(70_649L, parsed.items.sumOf { it.precioTotalClp })
+        assertTrue(ReceiptItemsParser.isReconciledWithTotal(parsed))
+
+        // Productos pesados conservan peso en el nombre
+        assertEquals("Tomate larga vida (1,19 kg)", parsed.items[0].nombre)
+        assertEquals(2_483L, parsed.items[0].precioTotalClp)
+        assertEquals("Aji verde granel (0,19 kg)", parsed.items[2].nombre)
+        assertEquals("Cebollas granel (0,91 kg)", parsed.items[4].nombre)
+        assertEquals("Marraqueta gde kg (1,92 kg)", parsed.items[6].nombre)
+
+        // Productos con multiplicador previo + oferta por ítem (--, -, C-)
+        assertEquals("Bebida soda 3l", parsed.items[1].nombre)
+        assertEquals(2, parsed.items[1].cantidad)
+        assertEquals(4_590L, parsed.items[1].precioTotalClp)
+        assertEquals(1_990L, parsed.items[1].descuentoAplicadoClp)
+
+        assertEquals(2, parsed.items[5].cantidad)
+        assertEquals(23_990L, parsed.items[5].precioTotalClp)
+        assertEquals(7_790L, parsed.items[5].descuentoAplicadoClp)
+
+        assertEquals(2, parsed.items[7].cantidad)
+        assertEquals(13_480L, parsed.items[7].precioTotalClp)
+        assertEquals(5_500L, parsed.items[7].descuentoAplicadoClp)
+
+        assertEquals(2, parsed.items[8].cantidad)
+        assertEquals(15_980L, parsed.items[8].precioTotalClp)
+    }
+
+    @Test
+    fun chooseBestResultPrefersEngineWhoseItemsReconcileWithTotal() {
+        val exactOcr = ParsedReceiptDetailed(
+            comercio = "Jumbo",
+            fechaIso = "2026-12-23",
+            items = listOf(
+                ParsedReceiptItem(nombre = "Tomate (1,00 kg)", precioTotalClp = 2_000L),
+                ParsedReceiptItem(nombre = "Bebida", cantidad = 2, precioTotalClp = 4_500L)
+            ),
+            subtotalClp = 6_500L,
+            propinaClp = null,
+            descuentoClp = null,
+            totalClp = 6_500L,
+            engine = ReceiptEngine.LOCAL_OCR
+        )
+        val driftedGemini = exactOcr.copy(
+            items = listOf(
+                ParsedReceiptItem(nombre = "Tomate", precioTotalClp = 2_000L),
+                ParsedReceiptItem(nombre = "Bebida", cantidad = 2, precioTotalClp = 6_500L)
+            ),
+            engine = ReceiptEngine.GEMINI_NANO
+        )
+
+        val chosen = ReceiptItemsParser.chooseBestResult(
+            primary = driftedGemini,
+            secondary = exactOcr
+        )
+        assertEquals(ReceiptEngine.LOCAL_OCR, chosen?.engine)
     }
 
     @Test

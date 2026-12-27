@@ -1,6 +1,6 @@
 # CuadraCasa — Pendientes y Roadmap
 
-> Última actualización: 26 de diciembre de 2026 (lanzamiento **v2.5.2**, `versionCode = 24`).
+> Última actualización: 27 de diciembre de 2026 (lanzamiento **v2.5.3**, `versionCode = 25`).
 > Mantener este archivo actualizado al cerrar cada iteración; está referenciado desde [AGENTS.md](AGENTS.md).
 
 ---

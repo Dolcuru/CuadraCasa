@@ -99,6 +99,7 @@ object ReceiptTextParser {
         "SUB-TOTAL",
         "SUB TOTAL",
         "NETO",
+        "AFECTO",
         "EXENTO",
         "IVA",
         "I.V.A",
@@ -106,6 +107,7 @@ object ReceiptTextParser {
         "CAMBIO",
         "EFECTIVO",
         "DESCUENTO",
+        "DESCUENTOS",
         "AHORRO",
         "PUNTOS",
         "SALDO",
@@ -119,6 +121,7 @@ object ReceiptTextParser {
         "CANTIDAD",
         "UNIDADES",
         "ARTICULOS",
+        "ARTIC VEND",
         "ITEMS",
         "PROPINA SUGERIDA",
         "SUGERIDO"

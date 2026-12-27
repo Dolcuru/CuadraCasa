@@ -11,7 +11,8 @@ import kotlin.math.roundToLong
 
 /**
  * Parser puro (100% local, sin dependencias Android) para extraer ítems individuales,
- * descuentos por ítem, propina, descuentos globales y total de boletas chilenas
+ * pesos por kilo, multiplicadores de cantidad, descuentos por ítem, propina, descuentos globales
+ * y total de boletas chilenas (Cencosud/Jumbo/Santa Isabel, Walmart/Lider/Acuenta, restaurantes)
  * desde Gemini Nano o ML Kit OCR.
  */
 object ReceiptItemsParser {
@@ -21,6 +22,7 @@ object ReceiptItemsParser {
     private const val MAX_CLP_ITEM = 20_000_000L
     private const val MIN_CLP_ITEM = 50L
     private const val MAX_QUANTITY = 30
+    private const val RECONCILE_TOLERANCE_CLP = 10L
 
     private val COMBINING_MARKS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
     private val MULTI_SPACE_REGEX = Regex("\\s+")
@@ -31,12 +33,35 @@ object ReceiptItemsParser {
         "^(\\d{1,2})\\s*(?:[xX×*]|UN|U\\.?|UND)?\\s+(.+)$"
     )
     private val TRAILING_PRICE_REGEX = Regex(
-        """^(.*?)\s+(?:(-)\s*(?:\$|CLP)?\s*|(?:\$|CLP)\s*(-)?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d{2,7})\s*$""",
+        """^(.*?)\s+(?:(-{1,2})\s*(?:\$|CLP|[A-Z]-)?\s*|([A-Z]-)\s*|(?:\$|CLP)\s*(-{1,2})?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d{2,7})(-)?\s*$""",
         RegexOption.IGNORE_CASE
     )
     private val INLINE_QTY_MULTIPLIER_REGEX = Regex(
         """\b(\d{1,2})\s*[xX×]\s*\$?\s*(\d{1,3}(?:[.,]\d{3})+|\d{2,7})\b"""
     )
+
+    // Líneas auxiliares previas en boletas Cencosud/Jumbo/Santa Isabel:
+    // "1,188 KG X $2.090" o "0,190 KG X $5. 990" (OCR a veces inserta espacio tras el punto)
+    private val PRECEDING_WEIGHT_RATE_REGEX = Regex(
+        """^(\d{1,3}[.,]\s*\d{1,3})\s*(KG|KGS|GR|G|LT|L)\s*[xX×*]\s*\$?\s*(\d{1,3}(?:[.,]\s*\d{3})+|\d{2,7})\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Líneas auxiliares posteriores en boletas Walmart/Lider/Acuenta: "x 1.373 KG"
+    private val TRAILING_WEIGHT_ONLY_REGEX = Regex(
+        """^[xX×*]?\s*(\d{1,3}[.,]\s*\d{1,3})\s*(KG|KGS|GR|G)\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Líneas auxiliares previas de cantidad por precio unitario: "2 X $3.290", "2 X $3. 290"
+    private val PRECEDING_QTY_RATE_REGEX = Regex(
+        """^(\d{1,2})\s*(?:UN|U\.?|UND)?\s*[xX×*]\s*\$?\s*(\d{1,3}(?:[.,]\s*\d{3})+|\d{2,7})\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Línea puente de código en boletas Walmart ("CODIGO: 7803468002905")
+    private val BARCODE_HEADER_LINE_REGEX =
+        Regex("""^CODIGO\s*:?\s*\d{6,16}$""", RegexOption.IGNORE_CASE)
 
     // Códigos de barra EAN/PLU (continuos o partidos por espacio, con posible basura OCR corta delante)
     private val LEADING_BARCODE_WITH_JUNK_REGEX = Regex(
@@ -46,6 +71,8 @@ object ReceiptItemsParser {
     private val TRAILING_CURRENCY_NOISE_REGEX =
         Regex("""[\s$]+(?:CLP)?$""", RegexOption.IGNORE_CASE)
     private val MIXED_CASE_ARTIFACT_REGEX = Regex("""^[A-Z][a-z]+[A-Z][a-zA-Z]*$""")
+    private val WEIGHT_ALREADY_PRESENT_REGEX =
+        Regex("""\(\d+[.,]\d+\s*(?:kg|g|l)\)""", RegexOption.IGNORE_CASE)
 
     private val NON_ITEM_KEYWORDS = listOf(
         "TOTAL",
@@ -53,6 +80,7 @@ object ReceiptItemsParser {
         "SUB-TOTAL",
         "SUB TOTAL",
         "NETO",
+        "AFECTO",
         "EXENTO",
         "IVA",
         "I.V.A",
@@ -63,7 +91,9 @@ object ReceiptItemsParser {
         "EFECTIVO",
         "TARJETA",
         "TAR CREDITO",
+        "T. CREDITO",
         "TAR DEBITO",
+        "T. DEBITO",
         "DEBITO",
         "CREDITO",
         "TRANSBANK",
@@ -97,6 +127,12 @@ object ReceiptItemsParser {
         "GRACIAS",
         "DIRECCION",
         "SUCURSAL",
+        "LOC ",
+        "LOC.",
+        "LOCAL ",
+        "AV.",
+        "AVDA",
+        "CALLE ",
         "FONO",
         "TELEFONO",
         "CANTIDAD",
@@ -107,15 +143,19 @@ object ReceiptItemsParser {
         "ATENDIDO POR",
         "NUM OPER",
         "COD AUTO",
-        "NUMERO UNICO"
+        "NUMERO UNICO",
+        "EXTRA JUMBO"
     )
 
     private val TIP_KEYWORDS = listOf("PROPINA", "TIP", "SERVICIO SUGERIDO")
     private val ITEM_DISCOUNT_KEYWORDS = listOf(
+        "TMP OFERTA",
+        "TMP ",
         "RF LLEVE",
         "RF PRECIO",
         "PRECIO ANTES",
         "DESCUENTO",
+        "DESCUENTOS",
         "DESC.",
         "DESC ",
         "DTO",
@@ -217,12 +257,19 @@ object ReceiptItemsParser {
 
         val subtotalClp = readClpField(root, "subtotal")
         val propinaClp = readClpField(root, "propina")?.coerceAtLeast(0L)
-        val descuentoClp = readClpField(root, "descuento")?.let(::abs)
+        val rawRootDiscount = readClpField(root, "descuento")?.let(::abs)?.takeIf { it > 0L }
         val totalClp = readClpField(root, "total")
             ?: readClpField(root, "monto")
             ?: items.sumOf { it.precioTotalClp }.takeIf { it > 0L }
 
         if (items.isEmpty() && (totalClp == null || totalClp <= 0L)) return null
+
+        val resolvedGlobalDiscount = reconcileGlobalDiscount(
+            items = items,
+            footerDiscountClp = rawRootDiscount,
+            tipClp = propinaClp ?: 0L,
+            summaryTotalClp = totalClp
+        )
 
         return ParsedReceiptDetailed(
             comercio = comercio,
@@ -230,7 +277,7 @@ object ReceiptItemsParser {
             items = items,
             subtotalClp = subtotalClp,
             propinaClp = propinaClp,
-            descuentoClp = descuentoClp,
+            descuentoClp = resolvedGlobalDiscount,
             totalClp = totalClp,
             engine = ReceiptEngine.GEMINI_NANO
         )
@@ -251,9 +298,11 @@ object ReceiptItemsParser {
             ?.roundToLong()
 
         var propinaClp: Long? = null
-        var globalDescuentoClp: Long? = null
+        var footerDiscountClp: Long? = null
         var subtotalClp: Long? = null
         var reachedTotalsSection = false
+        var pendingWeightLabel: String? = null
+        var pendingQty: Int? = null
         val items = mutableListOf<ParsedReceiptItem>()
 
         for (line in lines) {
@@ -264,11 +313,60 @@ object ReceiptItemsParser {
                 if (amount != null && amount in MIN_CLP_ITEM..MAX_CLP_ITEM) {
                     propinaClp = amount
                 }
+                pendingWeightLabel = null
+                pendingQty = null
                 continue
             }
 
             if (items.isNotEmpty() && TOTALS_BOUNDARY_KEYWORDS.any { normalized.contains(it) }) {
                 reachedTotalsSection = true
+                pendingWeightLabel = null
+                pendingQty = null
+            }
+
+            // 1. Líneas de peso o multiplicador previas (Jumbo/Cencosud) o posteriores (Walmart/Acuenta)
+            if (!reachedTotalsSection) {
+                val precedingWeight = PRECEDING_WEIGHT_RATE_REGEX.matchEntire(line)
+                if (precedingWeight != null) {
+                    pendingWeightLabel = formatWeightLabel(
+                        rawQuantity = precedingWeight.groupValues[1],
+                        rawUnit = precedingWeight.groupValues[2]
+                    )
+                    pendingQty = null
+                    continue
+                }
+
+                val precedingQty = PRECEDING_QTY_RATE_REGEX.matchEntire(line)
+                if (precedingQty != null) {
+                    val qty = precedingQty.groupValues[1].toIntOrNull()
+                    if (qty != null && qty in 1..MAX_QUANTITY) {
+                        pendingQty = qty
+                    }
+                    pendingWeightLabel = null
+                    continue
+                }
+
+                val trailingWeight = TRAILING_WEIGHT_ONLY_REGEX.matchEntire(line)
+                if (trailingWeight != null) {
+                    if (items.isNotEmpty()) {
+                        val weightLabel = formatWeightLabel(
+                            rawQuantity = trailingWeight.groupValues[1],
+                            rawUnit = trailingWeight.groupValues[2]
+                        )
+                        if (weightLabel != null) {
+                            val lastIdx = items.lastIndex
+                            val prev = items[lastIdx]
+                            items[lastIdx] = prev.copy(
+                                nombre = appendWeightToName(prev.nombre, weightLabel)
+                            )
+                        }
+                    }
+                    continue
+                }
+
+                if (BARCODE_HEADER_LINE_REGEX.matches(normalized)) {
+                    continue
+                }
             }
 
             val trailing = extractTrailingClp(line)
@@ -287,9 +385,11 @@ object ReceiptItemsParser {
                             descuentoAplicadoClp = prev.descuentoAplicadoClp + applied
                         )
                     } else {
-                        globalDescuentoClp = (globalDescuentoClp ?: 0L) + discountAmount
+                        footerDiscountClp = (footerDiscountClp ?: 0L) + discountAmount
                     }
                 }
+                pendingWeightLabel = null
+                pendingQty = null
                 continue
             }
 
@@ -303,18 +403,43 @@ object ReceiptItemsParser {
                 continue
             }
 
-            if (reachedTotalsSection || isNonItemLine(normalized, line)) continue
-
-            parseItemLine(line)?.let { parsedItem ->
-                if (summaryTotalClp == null || parsedItem.precioTotalClp <= summaryTotalClp) {
-                    items += parsedItem
-                }
+            if (reachedTotalsSection || isNonItemLine(normalized, line)) {
+                pendingWeightLabel = null
+                pendingQty = null
+                continue
             }
+
+            val parsedItem = parseItemLine(line)
+            if (parsedItem != null &&
+                (summaryTotalClp == null || parsedItem.precioTotalClp <= summaryTotalClp)
+            ) {
+                val enrichedName = pendingWeightLabel?.let { label ->
+                    appendWeightToName(parsedItem.nombre, label)
+                } ?: parsedItem.nombre
+                val enrichedQty = if (parsedItem.cantidad == 1 && pendingQty != null) {
+                    pendingQty
+                } else {
+                    parsedItem.cantidad
+                }
+                items += parsedItem.copy(
+                    nombre = enrichedName,
+                    cantidad = enrichedQty
+                )
+            }
+            pendingWeightLabel = null
+            pendingQty = null
         }
 
         val itemsSum = items.sumOf { it.precioTotalClp }
         val resolvedTotal = summaryTotalClp ?: itemsSum.takeIf { it > 0L }
         if (items.isEmpty() && (resolvedTotal == null || resolvedTotal <= 0L)) return null
+
+        val resolvedGlobalDiscount = reconcileGlobalDiscount(
+            items = items,
+            footerDiscountClp = footerDiscountClp,
+            tipClp = propinaClp ?: 0L,
+            summaryTotalClp = resolvedTotal
+        )
 
         val comercio = resolveMerchantName(lines, summary?.descripcion)
 
@@ -324,10 +449,113 @@ object ReceiptItemsParser {
             items = items,
             subtotalClp = subtotalClp ?: itemsSum.takeIf { it > 0L },
             propinaClp = propinaClp,
-            descuentoClp = globalDescuentoClp,
+            descuentoClp = resolvedGlobalDiscount,
             totalClp = resolvedTotal,
             engine = ReceiptEngine.LOCAL_OCR
         )
+    }
+
+    /**
+     * Evalúa si los ítems extraídos + propina - descuento global cuadran con el total impreso.
+     */
+    internal fun isReconciledWithTotal(parsed: ParsedReceiptDetailed): Boolean {
+        val total = parsed.totalClp ?: return false
+        if (total <= 0L || parsed.items.isEmpty()) return false
+        val computed = parsed.items.sumOf { it.precioTotalClp } +
+            (parsed.propinaClp ?: 0L) -
+            (parsed.descuentoClp ?: 0L)
+        return abs(computed - total) <= RECONCILE_TOLERANCE_CLP
+    }
+
+    /**
+     * Elige automáticamente el mejor resultado entre OCR local y Gemini Nano priorizando
+     * el motor cuyos ítems cuadren exactamente con el TOTAL impreso de la boleta.
+     */
+    internal fun chooseBestResult(
+        primary: ParsedReceiptDetailed?,
+        secondary: ParsedReceiptDetailed?
+    ): ParsedReceiptDetailed? {
+        if (primary == null) return secondary
+        if (secondary == null) return primary
+        if (primary.items.isEmpty() && secondary.items.isNotEmpty()) return secondary
+        if (secondary.items.isEmpty() && primary.items.isNotEmpty()) return primary
+
+        val primaryReconciled = isReconciledWithTotal(primary)
+        val secondaryReconciled = isReconciledWithTotal(secondary)
+        return when {
+            primaryReconciled && !secondaryReconciled -> primary
+
+            secondaryReconciled && !primaryReconciled -> secondary
+
+            else -> {
+                val primaryDiff = reconciliationDiff(primary)
+                val secondaryDiff = reconciliationDiff(secondary)
+                if (secondaryDiff < primaryDiff) secondary else primary
+            }
+        }
+    }
+
+    private fun reconciliationDiff(parsed: ParsedReceiptDetailed): Long {
+        val total = parsed.totalClp ?: return Long.MAX_VALUE
+        if (parsed.items.isEmpty()) return Long.MAX_VALUE
+        val computed = parsed.items.sumOf { it.precioTotalClp } +
+            (parsed.propinaClp ?: 0L) -
+            (parsed.descuentoClp ?: 0L)
+        return abs(computed - total)
+    }
+
+    private fun reconcileGlobalDiscount(
+        items: List<ParsedReceiptItem>,
+        footerDiscountClp: Long?,
+        tipClp: Long,
+        summaryTotalClp: Long?
+    ): Long? {
+        if (footerDiscountClp == null || footerDiscountClp <= 0L) return null
+        val itemsNetSum = items.sumOf { it.precioTotalClp }
+        val appliedItemDiscounts = items.sumOf { it.descuentoAplicadoClp }
+
+        // Si ítems netos + propina ya igualan al total impreso (ej. Jumbo: $70.649 == $70.649),
+        // el descuento del pie es solo el resumen de las ofertas ya restadas por ítem.
+        if (summaryTotalClp != null &&
+            abs((itemsNetSum + tipClp) - summaryTotalClp) <= RECONCILE_TOLERANCE_CLP
+        ) {
+            return null
+        }
+
+        // Si además del descuento por ítem hubo un descuento global extra, conservar solo la diferencia.
+        return if (appliedItemDiscounts > 0L) {
+            (footerDiscountClp - appliedItemDiscounts).takeIf { it > 0L }
+        } else {
+            footerDiscountClp
+        }
+    }
+
+    private fun formatWeightLabel(rawQuantity: String, rawUnit: String): String? {
+        val value = rawQuantity.replace(" ", "").replace(",", ".").toDoubleOrNull() ?: return null
+        if (!value.isFinite() || value <= 0.0) return null
+        val unitUpper = rawUnit.uppercase(Locale.ROOT)
+        return when (unitUpper) {
+            "KG", "KGS" -> {
+                val formatted = String.format(Locale.forLanguageTag("es-CL"), "%.2f", value)
+                "$formatted kg"
+            }
+
+            "GR", "G" -> "${value.roundToLong()} g"
+
+            "LT", "L" -> {
+                val formatted = String.format(Locale.forLanguageTag("es-CL"), "%.2f", value)
+                "$formatted l"
+            }
+
+            else -> null
+        }
+    }
+
+    private fun appendWeightToName(name: String, weightLabel: String): String {
+        if (WEIGHT_ALREADY_PRESENT_REGEX.containsMatchIn(name)) return name
+        val suffix = " ($weightLabel)"
+        val maxBase = (MAX_ITEM_NAME_LENGTH - suffix.length).coerceAtLeast(8)
+        return name.take(maxBase).trimEnd() + suffix
     }
 
     private fun resolveMerchantName(lines: List<String>, summaryMerchant: String?): String {
@@ -357,8 +585,11 @@ object ReceiptItemsParser {
     private fun parseItemLine(line: String): ParsedReceiptItem? {
         val match = TRAILING_PRICE_REGEX.matchEntire(line.trim()) ?: return null
         val leftPart = match.groupValues[1].trim()
-        val isNegative = match.groupValues[2] == "-" || match.groupValues[3] == "-"
-        val priceClp = parseClpToken(match.groupValues[4]) ?: return null
+        val isNegative = match.groupValues[2].isNotEmpty() ||
+            match.groupValues[3].isNotEmpty() ||
+            match.groupValues[4].isNotEmpty() ||
+            match.groupValues[6].isNotEmpty()
+        val priceClp = parseClpToken(match.groupValues[5]) ?: return null
 
         if (isNegative) return null
         if (priceClp !in MIN_CLP_ITEM..MAX_CLP_ITEM) return null
@@ -390,7 +621,7 @@ object ReceiptItemsParser {
         // Quitar precio unitario suelto al final del nombre (ej. "Pisco Sour 5.990" antes de "11.980")
         val trailingUnit = TRAILING_PRICE_REGEX.matchEntire(workingLeft)
         if (trailingUnit != null && LETTERS_REGEX.containsMatchIn(trailingUnit.groupValues[1])) {
-            val unitVal = parseClpToken(trailingUnit.groupValues[4])
+            val unitVal = parseClpToken(trailingUnit.groupValues[5])
             if (unitVal != null && unitVal > 0L &&
                 (unitVal == priceClp || unitVal * quantity == priceClp)
             ) {
@@ -410,8 +641,11 @@ object ReceiptItemsParser {
 
     private fun extractTrailingClp(line: String): Pair<Long, Boolean>? {
         val match = TRAILING_PRICE_REGEX.matchEntire(line.trim()) ?: return null
-        val isNegative = match.groupValues[2] == "-" || match.groupValues[3] == "-"
-        val amount = parseClpToken(match.groupValues[4]) ?: return null
+        val isNegative = match.groupValues[2].isNotEmpty() ||
+            match.groupValues[3].isNotEmpty() ||
+            match.groupValues[4].isNotEmpty() ||
+            match.groupValues[6].isNotEmpty()
+        val amount = parseClpToken(match.groupValues[5]) ?: return null
         return amount to isNegative
     }
 

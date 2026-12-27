@@ -144,18 +144,21 @@ class ReceiptImageAnalyzer @Inject constructor(
     private suspend fun analyzeImageItems(imageUri: Uri): ReceiptItemsScanResult? {
         val bitmap = decodeScaledBitmap(imageUri) ?: return null
         return try {
-            val geminiResult = tryGeminiNanoItems(bitmap)
-            val parsed = if (geminiResult != null && geminiResult.items.isNotEmpty()) {
-                geminiResult
-            } else {
-                val ocrText = recognizeBitmapText(bitmap)
-                val ocrResult = ocrText?.let(ReceiptItemsParser::parseOcrItemsText)
-                when {
-                    ocrResult != null && ocrResult.items.isNotEmpty() -> ocrResult
-                    geminiResult != null -> geminiResult
-                    else -> ocrResult
-                }
-            } ?: return null
+            // OCR local corre primero (~150 ms) y reconcilia exactamente boletas de supermercado;
+            // si no cuadra con el TOTAL impreso o no extrajo ítems, consulta Gemini Nano y elige
+            // automáticamente el resultado más exacto.
+            val ocrText = recognizeBitmapText(bitmap)
+            val ocrResult = ocrText?.let(ReceiptItemsParser::parseOcrItemsText)
+            val parsed =
+                if (ocrResult != null && ReceiptItemsParser.isReconciledWithTotal(ocrResult)) {
+                    ocrResult
+                } else {
+                    val geminiResult = tryGeminiNanoItems(bitmap)
+                    ReceiptItemsParser.chooseBestResult(
+                        primary = ocrResult,
+                        secondary = geminiResult
+                    )
+                } ?: return null
 
             val shareUri = saveShareableReceiptBitmap(bitmap)
             ReceiptItemsScanResult(parsed = parsed, shareableImageUri = shareUri)
@@ -220,7 +223,9 @@ class ReceiptImageAnalyzer @Inject constructor(
                 val ocrParsed = combinedText
                     .takeIf { it.isNotBlank() }
                     ?.let(ReceiptItemsParser::parseOcrItemsText)
-                val parsed = if (ocrParsed != null && ocrParsed.items.isNotEmpty()) {
+                val parsed = if (ocrParsed != null &&
+                    ReceiptItemsParser.isReconciledWithTotal(ocrParsed)
+                ) {
                     ocrParsed
                 } else {
                     val fallbackBitmap = firstPageFallbackBitmap
@@ -229,7 +234,10 @@ class ReceiptImageAnalyzer @Inject constructor(
                     } else {
                         null
                     }
-                    geminiParsed ?: ocrParsed
+                    ReceiptItemsParser.chooseBestResult(
+                        primary = ocrParsed,
+                        secondary = geminiParsed
+                    )
                 } ?: return null
 
                 val shareUri = firstPageFallbackBitmap?.let(::saveShareableReceiptBitmap)
@@ -627,10 +635,14 @@ class ReceiptImageAnalyzer @Inject constructor(
             "\"subtotal\":14970,\"propina\":1497,\"descuento\":0,\"total\":16467}\n" +
             "Reglas: montos enteros en CLP sin puntos ni simbolo $. " +
             "Quita codigos de barra EAN/PLU y simbolos $ del nombre de cada producto. " +
-            "Si una linea negativa o promo (ej. RF Lleve, Precio Antes Ahora) aparece debajo " +
-            "de un producto, restala directo al precio de ese producto y pon el monto en su " +
-            "campo descuento; deja el descuento raiz solo para descuentos globales al final. " +
-            "No incluyas IVA, neto, vuelto ni propina dentro de items."
+            "Las lineas de precio por kilo (ej. 1,188 KG X $2.090) o multiplicador " +
+            "(ej. 2 X $3.290) NO son productos aparte: agrega el peso al nombre del producto " +
+            "(ej. Tomate (1,19 kg)) o la cantidad al producto siguiente y usa el precio final " +
+            "de la linea. Si una oferta/promo negativa (ej. TMP OFERTA --1.990, C-5.500, " +
+            "RF Lleve, Precio Antes Ahora) aparece debajo de un producto, restala directo al " +
+            "precio de ese producto y pon ese monto en su descuento; NO repitas esos descuentos " +
+            "en el descuento raiz si ya fueron restados en cada item. " +
+            "No incluyas IVA, neto, vuelto, puntos ni propina dentro de items."
 
     companion object {
         const val RECEIPTS_CACHE_DIR = "receipts"
