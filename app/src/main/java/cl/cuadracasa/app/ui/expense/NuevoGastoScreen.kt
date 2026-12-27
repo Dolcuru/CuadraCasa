@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -481,7 +482,12 @@ fun NuevoGastoScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f)
                             )
-                            TextButton(onClick = viewModel::openManualEmailDialog) {
+                            TextButton(
+                                onClick = viewModel::openManualEmailDialog,
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            ) {
                                 Text(stringResource(R.string.expense_enter_action))
                             }
                         }
@@ -706,14 +712,11 @@ fun NuevoGastoScreen(
                     }
                 }
 
-                // Encabezado compacto: Pagado por + selector de Fecha en la misma fila
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                // Encabezado compacto: Pagado por + selector de Fecha (apila en fontScale >= 1.35x)
+                val stackPayerAndDate = LocalDensity.current.fontScale >= 1.35f
+                val payerHeader: @Composable (Modifier) -> Unit = { mod ->
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = mod,
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -745,12 +748,13 @@ fun NuevoGastoScreen(
                             }
                         }
                     }
-
+                }
+                val datePillButton: @Composable (Modifier) -> Unit = { mod ->
                     FilledTonalButton(
                         onClick = { showDatePicker = true },
                         shape = MaterialTheme.shapes.medium,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = mod.heightIn(min = 48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.DateRange,
@@ -763,6 +767,24 @@ fun NuevoGastoScreen(
                             text = uiState.fechaIso,
                             style = MaterialTheme.typography.labelLarge
                         )
+                    }
+                }
+                if (stackPayerAndDate) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        payerHeader(Modifier.fillMaxWidth())
+                        datePillButton(Modifier)
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        payerHeader(Modifier.weight(1f))
+                        datePillButton(Modifier)
                     }
                 }
 
@@ -979,22 +1001,40 @@ fun NuevoGastoScreen(
                     KeyboardType.Decimal
                 }
                 if (uiState.isMultiRecipientTransfer) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.common_currency),
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics { heading() }
-                        )
-                        CurrencyToggleRow(
-                            selected = uiState.moneda,
-                            onSelected = viewModel::onMonedaSelected
-                        )
+                    val stackCurrencyHeader = LocalDensity.current.fontScale >= 1.35f
+                    if (stackCurrencyHeader) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.common_currency),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            CurrencyToggleRow(
+                                selected = uiState.moneda,
+                                onSelected = viewModel::onMonedaSelected
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.common_currency),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics { heading() }
+                            )
+                            CurrencyToggleRow(
+                                selected = uiState.moneda,
+                                onSelected = viewModel::onMonedaSelected
+                            )
+                        }
                     }
                     MultiRecipientTransferCard(
                         moneda = uiState.moneda,
@@ -1249,73 +1289,112 @@ fun NuevoGastoScreen(
                 tonalElevation = 0.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val stackBottomBar = LocalDensity.current.fontScale >= 1.35f
+                val showSaveTemplate = !isIngreso && !isTransferencia &&
+                    uiState.descripcion.isNotBlank() &&
+                    uiState.montoOriginalParsed > 0.0
+                val totalPreviewContent: @Composable (Modifier) -> Unit = { mod ->
+                    Column(modifier = mod) {
+                        Text(
+                            text = totalCaption,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (usePositiveTotal) {
+                                "+${ValidationUtils.formatClp(uiState.montoClpPreview)}"
+                            } else {
+                                ValidationUtils.formatClp(uiState.montoClpPreview)
+                            },
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = totalTextColor
+                        )
+                    }
+                }
+                val saveButton: @Composable (Modifier) -> Unit = { mod ->
+                    Button(
+                        onClick = viewModel::guardarGasto,
+                        enabled = !uiState.isSaving && uiState.userEmail.isNotBlank(),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = mod.heightIn(min = 48.dp)
+                    ) {
+                        if (uiState.isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .semantics {
+                                        contentDescription = savingMovementA11y
+                                    },
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Text(
+                                text = ctaLabel,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = totalCaption,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = if (usePositiveTotal) {
-                                    "+${ValidationUtils.formatClp(uiState.montoClpPreview)}"
-                                } else {
-                                    ValidationUtils.formatClp(uiState.montoClpPreview)
-                                },
-                                style = MaterialTheme.typography.headlineSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = totalTextColor
-                            )
-                        }
-                        if (!isIngreso && !isTransferencia &&
-                            uiState.descripcion.isNotBlank() &&
-                            uiState.montoOriginalParsed > 0.0
+                    if (stackBottomBar) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            IconButton(
-                                onClick = viewModel::saveCurrentAsTemplate,
-                                modifier = Modifier.size(48.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = CuadraCasaIcons.BookmarkAdd,
-                                    contentDescription = stringResource(
-                                        R.string.expense_save_template_a11y
-                                    ),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
+                                totalPreviewContent(Modifier.weight(1f))
+                                if (showSaveTemplate) {
+                                    IconButton(
+                                        onClick = viewModel::saveCurrentAsTemplate,
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = CuadraCasaIcons.BookmarkAdd,
+                                            contentDescription = stringResource(
+                                                R.string.expense_save_template_a11y
+                                            ),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                             }
+                            saveButton(Modifier.fillMaxWidth())
                         }
-                        Button(
-                            onClick = viewModel::guardarGasto,
-                            enabled = !uiState.isSaving && uiState.userEmail.isNotBlank(),
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.heightIn(min = 48.dp)
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (uiState.isSaving) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .semantics {
-                                            contentDescription = savingMovementA11y
-                                        },
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            } else {
-                                Text(
-                                    text = ctaLabel,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            totalPreviewContent(Modifier.weight(1f))
+                            if (showSaveTemplate) {
+                                IconButton(
+                                    onClick = viewModel::saveCurrentAsTemplate,
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = CuadraCasaIcons.BookmarkAdd,
+                                        contentDescription = stringResource(
+                                            R.string.expense_save_template_a11y
+                                        ),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
+                            saveButton(Modifier)
                         }
                     }
                 }
@@ -1356,6 +1435,7 @@ internal fun ReceiptSourceBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),

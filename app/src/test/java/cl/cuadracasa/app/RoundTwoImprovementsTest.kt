@@ -153,7 +153,7 @@ class RoundTwoImprovementsTest {
         val stateAll = DatosUiState(
             pendingMovimientos = listOf(decGasto),
             syncedMovimientos = listOf(decIngreso, novGasto)
-        )
+        ).withDerived()
         assertEquals(listOf("2026-12", "2026-11"), stateAll.availableMonths)
         assertEquals(3, stateAll.filteredCount)
         assertEquals(94_500L, stateAll.filteredGastosClp)
@@ -164,7 +164,7 @@ class RoundTwoImprovementsTest {
             selectedMonth = "2026-12",
             selectedFilter = MovimientoFilter.GASTOS,
             searchQuery = "Supermercado"
-        )
+        ).withDerived()
         assertTrue(stateDecGastos.hasActiveFilters)
         assertEquals(1, stateDecGastos.filteredCount)
         assertEquals(53_000L, stateDecGastos.filteredGastosClp)
@@ -176,7 +176,7 @@ class RoundTwoImprovementsTest {
         val stateWithOverlap = DatosUiState(
             pendingMovimientos = listOf(decGasto.copy(idUuid = "abc-1")),
             syncedMovimientos = listOf(syncedCopy.copy(idUuid = "ABC-1"), novGasto)
-        )
+        ).withDerived()
         assertEquals(0, stateWithOverlap.filteredPending.size)
         assertEquals(2, stateWithOverlap.filteredCount)
         assertEquals(94_500L, stateWithOverlap.filteredGastosClp)

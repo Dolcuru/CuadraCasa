@@ -15,7 +15,20 @@ import javax.inject.Singleton
 
 @Singleton
 class SyncScheduler @Inject constructor(@param:ApplicationContext private val context: Context) {
+    /**
+     * Encola sincronización evitando encadenar múltiples ejecuciones idénticas cuando se
+     * guardan varios movimientos sin conexión (`KEEP`). Si un worker ya está en curso y
+     * llegan nuevos pendientes, este mismo encola la continuación con [enqueueFollowUpSync].
+     */
     fun enqueueSync() {
+        enqueue(ExistingWorkPolicy.KEEP)
+    }
+
+    internal fun enqueueFollowUpSync() {
+        enqueue(ExistingWorkPolicy.APPEND_OR_REPLACE)
+    }
+
+    private fun enqueue(policy: ExistingWorkPolicy) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
@@ -27,7 +40,7 @@ class SyncScheduler @Inject constructor(@param:ApplicationContext private val co
 
         WorkManager.getInstance(context).enqueueUniqueWork(
             Constants.SYNC_UNIQUE_WORK_NAME,
-            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            policy,
             request
         )
     }

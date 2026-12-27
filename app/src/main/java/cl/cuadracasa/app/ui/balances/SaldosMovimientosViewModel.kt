@@ -24,6 +24,8 @@ import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.domain.model.TransferenciaSugerida
 import cl.cuadracasa.app.ui.common.RefreshGate
+import cl.cuadracasa.app.ui.common.buildTransferRecipientNamesMap
+import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import cl.cuadracasa.app.ui.components.buildStableMovimientoKeys
@@ -39,11 +41,15 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,6 +64,19 @@ enum class MovimientoFilter(val label: String) {
 internal fun settlementKey(deudor: String, acreedor: String, montoClp: Long): String =
     "${deudor.trim().lowercase()}->${acreedor.trim().lowercase()}:$montoClp"
 
+private data class SaldosRemoteState(
+    val isLoading: Boolean = false,
+    val isSettling: Boolean = false,
+    val isApplyingEqualSplitFallback: Boolean = false,
+    val liquidacion: LiquidacionData = LiquidacionData(emptyList(), emptyList()),
+    val movimientos: List<Movimiento> = emptyList(),
+    val memberNamesByEmail: Map<String, String> = emptyMap(),
+    val transferRecipientsByKey: Map<String, String> = emptyMap(),
+    val activeMembersCount: Int = 0,
+    val missingEqualSplitCount: Int = 0,
+    val errorMessage: String? = null
+)
+
 data class SaldosMovimientosUiState(
     val isLoading: Boolean = false,
     val isSettling: Boolean = false,
@@ -66,36 +85,15 @@ data class SaldosMovimientosUiState(
     val movimientos: List<Movimiento> = emptyList(),
     val selectedFilter: MovimientoFilter = MovimientoFilter.TODOS,
     val memberNamesByEmail: Map<String, String> = emptyMap(),
+    val transferRecipientsByKey: Map<String, String> = emptyMap(),
     val activeMembersCount: Int = 0,
     val missingEqualSplitCount: Int = 0,
     val pendingSettlementKeys: Set<String> = emptySet(),
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val filteredMovimientos: List<Movimiento> = emptyList(),
+    val filteredMovimientoKeys: List<String> = emptyList(),
+    val actionableTransfers: List<TransferenciaSugerida> = emptyList()
 ) {
-    val filteredMovimientos: List<Movimiento> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        when (selectedFilter) {
-            MovimientoFilter.TODOS -> movimientos
-
-            MovimientoFilter.GASTOS -> movimientos.filter {
-                it.tipoMovimiento == TipoMovimiento.GASTO
-            }
-
-            MovimientoFilter.INGRESOS -> movimientos.filter {
-                it.tipoMovimiento == TipoMovimiento.INGRESO
-            }
-
-            MovimientoFilter.TRANSFERENCIAS -> movimientos.filter {
-                it.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
-            }
-        }
-    }
-
-    val filteredMovimientoKeys: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        buildStableMovimientoKeys(filteredMovimientos)
-    }
-
-    val actionableTransfers: List<TransferenciaSugerida>
-        get() = liquidacion.transferencias.filterNot { isPendingSettlement(it) }
-
     fun isPendingSettlement(transferencia: TransferenciaSugerida): Boolean =
         settlementKey(transferencia.deudor, transferencia.acreedor, transferencia.montoClp) in
             pendingSettlementKeys
@@ -107,9 +105,35 @@ data class SaldosMovimientosUiState(
 
     fun recipientDisplayNameFor(movimiento: Movimiento): String? {
         if (movimiento.tipoMovimiento != TipoMovimiento.TRANSFERENCIA) return null
-        val emails = RepartoCalculator.fromJson(movimiento.detalleRepartoJson).keys
-        if (emails.isEmpty()) return null
-        return emails.joinToString(", ") { displayNameFor(it) }
+        val key = movimiento.idUuid.ifBlank { movimiento.detalleRepartoJson }
+        return transferRecipientsByKey[key]
+    }
+}
+
+private fun displayNameFromMap(
+    memberNamesByEmail: Map<String, String>,
+    emailOrLabel: String
+): String {
+    val key = emailOrLabel.trim().lowercase()
+    return memberNamesByEmail[key]?.takeIf { it.isNotBlank() } ?: emailOrLabel
+}
+
+private fun filterSaldosMovimientos(
+    movimientos: List<Movimiento>,
+    selectedFilter: MovimientoFilter
+): List<Movimiento> = when (selectedFilter) {
+    MovimientoFilter.TODOS -> movimientos
+
+    MovimientoFilter.GASTOS -> movimientos.filter {
+        it.tipoMovimiento == TipoMovimiento.GASTO
+    }
+
+    MovimientoFilter.INGRESOS -> movimientos.filter {
+        it.tipoMovimiento == TipoMovimiento.INGRESO
+    }
+
+    MovimientoFilter.TRANSFERENCIAS -> movimientos.filter {
+        it.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
     }
 }
 
@@ -127,8 +151,61 @@ class SaldosMovimientosViewModel @Inject constructor(
         Dispatchers.Default
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SaldosMovimientosUiState())
-    val uiState: StateFlow<SaldosMovimientosUiState> = _uiState.asStateFlow()
+    private val remoteState = MutableStateFlow(SaldosRemoteState())
+    private val selectedFilterState = MutableStateFlow(MovimientoFilter.TODOS)
+    private val pendingSettlementKeysFlow = pendingMovimientoDao
+        .observePending()
+        .map { entities ->
+            entities
+                .filter {
+                    TipoMovimiento.fromSheetValue(it.tipoMovimiento) ==
+                        TipoMovimiento.TRANSFERENCIA
+                }
+                .mapNotNull { entity ->
+                    val recipient = RepartoCalculator.fromJson(entity.detalleRepartoJson)
+                        .keys
+                        .firstOrNull()
+                        ?: return@mapNotNull null
+                    settlementKey(entity.pagadoPor, recipient, entity.montoClp)
+                }
+                .toSet()
+        }
+        .flowOn(defaultDispatcher)
+
+    val uiState: StateFlow<SaldosMovimientosUiState> = combine(
+        remoteState,
+        selectedFilterState,
+        pendingSettlementKeysFlow
+    ) { remote, selectedFilter, pendingKeys ->
+        val filtered = filterSaldosMovimientos(remote.movimientos, selectedFilter)
+        val keys = buildStableMovimientoKeys(filtered)
+        val actionable = remote.liquidacion.transferencias.filterNot { t ->
+            settlementKey(t.deudor, t.acreedor, t.montoClp) in pendingKeys
+        }
+        SaldosMovimientosUiState(
+            isLoading = remote.isLoading,
+            isSettling = remote.isSettling,
+            isApplyingEqualSplitFallback = remote.isApplyingEqualSplitFallback,
+            liquidacion = remote.liquidacion,
+            movimientos = remote.movimientos,
+            selectedFilter = selectedFilter,
+            memberNamesByEmail = remote.memberNamesByEmail,
+            transferRecipientsByKey = remote.transferRecipientsByKey,
+            activeMembersCount = remote.activeMembersCount,
+            missingEqualSplitCount = remote.missingEqualSplitCount,
+            pendingSettlementKeys = pendingKeys,
+            errorMessage = remote.errorMessage,
+            filteredMovimientos = filtered,
+            filteredMovimientoKeys = keys,
+            actionableTransfers = actionable
+        )
+    }
+        .flowOn(defaultDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = SaldosMovimientosUiState()
+        )
 
     private val _snackbarMessages = Channel<String>(capacity = Channel.BUFFERED)
     val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
@@ -137,34 +214,17 @@ class SaldosMovimientosViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            pendingMovimientoDao.observePending().collect { entities ->
-                val keys = entities
-                    .filter {
-                        TipoMovimiento.fromSheetValue(it.tipoMovimiento) ==
-                            TipoMovimiento.TRANSFERENCIA
-                    }
-                    .mapNotNull { entity ->
-                        val recipient = RepartoCalculator.fromJson(entity.detalleRepartoJson)
-                            .keys
-                            .firstOrNull()
-                            ?: return@mapNotNull null
-                        settlementKey(entity.pagadoPor, recipient, entity.montoClp)
-                    }
-                    .toSet()
-                _uiState.update { it.copy(pendingSettlementKeys = keys) }
-            }
-        }
-        viewModelScope.launch {
             preferencesRepository.spreadsheetIdFlow
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {
                     refreshGate.invalidate()
-                    _uiState.update { state ->
+                    remoteState.update { state ->
                         state.copy(
                             liquidacion = LiquidacionData(emptyList(), emptyList()),
                             movimientos = emptyList(),
                             memberNamesByEmail = emptyMap(),
+                            transferRecipientsByKey = emptyMap(),
                             activeMembersCount = 0,
                             missingEqualSplitCount = 0,
                             errorMessage = null
@@ -178,7 +238,7 @@ class SaldosMovimientosViewModel @Inject constructor(
     }
 
     fun onFilterSelected(filter: MovimientoFilter) {
-        _uiState.update { it.copy(selectedFilter = filter) }
+        selectedFilterState.value = filter
     }
 
     fun settleTransfer(transferencia: TransferenciaSugerida) {
@@ -186,16 +246,16 @@ class SaldosMovimientosViewModel @Inject constructor(
     }
 
     fun settleAllTransfers() {
-        settleTransfers(_uiState.value.actionableTransfers)
+        settleTransfers(uiState.value.actionableTransfers)
     }
 
     private fun settleTransfers(transfers: List<TransferenciaSugerida>) {
-        val state = _uiState.value
-        if (state.isSettling) return
+        if (remoteState.value.isSettling) return
+        val state = uiState.value
         val pendingFree = transfers.filterNot { state.isPendingSettlement(it) }
         if (pendingFree.isEmpty()) return
 
-        _uiState.update { it.copy(isSettling = true) }
+        remoteState.update { it.copy(isSettling = true) }
         viewModelScope.launch {
             try {
                 val fechaIso = DateTimeUtils.todayIsoSantiago()
@@ -224,7 +284,7 @@ class SaldosMovimientosViewModel @Inject constructor(
                 }
                 pendingMovimientoDao.insertAll(entities)
                 syncScheduler.enqueueSync()
-                _uiState.update { it.copy(isSettling = false) }
+                remoteState.update { it.copy(isSettling = false) }
                 val message = if (entities.size == 1) {
                     "Transferencia registrada. Sincronizando saldos…"
                 } else {
@@ -234,8 +294,10 @@ class SaldosMovimientosViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(isSettling = false) }
-                _snackbarMessages.trySend("No se pudo registrar la transferencia: ${e.message}")
+                remoteState.update { it.copy(isSettling = false) }
+                _snackbarMessages.trySend(
+                    formatUserFacingError(e, "No se pudo registrar la transferencia.")
+                )
             }
         }
     }
@@ -259,16 +321,16 @@ class SaldosMovimientosViewModel @Inject constructor(
         }
         viewModelScope.launchWithReauthRetry(
             reauthCoordinator = if (allowInteractiveReauth) reauthCoordinator else null,
-            onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } },
+            onBeforeRetryOrExpire = { remoteState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
-                _uiState.update {
+                remoteState.update {
                     it.copy(errorMessage = "Sesión expirada. Reautoriza para actualizar saldos.")
                 }
             }
         ) {
             val spreadsheetId =
                 preferencesRepository.getSpreadsheetId() ?: return@launchWithReauthRetry
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            remoteState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 val (sheetLiquidacion, movimientos, integrantes) = coroutineScope {
                     val liqDeferred = async { sheetsRepository.getLiquidacion(spreadsheetId) }
@@ -287,7 +349,11 @@ class SaldosMovimientosViewModel @Inject constructor(
                 val resolvedIntegrantes = integrantes?.takeIf { it.isNotEmpty() }
                     ?: preferencesRepository.getCachedMembers()
                 val activeMembersCount = resolvedIntegrantes.count { it.email.isNotBlank() }
-                val (missingEqualSplit, liquidacion, liquidacionRows) =
+                val namesMap = resolvedIntegrantes.associate {
+                    it.email.trim().lowercase() to it.displayName
+                }
+                val effectiveNames = namesMap.ifEmpty { remoteState.value.memberNamesByEmail }
+                val (missingEqualSplit, liquidacion, liquidacionRows, recipientsMap) =
                     withContext(defaultDispatcher) {
                         val missing = LiquidacionCalculator.findMissingEqualSplitMovimientos(
                             movimientos
@@ -311,15 +377,15 @@ class SaldosMovimientosViewModel @Inject constructor(
                         } else {
                             null
                         }
-                        Triple(missing, computed, rows)
+                        val recipients = buildTransferRecipientNamesMap(movimientos) { email ->
+                            displayNameFromMap(effectiveNames, email)
+                        }
+                        SaldosRefreshComputation(missing, computed, rows, recipients)
                     }
                 if (liquidacionRows != null) {
                     runCatchingNonFatal {
                         sheetsRepository.overwriteLiquidacion(spreadsheetId, liquidacionRows)
                     }
-                }
-                val namesMap = resolvedIntegrantes.associate {
-                    it.email.trim().lowercase() to it.displayName
                 }
                 val currentUserEmail = preferencesRepository.getUserEmail()?.trim().orEmpty()
                 if (currentUserEmail.isNotBlank()) {
@@ -334,12 +400,13 @@ class SaldosMovimientosViewModel @Inject constructor(
                     dataVersion = sheetsRepository.dataVersion
                 )
 
-                _uiState.update { state ->
+                remoteState.update { state ->
                     state.copy(
                         isLoading = false,
                         liquidacion = liquidacion,
                         movimientos = movimientos,
-                        memberNamesByEmail = namesMap.ifEmpty { state.memberNamesByEmail },
+                        memberNamesByEmail = effectiveNames,
+                        transferRecipientsByKey = recipientsMap,
                         activeMembersCount = activeMembersCount,
                         missingEqualSplitCount = missingEqualSplit.size,
                         errorMessage = null
@@ -350,11 +417,13 @@ class SaldosMovimientosViewModel @Inject constructor(
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update {
+                remoteState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage =
-                            e.message ?: "No se pudieron leer los datos de Google Sheets."
+                        errorMessage = formatUserFacingError(
+                            error = e,
+                            fallback = "No se pudieron leer los datos de Google Sheets."
+                        )
                     )
                 }
             }
@@ -362,14 +431,17 @@ class SaldosMovimientosViewModel @Inject constructor(
     }
 
     fun applyEqualSplitFallback() {
-        if (_uiState.value.isApplyingEqualSplitFallback) return
+        if (remoteState.value.isApplyingEqualSplitFallback) return
+        remoteState.update {
+            it.copy(isApplyingEqualSplitFallback = true, errorMessage = null)
+        }
         viewModelScope.launchWithReauthRetry(
             reauthCoordinator = reauthCoordinator,
             onBeforeRetryOrExpire = {
-                _uiState.update { it.copy(isApplyingEqualSplitFallback = false) }
+                remoteState.update { it.copy(isApplyingEqualSplitFallback = false) }
             },
             onAuthExpired = {
-                _uiState.update {
+                remoteState.update {
                     it.copy(
                         isApplyingEqualSplitFallback = false,
                         errorMessage = "Sesión expirada. Reautoriza para actualizar los gastos."
@@ -377,9 +449,14 @@ class SaldosMovimientosViewModel @Inject constructor(
                 }
             }
         ) {
-            val spreadsheetId =
-                preferencesRepository.getSpreadsheetId() ?: return@launchWithReauthRetry
-            _uiState.update { it.copy(isApplyingEqualSplitFallback = true, errorMessage = null) }
+            val spreadsheetId = preferencesRepository.getSpreadsheetId()
+            if (spreadsheetId == null) {
+                remoteState.update { it.copy(isApplyingEqualSplitFallback = false) }
+                return@launchWithReauthRetry
+            }
+            remoteState.update {
+                it.copy(isApplyingEqualSplitFallback = true, errorMessage = null)
+            }
             try {
                 val (movimientos, integrantes) = coroutineScope {
                     val movsDeferred = async {
@@ -402,7 +479,7 @@ class SaldosMovimientosViewModel @Inject constructor(
                         .filter { it.idUuid.isNotBlank() }
                 }
                 if (missing.isEmpty() || activeMembers.isEmpty()) {
-                    _uiState.update {
+                    remoteState.update {
                         it.copy(
                             isApplyingEqualSplitFallback = false,
                             activeMembersCount = activeMembers.size,
@@ -425,7 +502,11 @@ class SaldosMovimientosViewModel @Inject constructor(
                     detalleJsonByUuid = updatesByUuid
                 )
 
-                val (updatedMovimientos, liquidacion, liquidacionRows) =
+                val namesMap = resolvedIntegrantes.associate {
+                    it.email.trim().lowercase() to it.displayName
+                }
+                val effectiveNames = namesMap.ifEmpty { remoteState.value.memberNamesByEmail }
+                val (updatedMovimientos, liquidacion, liquidacionRows, recipientsMap, remaining) =
                     withContext(defaultDispatcher) {
                         val patched = movimientos.map { mov ->
                             val newDetalle = updatesByUuid[mov.idUuid]
@@ -440,10 +521,19 @@ class SaldosMovimientosViewModel @Inject constructor(
                             movimientos = patched,
                             applyEqualSplitFallback = false
                         )
-                        Triple(
+                        val rows = LiquidacionCalculator.buildSheetRowsA2ToD30(computed)
+                        val recipients = buildTransferRecipientNamesMap(patched) { email ->
+                            displayNameFromMap(effectiveNames, email)
+                        }
+                        val remainingMissing = LiquidacionCalculator
+                            .findMissingEqualSplitMovimientos(patched)
+                            .size
+                        SaldosFallbackComputation(
                             patched,
                             computed,
-                            LiquidacionCalculator.buildSheetRowsA2ToD30(computed)
+                            rows,
+                            recipients,
+                            remainingMissing
                         )
                     }
                 runCatchingNonFatal {
@@ -463,22 +553,15 @@ class SaldosMovimientosViewModel @Inject constructor(
                     dataVersion = sheetsRepository.dataVersion
                 )
 
-                val namesMap = resolvedIntegrantes.associate {
-                    it.email.trim().lowercase() to it.displayName
-                }
-                val remainingMissing = withContext(defaultDispatcher) {
-                    LiquidacionCalculator
-                        .findMissingEqualSplitMovimientos(updatedMovimientos)
-                        .size
-                }
-                _uiState.update { state ->
+                remoteState.update { state ->
                     state.copy(
                         isApplyingEqualSplitFallback = false,
                         liquidacion = liquidacion,
                         movimientos = updatedMovimientos,
-                        memberNamesByEmail = namesMap.ifEmpty { state.memberNamesByEmail },
+                        memberNamesByEmail = effectiveNames,
+                        transferRecipientsByKey = recipientsMap,
                         activeMembersCount = activeMembers.size,
-                        missingEqualSplitCount = remainingMissing,
+                        missingEqualSplitCount = remaining,
                         errorMessage = null
                     )
                 }
@@ -494,11 +577,26 @@ class SaldosMovimientosViewModel @Inject constructor(
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(isApplyingEqualSplitFallback = false) }
+                remoteState.update { it.copy(isApplyingEqualSplitFallback = false) }
                 _snackbarMessages.trySend(
-                    "No se pudieron actualizar los gastos: ${e.message ?: "error desconocido"}"
+                    formatUserFacingError(e, "No se pudieron actualizar los gastos.")
                 )
             }
         }
     }
 }
+
+private data class SaldosRefreshComputation(
+    val missingEqualSplit: List<Movimiento>,
+    val liquidacion: LiquidacionData,
+    val liquidacionRows: List<List<Any>>?,
+    val recipientsMap: Map<String, String>
+)
+
+private data class SaldosFallbackComputation(
+    val updatedMovimientos: List<Movimiento>,
+    val liquidacion: LiquidacionData,
+    val liquidacionRows: List<List<Any>>,
+    val recipientsMap: Map<String, String>,
+    val remainingMissing: Int
+)

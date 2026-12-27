@@ -49,8 +49,8 @@ android {
         applicationId = "cl.cuadracasa.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 25
-        versionName = "2.5.3"
+        versionCode = 26
+        versionName = "2.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

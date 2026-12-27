@@ -292,7 +292,7 @@ class ViewModelsAndUiLogicTest {
         val base = DatosUiState(
             integrantes = listOf(ana, benja),
             syncedMovimientos = listOf(m1, m2)
-        )
+        ).withDerived()
         assertEquals(0, base.activeFilterCount)
         assertFalse(base.hasActiveFilters)
         assertEquals(2, base.filteredCount)
@@ -301,7 +301,7 @@ class ViewModelsAndUiLogicTest {
             selectedFilter = MovimientoFilter.GASTOS,
             selectedMonth = "2026-04",
             sortOrder = DatosSortOrder.MAYOR_MONTO
-        )
+        ).withDerived()
         assertEquals(3, filtered.activeFilterCount)
         assertTrue(filtered.hasActiveFilters)
         assertEquals(1, filtered.filteredCount)

@@ -45,7 +45,7 @@ object CsvStatementParser : BankStatementParser {
             )
         }
 
-        val delimiter = detectDelimiter(rawLines.first())
+        val delimiter = detectDelimiter(rawLines)
         val rows = rawLines.map { splitCsvLine(it, delimiter) }
         val header = rows.first().map { it.trim().lowercase() }
 
@@ -157,21 +157,32 @@ object CsvStatementParser : BankStatementParser {
         }
 
         val headers = rows[headerIdx].map { it.trim().lowercase() }
-        val dateCol = headers.indexOfFirst { "fecha" in it }
-        val descCol = headers.indexOfFirst {
-            "descrip" in it || "detalle" in it || "glosa" in it ||
-                "movimiento" in it || "comercio" in it || "concepto" in it
-        }
-        val cargoCol = headers.indexOfFirst {
-            "cargo" in it || "debito" in it || "débito" in it || "egreso" in it || "giro" in it
-        }
-        val abonoCol = headers.indexOfFirst {
-            "abono" in it || "credito" in it || "crédito" in it || "ingreso" in it ||
-                "deposito" in it || "depósito" in it
-        }
-        val montoCol = headers.indexOfFirst {
-            "monto" in it || "importe" in it || "valor" in it
-        }
+        val usedCols = HashSet<Int>()
+        val dateCol = headers.indexOfFirst { "fecha" in it }.also { if (it >= 0) usedCols.add(it) }
+        val descCol = headers.indices.firstOrNull { i ->
+            i !in usedCols && (
+                "descrip" in headers[i] || "detalle" in headers[i] || "glosa" in headers[i] ||
+                    "movimiento" in headers[i] || "comercio" in headers[i] ||
+                    "concepto" in headers[i]
+                )
+        }?.also { usedCols.add(it) } ?: -1
+        val cargoCol = headers.indices.firstOrNull { i ->
+            i !in usedCols && (
+                "cargo" in headers[i] || "debito" in headers[i] || "débito" in headers[i] ||
+                    "egreso" in headers[i] || "giro" in headers[i]
+                )
+        }?.also { usedCols.add(it) } ?: -1
+        val abonoCol = headers.indices.firstOrNull { i ->
+            i !in usedCols && (
+                "abono" in headers[i] || "credito" in headers[i] || "crédito" in headers[i] ||
+                    "ingreso" in headers[i] || "deposito" in headers[i] || "depósito" in headers[i]
+                )
+        }?.also { usedCols.add(it) } ?: -1
+        val montoCol = headers.indices.firstOrNull { i ->
+            i !in usedCols && (
+                "monto" in headers[i] || "importe" in headers[i] || "valor" in headers[i]
+                )
+        } ?: -1
 
         if (dateCol < 0 || descCol < 0 || (cargoCol < 0 && abonoCol < 0 && montoCol < 0)) {
             return StatementParseResult(
@@ -260,10 +271,33 @@ object CsvStatementParser : BankStatementParser {
         )
     }
 
-    private fun detectDelimiter(firstLine: String): Char {
-        val tabs = firstLine.count { it == '\t' }
-        val semis = firstLine.count { it == ';' }
-        val commas = firstLine.count { it == ',' }
+    private fun detectDelimiter(rawLines: List<String>): Char {
+        var tabs = 0
+        var semis = 0
+        var commas = 0
+        for (line in rawLines.take(20)) {
+            var inQuotes = false
+            var i = 0
+            while (i < line.length) {
+                val ch = line[i]
+                when {
+                    ch == '"' -> {
+                        if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
+                            i++
+                        } else {
+                            inQuotes = !inQuotes
+                        }
+                    }
+
+                    !inQuotes -> when (ch) {
+                        '\t' -> tabs++
+                        ';' -> semis++
+                        ',' -> commas++
+                    }
+                }
+                i++
+            }
+        }
         return when {
             tabs >= semis && tabs >= commas && tabs > 0 -> '\t'
             semis >= commas && semis > 0 -> ';'
@@ -323,11 +357,17 @@ object CsvStatementParser : BankStatementParser {
         val trimmed = raw.trim()
         if (trimmed.isBlank()) return null
         val isParenthesizedNegative = trimmed.startsWith("(") && trimmed.endsWith(")")
-        val unwrapped = if (isParenthesizedNegative) {
-            trimmed.substring(1, trimmed.length - 1)
-        } else {
-            trimmed
-        }
+        val unwrapped = (
+            if (isParenthesizedNegative) {
+                trimmed.substring(1, trimmed.length - 1)
+            } else {
+                trimmed
+            }
+            )
+            .replace("CLP", "", ignoreCase = true)
+            .trim()
+            .removePrefix("+")
+            .trim()
         val parsed = ValidationUtils.parseNumber(unwrapped) ?: return null
         val rounded = parsed.roundToLong()
         return if (isParenthesizedNegative && rounded > 0L) -rounded else rounded

@@ -29,6 +29,7 @@ import cl.cuadracasa.app.data.remote.SheetAccessDeniedException
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.SyncScheduler
 import cl.cuadracasa.app.domain.model.AppNavTab
+import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import cl.cuadracasa.app.widget.CuadraCasaWidgetUpdater
@@ -83,6 +84,8 @@ sealed interface OnboardingEvent {
     data object NavigateToLogin : OnboardingEvent
 }
 
+data class DrivePickerResult(val requestId: Long, val spreadsheetId: String)
+
 @HiltViewModel
 class AuthOnboardingViewModel @Inject constructor(
     private val googleAuthManager: GoogleAuthManager,
@@ -111,15 +114,14 @@ class AuthOnboardingViewModel @Inject constructor(
     val events: Flow<OnboardingEvent> = _events.receiveAsFlow()
 
     private val authQueue = AuthResolutionQueue()
-    private var pendingDrivePickerCallback: ((String) -> Unit)? = null
-    private var isDrivePickerResolutionInFlight = false
+    private val _drivePickerResult = MutableStateFlow<DrivePickerResult?>(null)
+    val drivePickerResult: StateFlow<DrivePickerResult?> = _drivePickerResult.asStateFlow()
+    private var nextDrivePickerRequestId = 1L
+    private var activeDrivePickerRequestId: Long? = null
     private var consecutiveUserInfo403Count = 0
 
     var activeAuthScopeMode: AuthScopeMode = AuthScopeMode.BASIC_SIGN_IN
         private set
-
-    val isAuthResolutionInFlight: Boolean
-        get() = authQueue.isInFlight
 
     init {
         viewModelScope.launch {
@@ -216,25 +218,24 @@ class AuthOnboardingViewModel @Inject constructor(
         }
     }
 
-    fun enqueuePendingAuthCallback(callback: (Boolean) -> Unit) {
-        authQueue.enqueue(callback)
-    }
-
     /**
      * Registra [callback] y devuelve `true` solo si no hay ya una resolución OAuth en curso
      * (evitando lanzar dos diálogos superpuestos cuando varias pantallas reciben 401 a la vez).
      */
     fun beginAuthResolutionIfIdle(mode: AuthScopeMode, callback: (Boolean) -> Unit): Boolean {
-        val started = authQueue.beginIfIdle(callback)
+        val started = authQueue.beginIfIdle(callback = callback, mode = mode)
         if (started) {
             activeAuthScopeMode = mode
         }
         return started
     }
 
-    fun consumeAndRunPendingAuthCallbacks() {
-        authQueue.consumeAndRun(authorized = true)
-    }
+    /**
+     * Resuelve los callbacks satisfechos por [grantedMode] y devuelve `true` si quedaron
+     * solicitudes pendientes de [AuthScopeMode.DRIVE_FILE] que requieren un segundo paso OAuth.
+     */
+    fun consumeAndRunPendingAuthCallbacks(grantedMode: AuthScopeMode): Boolean =
+        authQueue.consumeForGrantedMode(grantedMode)
 
     fun clearPendingAuthCallbacks() {
         authQueue.clear()
@@ -263,23 +264,30 @@ class AuthOnboardingViewModel @Inject constructor(
         analyticsTracker.logConnectSheetsClicked(source)
     }
 
-    fun beginDrivePickerIfIdle(onPicked: (String) -> Unit): Boolean {
-        if (isDrivePickerResolutionInFlight) return false
-        isDrivePickerResolutionInFlight = true
-        pendingDrivePickerCallback = onPicked
-        return true
+    fun beginDrivePickerIfIdle(): Long? {
+        if (activeDrivePickerRequestId != null) return null
+        val requestId = nextDrivePickerRequestId++
+        activeDrivePickerRequestId = requestId
+        return requestId
     }
 
-    fun consumeDrivePickerResult(spreadsheetId: String) {
-        val callback = pendingDrivePickerCallback
-        isDrivePickerResolutionInFlight = false
-        pendingDrivePickerCallback = null
-        callback?.invoke(spreadsheetId)
+    fun deliverDrivePickerResult(spreadsheetId: String) {
+        val requestId = activeDrivePickerRequestId ?: return
+        activeDrivePickerRequestId = null
+        _drivePickerResult.value = DrivePickerResult(
+            requestId = requestId,
+            spreadsheetId = spreadsheetId
+        )
     }
 
-    fun clearDrivePickerCallback() {
-        isDrivePickerResolutionInFlight = false
-        pendingDrivePickerCallback = null
+    fun consumeDrivePickerResultEvent(requestId: Long) {
+        _drivePickerResult.update { current ->
+            if (current?.requestId == requestId) null else current
+        }
+    }
+
+    fun clearDrivePickerRequest() {
+        activeDrivePickerRequestId = null
     }
 
     fun retryFetchUserInfo() {
@@ -464,7 +472,10 @@ class AuthOnboardingViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = e.message ?: "Error al crear la planilla en Google Drive."
+                        errorMessage = formatUserFacingError(
+                            error = e,
+                            fallback = "Error al crear la planilla en Google Drive."
+                        )
                     )
                 }
             }
@@ -550,7 +561,10 @@ class AuthOnboardingViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = e.message ?: "Error al vincular la planilla."
+                        errorMessage = formatUserFacingError(
+                            error = e,
+                            fallback = "Error al vincular la planilla."
+                        )
                     )
                 }
             }
@@ -576,7 +590,8 @@ class AuthOnboardingViewModel @Inject constructor(
         syncScheduler.cancelSync()
         topBarStateRepository.clear()
         authQueue.clear()
-        clearDrivePickerCallback()
+        clearDrivePickerRequest()
+        _drivePickerResult.value = null
         activeAuthScopeMode = AuthScopeMode.BASIC_SIGN_IN
         consecutiveUserInfo403Count = 0
         _uiState.update { state ->
@@ -682,16 +697,21 @@ internal data class UserInfoOutcome(
 )
 
 internal class AuthResolutionQueue {
-    private val callbacks = mutableListOf<(Boolean) -> Unit>()
+    private data class QueuedAuthCallback(val mode: AuthScopeMode, val callback: (Boolean) -> Unit)
+
+    private val callbacks = mutableListOf<QueuedAuthCallback>()
     var isInFlight: Boolean = false
         private set
 
-    fun enqueue(callback: (Boolean) -> Unit) {
-        callbacks.add(callback)
+    fun enqueue(mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE, callback: (Boolean) -> Unit) {
+        callbacks.add(QueuedAuthCallback(mode = mode, callback = callback))
     }
 
-    fun beginIfIdle(callback: (Boolean) -> Unit): Boolean {
-        callbacks.add(callback)
+    fun beginIfIdle(
+        mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE,
+        callback: (Boolean) -> Unit
+    ): Boolean {
+        callbacks.add(QueuedAuthCallback(mode = mode, callback = callback))
         if (isInFlight) return false
         isInFlight = true
         return true
@@ -701,13 +721,29 @@ internal class AuthResolutionQueue {
         isInFlight = false
         val snapshot = callbacks.toList()
         callbacks.clear()
-        snapshot.forEach { it(authorized) }
+        snapshot.forEach { it.callback(authorized) }
+    }
+
+    /**
+     * Ejecuta con `true` solo los callbacks cuyos scopes fueron cubiertos por [grantedMode].
+     * Si quedaron solicitudes pendientes de [AuthScopeMode.DRIVE_FILE] tras un `BASIC_SIGN_IN`,
+     * las conserva en cola y devuelve `true` para que el host dispare su autorización.
+     */
+    fun consumeForGrantedMode(grantedMode: AuthScopeMode): Boolean {
+        isInFlight = false
+        val (satisfied, remaining) = callbacks.partition { entry ->
+            grantedMode == AuthScopeMode.DRIVE_FILE || entry.mode == AuthScopeMode.BASIC_SIGN_IN
+        }
+        callbacks.clear()
+        callbacks.addAll(remaining)
+        satisfied.forEach { it.callback(true) }
+        return remaining.isNotEmpty()
     }
 
     fun clear() {
         isInFlight = false
         val snapshot = callbacks.toList()
         callbacks.clear()
-        snapshot.forEach { it(false) }
+        snapshot.forEach { it.callback(false) }
     }
 }

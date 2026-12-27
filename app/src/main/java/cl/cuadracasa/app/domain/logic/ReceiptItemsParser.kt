@@ -1,10 +1,12 @@
 package cl.cuadracasa.app.domain.logic
 
+import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.ParsedReceiptDetailed
 import cl.cuadracasa.app.domain.model.ParsedReceiptItem
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import java.text.Normalizer
+import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -24,7 +26,7 @@ object ReceiptItemsParser {
     private const val MAX_QUANTITY = 30
     private const val RECONCILE_TOLERANCE_CLP = 10L
 
-    private val COMBINING_MARKS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+    private val CHILE_LOCALE: Locale = Locale.forLanguageTag("es-CL")
     private val MULTI_SPACE_REGEX = Regex("\\s+")
     private val LETTERS_REGEX = Regex("[A-Za-zÁÉÍÓÚÑáéíóúñ]")
     private val RUT_REGEX = Regex("\\b\\d{1,2}[.,]\\d{3}[.,]\\d{3}-[\\dkK]\\b")
@@ -199,42 +201,49 @@ object ReceiptItemsParser {
         "EASY" to "Easy"
     )
 
+    private val KNOWN_RETAIL_BANNER_REGEXES: List<Pair<Regex, String>> =
+        KNOWN_RETAIL_BANNERS.map { (pattern, friendlyName) ->
+            Regex("""(?<![A-Z0-9])${Regex.escape(pattern)}(?![A-Z0-9])""") to friendlyName
+        }
+
+    private fun JsonObject.stringOrNull(key: String): String? =
+        get(key)?.takeIf { it.isJsonPrimitive && !it.isJsonNull }
+            ?.let { runCatching { it.asString.trim() }.getOrNull() }
+            ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+
     fun parseGeminiItemsJson(rawResponse: String): ParsedReceiptDetailed? {
         val start = rawResponse.indexOf('{')
         val end = rawResponse.lastIndexOf('}')
         if (start < 0 || end <= start) return null
         val jsonStr = rawResponse.substring(start, end + 1)
 
-        val root = runCatching { JsonParser.parseString(jsonStr).asJsonObject }.getOrNull()
+        val root = runCatching { JsonParser.parseString(jsonStr) }
+            .getOrNull()
+            ?.takeIf { it.isJsonObject }
+            ?.asJsonObject
             ?: return null
 
-        val comercio = root.get("comercio")
-            ?.takeIf { !it.isJsonNull }
-            ?.asString
-            ?.trim()
+        val comercio = root.stringOrNull("comercio")
             ?.take(MAX_ITEM_NAME_LENGTH)
             .orEmpty()
             .ifBlank { FALLBACK_TITLE }
 
-        val fechaIso = root.get("fecha")
-            ?.takeIf { !it.isJsonNull }
-            ?.asString
-            ?.trim()
-            ?.takeIf { Regex("""^\d{4}-\d{2}-\d{2}$""").matches(it) }
+        val fechaIso = root.stringOrNull("fecha")
+            ?.let { rawDate -> runCatching { LocalDate.parse(rawDate).toString() }.getOrNull() }
 
-        val rawItems = root.getAsJsonArray("items")
+        val rawItems = root.get("items")?.takeIf { it.isJsonArray }?.asJsonArray
         val items = mutableListOf<ParsedReceiptItem>()
         if (rawItems != null) {
             for (element in rawItems) {
                 if (!element.isJsonObject) continue
                 val obj = element.asJsonObject
-                val nombre = obj.get("nombre")?.takeIf { !it.isJsonNull }?.asString
-                    ?: obj.get("descripcion")?.takeIf { !it.isJsonNull }?.asString
+                val nombre = obj.stringOrNull("nombre")
+                    ?: obj.stringOrNull("descripcion")
                     ?: continue
                 val cleanName = cleanItemName(nombre)
                 if (cleanName.isBlank()) continue
                 val cantidad = obj.get("cantidad")
-                    ?.takeIf { !it.isJsonNull }
+                    ?.takeIf { it.isJsonPrimitive && !it.isJsonNull }
                     ?.let { runCatching { it.asInt }.getOrNull() }
                     ?.coerceIn(1, MAX_QUANTITY)
                     ?: 1
@@ -543,7 +552,7 @@ object ReceiptItemsParser {
             "GR", "G" -> "${value.roundToLong()} g"
 
             "LT", "L" -> {
-                val formatted = String.format(Locale.forLanguageTag("es-CL"), "%.2f", value)
+                val formatted = String.format(CHILE_LOCALE, "%.2f", value)
                 "$formatted l"
             }
 
@@ -560,10 +569,8 @@ object ReceiptItemsParser {
 
     private fun resolveMerchantName(lines: List<String>, summaryMerchant: String?): String {
         val normalizedFull = lines.joinToString("\n") { normalizeUpper(it) }
-        for ((pattern, friendlyName) in KNOWN_RETAIL_BANNERS) {
-            if (Regex("""(?<![A-Z0-9])${Regex.escape(pattern)}(?![A-Z0-9])""")
-                    .containsMatchIn(normalizedFull)
-            ) {
+        for ((regex, friendlyName) in KNOWN_RETAIL_BANNER_REGEXES) {
+            if (regex.containsMatchIn(normalizedFull)) {
                 return friendlyName
             }
         }
@@ -660,17 +667,19 @@ object ReceiptItemsParser {
         return clean.toLongOrNull()
     }
 
-    private fun readClpField(obj: com.google.gson.JsonObject, key: String): Long? {
+    private fun readClpField(obj: JsonObject, key: String): Long? {
         val el = obj.get(key) ?: return null
-        if (el.isJsonNull) return null
-        if (el.isJsonPrimitive && el.asJsonPrimitive.isNumber) {
-            return runCatching { el.asDouble.roundToLong() }.getOrNull()
+        if (!el.isJsonPrimitive || el.isJsonNull) return null
+        val prim = el.asJsonPrimitive
+        if (prim.isNumber) {
+            return runCatching { prim.asDouble.takeIf { it.isFinite() }?.roundToLong() }.getOrNull()
         }
-        val str = runCatching { el.asString }.getOrNull()?.trim().orEmpty()
+        val str = runCatching { prim.asString }.getOrNull()?.trim().orEmpty()
         if (str.isBlank()) return null
-        val digits = str.replace("$", "").replace("CLP", "", ignoreCase = true)
-            .replace(".", "").replace(",", "").trim()
-        return digits.toLongOrNull()
+        val negative = str.startsWith("-")
+        val parsed = ReceiptTextParser.parseAmountValue(str, Moneda.CLP)?.roundToLong()
+            ?: return null
+        return if (negative) -parsed else parsed
     }
 
     internal fun cleanItemName(raw: String): String {
@@ -687,15 +696,12 @@ object ReceiptItemsParser {
         val upperLetters = capped.count { it.isUpperCase() }
         val totalLetters = capped.count { it.isLetter() }
         return if (totalLetters >= 4 && upperLetters == totalLetters) {
-            capped.lowercase(Locale.forLanguageTag("es-CL"))
-                .replaceFirstChar { it.titlecase(Locale.forLanguageTag("es-CL")) }
+            capped.lowercase(CHILE_LOCALE)
+                .replaceFirstChar { it.titlecase(CHILE_LOCALE) }
         } else {
             capped
         }
     }
 
-    private fun normalizeUpper(text: String): String {
-        val decomposed = Normalizer.normalize(text, Normalizer.Form.NFD)
-        return COMBINING_MARKS_REGEX.replace(decomposed, "").uppercase(Locale.ROOT)
-    }
+    private fun normalizeUpper(text: String): String = ValidationUtils.normalizeUpper(text)
 }

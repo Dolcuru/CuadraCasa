@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.core
 
+import java.text.Normalizer
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
@@ -15,8 +16,9 @@ object ValidationUtils {
         Regex("https://docs\\.google\\.com/spreadsheets/d/([a-zA-Z0-9_-]+)")
 
     private val CHILE_LOCALE: Locale = Locale.forLanguageTag("es-CL")
-    private val THOUSANDS_COMMA_REGEX = Regex("^-?[1-9]\\d{0,2}(,\\d{3})+$")
-    private val THOUSANDS_DOT_REGEX = Regex("^-?[1-9]\\d{0,2}(\\.\\d{3})+$")
+    private val THOUSANDS_COMMA_REGEX = Regex("^[+-]?[1-9]\\d{0,2}(,\\d{3})+$")
+    private val THOUSANDS_DOT_REGEX = Regex("^[+-]?[1-9]\\d{0,2}(\\.\\d{3})+$")
+    private val COMBINING_MARKS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
 
     /** Verifica si [email] tiene un formato de correo electrónico válido. */
     fun isValidEmail(email: String): Boolean = EMAIL_REGEX.matches(email.trim())
@@ -81,6 +83,11 @@ object ValidationUtils {
         val formatted = NumberFormat.getIntegerInstance(CHILE_LOCALE).format(abs(amount))
         return if (amount < 0) "-\$$formatted" else "\$$formatted"
     }
+
+    /** Normaliza [text] eliminando diacríticos y pasando a mayúsculas independiente de locale. */
+    fun normalizeUpper(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFD)
+        .replace(COMBINING_MARKS_REGEX, "")
+        .uppercase(Locale.ROOT)
 
     /** Formatea [value] como porcentaje con un decimal usando la configuración regional `es-CL`. */
     fun formatPercent(value: Double): String = String.format(CHILE_LOCALE, "%.1f", value)

@@ -255,4 +255,43 @@ class ReceiptTextParserTest {
         assertTrue(hugeW <= 4096 && hugeH <= 4096)
         assertTrue(hugeW.toLong() * hugeH.toLong() <= 8_000_000L)
     }
+
+    @Test
+    fun parseGeminiJson_handlesDecimalClpAndThousandsUsdWithoutScalingErrors() {
+        val clpFloat = ReceiptTextParser.parseGeminiJson(
+            """{"comercio":"Lider","monto":15990.0,"moneda":"CLP","fecha":"2026-12-10"}"""
+        )
+        assertNotNull(clpFloat)
+        assertEquals(15990.0, clpFloat!!.montoOriginal, 0.001)
+
+        val clpCents = ReceiptTextParser.parseGeminiJson(
+            """{"comercio":"Jumbo","monto":"$15.990,50","moneda":"CLP"}"""
+        )
+        assertNotNull(clpCents)
+        assertEquals(15991.0, clpCents!!.montoOriginal, 0.001)
+
+        val clpMultiDotCents = ReceiptTextParser.parseGeminiJson(
+            """{"comercio":"Jumbo","monto":"$15.990.00","moneda":"CLP"}"""
+        )
+        assertNotNull(clpMultiDotCents)
+        assertEquals(15990.0, clpMultiDotCents!!.montoOriginal, 0.001)
+
+        val clpMultiCommaCents = ReceiptTextParser.parseGeminiJson(
+            """{"comercio":"Jumbo","monto":"$15,990,50","moneda":"CLP"}"""
+        )
+        assertNotNull(clpMultiCommaCents)
+        assertEquals(15991.0, clpMultiCommaCents!!.montoOriginal, 0.001)
+
+        val usdThousands = ReceiptTextParser.parseGeminiJson(
+            """{"comercio":"Apple","monto":"US$ 1.250","moneda":"USD"}"""
+        )
+        assertNotNull(usdThousands)
+        assertEquals(1250.0, usdThousands!!.montoOriginal, 0.001)
+
+        val usdOneDecimalComma = ReceiptTextParser.parseGeminiJson(
+            """{"comercio":"Coffee","monto":"12,5","moneda":"USD"}"""
+        )
+        assertNotNull(usdOneDecimalComma)
+        assertEquals(12.5, usdOneDecimalComma!!.montoOriginal, 0.001)
+    }
 }

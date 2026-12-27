@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.HogarOrigen
+import cl.cuadracasa.app.ui.onboarding.DrivePickerResult
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 
 @Composable
@@ -392,19 +394,35 @@ internal fun HouseholdSourcesCard(
 @Composable
 internal fun LinkHouseholdDialog(
     onDismiss: () -> Unit,
-    onPickDriveSpreadsheet: (
-        preselectedFileId: String?,
-        onPicked: (spreadsheetId: String) -> Unit
-    ) -> Unit,
+    onPickDriveSpreadsheet: (preselectedFileId: String?) -> Long?,
+    drivePickerResult: DrivePickerResult?,
+    onConsumeDrivePickerResult: (Long) -> Unit,
     onConfirm: (nombre: String, spreadsheetId: String) -> Unit
 ) {
     var nameText by rememberSaveable { mutableStateOf("") }
     var urlText by rememberSaveable { mutableStateOf("") }
     var authorizedSpreadsheetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPickerRequestId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingPickerConfirm by rememberSaveable { mutableStateOf(false) }
     val trimmedName = nameText.trim()
     val extractedId = ValidationUtils.extractSpreadsheetId(urlText)
     val isAuthorizedFromPicker = extractedId != null && extractedId == authorizedSpreadsheetId
     val showUrlError = urlText.isNotBlank() && extractedId == null
+
+    LaunchedEffect(drivePickerResult, pendingPickerRequestId) {
+        val result = drivePickerResult ?: return@LaunchedEffect
+        if (result.requestId == pendingPickerRequestId) {
+            val shouldConfirm = pendingPickerConfirm
+            pendingPickerRequestId = null
+            pendingPickerConfirm = false
+            onConsumeDrivePickerResult(result.requestId)
+            authorizedSpreadsheetId = result.spreadsheetId
+            urlText = ValidationUtils.canonicalSpreadsheetUrl(result.spreadsheetId)
+            if (shouldConfirm && trimmedName.isNotEmpty()) {
+                onConfirm(trimmedName, result.spreadsheetId)
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -426,10 +444,8 @@ internal fun LinkHouseholdDialog(
                 )
                 OutlinedButton(
                     onClick = {
-                        onPickDriveSpreadsheet(null) { pickedId ->
-                            authorizedSpreadsheetId = pickedId
-                            urlText = ValidationUtils.canonicalSpreadsheetUrl(pickedId)
-                        }
+                        pendingPickerConfirm = false
+                        pendingPickerRequestId = onPickDriveSpreadsheet(null)
                     },
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
@@ -507,9 +523,8 @@ internal fun LinkHouseholdDialog(
                     if (isAuthorizedFromPicker) {
                         onConfirm(trimmedName, targetId)
                     } else {
-                        onPickDriveSpreadsheet(targetId) { pickedId ->
-                            onConfirm(trimmedName, pickedId)
-                        }
+                        pendingPickerConfirm = true
+                        pendingPickerRequestId = onPickDriveSpreadsheet(targetId)
                     }
                 }
             ) {

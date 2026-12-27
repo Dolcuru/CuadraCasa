@@ -56,9 +56,6 @@ class StatementFileReader @Inject constructor(
         val bytes = readBoundedBytes(uri)
         return try {
             PDDocument.load(bytes).use { doc ->
-                if (doc.isEncrypted) {
-                    throw IllegalStateException(ENCRYPTED_PDF_MESSAGE)
-                }
                 val stripper = PDFTextStripper().apply {
                     sortByPosition = true
                     endPage = minOf(doc.numberOfPages, MAX_PDF_PAGES)

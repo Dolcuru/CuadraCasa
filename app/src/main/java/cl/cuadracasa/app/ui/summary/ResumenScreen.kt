@@ -47,6 +47,7 @@ import cl.cuadracasa.app.domain.logic.ResumenFamiliarData
 import cl.cuadracasa.app.domain.model.ResumenSection
 import cl.cuadracasa.app.domain.model.SectionLayout
 import cl.cuadracasa.app.ui.balances.MovimientoFilter
+import cl.cuadracasa.app.ui.components.CenteredLoadingState
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
@@ -70,6 +71,11 @@ fun ResumenScreen(
     }
 
     val data = uiState.data
+
+    if (!uiState.hasLoadedOnce && (uiState.isLoading || uiState.errorMessage == null)) {
+        CenteredLoadingState(message = stringResource(R.string.resumen_loading))
+        return
+    }
 
     PullToRefreshBox(
         isRefreshing = uiState.isLoading,
@@ -447,7 +453,7 @@ internal fun CurrentMonthKpiSection(
     }
 
     val stackKpis = LocalDensity.current.fontScale >= 1.5f
-    if (isExpanded) {
+    if (isExpanded && !stackKpis) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -1,8 +1,9 @@
 package cl.cuadracasa.app.domain.logic.statements
 
 import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.TipoMovimiento
-import java.text.Normalizer
+import java.util.Locale
 
 /**
  * Clasificador y filtro compartido entre bancos para categorizar movimientos de cartolas
@@ -74,7 +75,6 @@ object StatementCategorizer {
     }
 
     private val NON_LETTERS_REGEX = Regex("[^A-Z]+")
-    private val COMBINING_MARKS_REGEX = Regex("\\p{Mn}+")
 
     /**
      * Extrae nombre y primer apellido del titular para detectar traspasos propios automáticamente.
@@ -355,8 +355,81 @@ object StatementCategorizer {
     private fun containsAny(text: String, vararg keywords: String): Boolean =
         keywords.any { it in text }
 
-    private fun normalizeUpper(text: String): String {
-        val decomposed = Normalizer.normalize(text, Normalizer.Form.NFD)
-        return decomposed.replace(COMBINING_MARKS_REGEX, "").uppercase()
+    internal fun isTextTableFileName(fileName: String): Boolean {
+        val upper = fileName.uppercase(Locale.ROOT)
+        return upper.endsWith(".CSV") || upper.endsWith(".TSV") || upper.endsWith(".TXT")
     }
+
+    internal fun inferCartolaTipo(description: String): TipoMovimiento {
+        val u = normalizeUpper(description)
+        val looksLikeIncome = containsAny(
+            u,
+            "TRANSFER DE ",
+            "TRANSFERENCIA DE ",
+            "TRANSF. DE ",
+            "ABONO",
+            "PAGO RECIBIDO",
+            "REMUNERACION",
+            "DEVOLUCION",
+            "DEPOSITO",
+            "PAGO PROVEEDORES"
+        )
+        return if (looksLikeIncome) TipoMovimiento.INGRESO else TipoMovimiento.GASTO
+    }
+
+    internal fun appendCartolaMovement(
+        movements: MutableList<ParsedStatementMovement>,
+        skipped: MutableList<SkippedStatementLine>,
+        seenSeeds: MutableMap<String, Int>,
+        uuidPrefix: String,
+        sourceLabel: String,
+        fileName: String,
+        fechaIso: String,
+        operationId: String,
+        description: String,
+        amountClp: Long,
+        tipo: TipoMovimiento,
+        holderTokens: List<String>,
+        expenseCategories: List<String>,
+        incomeCategories: List<String>
+    ) {
+        if (amountClp <= 0L || description.isBlank()) return
+        val exclusion = exclusionReasonForCartola(description, holderTokens)
+        if (exclusion != null) {
+            skipped.add(
+                SkippedStatementLine(
+                    fileName = fileName,
+                    detail = "$fechaIso · $description ($amountClp)",
+                    reason = exclusion
+                )
+            )
+            return
+        }
+
+        val category = categorize(
+            description = description,
+            tipo = tipo,
+            availableExpenseCategories = expenseCategories,
+            availableIncomeCategories = incomeCategories
+        )
+        val uuid = StatementIdGenerator.nextDeterministicUuid(
+            "$uuidPrefix|$fechaIso|$operationId|${tipo.sheetValue}|$amountClp|" +
+                description.take(30),
+            seenSeeds
+        )
+        movements.add(
+            ParsedStatementMovement(
+                idUuid = uuid,
+                fechaIso = fechaIso,
+                descripcion = description,
+                montoClp = amountClp,
+                tipoMovimiento = tipo,
+                categoria = category,
+                sourceLabel = sourceLabel,
+                sourceFileName = fileName
+            )
+        )
+    }
+
+    internal fun normalizeUpper(text: String): String = ValidationUtils.normalizeUpper(text)
 }

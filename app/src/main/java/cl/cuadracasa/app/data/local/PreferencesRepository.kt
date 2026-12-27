@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import cl.cuadracasa.app.di.DefaultDispatcher
 import cl.cuadracasa.app.domain.logic.CategoryHistoryMatcher
 import cl.cuadracasa.app.domain.model.AppLayoutConfig
 import cl.cuadracasa.app.domain.model.AppNavTab
@@ -29,10 +30,13 @@ import com.google.gson.JsonParser
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 data class UsdRateCache(val rate: Double, val fetchedAtMillis: Long)
@@ -41,7 +45,14 @@ data class UsdRateCache(val rate: Double, val fetchedAtMillis: Long)
  * Repositorio de preferencias locales persistidas en Jetpack DataStore.
  */
 @Singleton
-class PreferencesRepository @Inject constructor(private val dataStore: DataStore<Preferences>) {
+class PreferencesRepository @Inject constructor(
+    private val dataStore: DataStore<Preferences>,
+    @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher
+) {
+    internal constructor(dataStore: DataStore<Preferences>) : this(
+        dataStore = dataStore,
+        defaultDispatcher = Dispatchers.Default
+    )
     private object Keys {
         val SPREADSHEET_ID = stringPreferencesKey("spreadsheet_id")
         val USER_EMAIL = stringPreferencesKey("user_email")
@@ -49,6 +60,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         val USD_RATE = doublePreferencesKey("usd_rate")
         val USD_RATE_FETCHED_AT = longPreferencesKey("usd_rate_fetched_at")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val APP_THEME = stringPreferencesKey("app_theme")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val CACHED_MEMBERS_JSON = stringPreferencesKey("cached_members_json")
         val ENABLED_BANK_NOTIFICATION_IDS =
@@ -84,6 +96,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
             val stored = parseSavedHouseholds(raw)
             HogarOrigen.ensureActiveIncluded(stored, activeId)
         }
+        .flowOn(defaultDispatcher)
     val activeHouseholdFlow: Flow<HogarOrigen?> = safeData
         .map { prefs -> prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty() to prefs[Keys.SPREADSHEET_ID] }
         .distinctUntilChanged()
@@ -96,6 +109,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
             )
             households.firstOrNull { it.spreadsheetId == activeId }
         }
+        .flowOn(defaultDispatcher)
     val userEmailFlow: Flow<String?> = safeData
         .map { it[Keys.USER_EMAIL] }
         .distinctUntilChanged()
@@ -106,8 +120,18 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         .map { it[Keys.THEME_MODE] }
         .distinctUntilChanged()
         .map { ThemeMode.fromStorageValue(it) }
-    val dynamicColorFlow: Flow<Boolean> = safeData
-        .map { it[Keys.DYNAMIC_COLOR] ?: true }
+    val appThemeFlow: Flow<AppThemeOption> = safeData
+        .map { prefs -> prefs[Keys.APP_THEME] to prefs[Keys.DYNAMIC_COLOR] }
+        .distinctUntilChanged()
+        .map { (rawTheme, legacyDynamicColor) ->
+            when {
+                rawTheme != null -> AppThemeOption.fromStorageValue(rawTheme)
+                legacyDynamicColor == false -> AppThemeOption.Fallback
+                else -> AppThemeOption.Default
+            }
+        }
+    val dynamicColorFlow: Flow<Boolean> = appThemeFlow
+        .map { it == AppThemeOption.MATERIAL_YOU }
         .distinctUntilChanged()
     val analyticsEnabledFlow: Flow<Boolean> = safeData
         .map { it[Keys.ANALYTICS_ENABLED] ?: true }
@@ -138,6 +162,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         .map { (activeId, scopedRaw, legacyRaw) ->
             resolveExpenseTemplatesForActiveHousehold(activeId, scopedRaw, legacyRaw)
         }
+        .flowOn(defaultDispatcher)
     val categoryHistoryFlow: Flow<Map<String, String>> = safeData
         .map { prefs ->
             Triple(
@@ -150,10 +175,12 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         .map { (activeId, scopedRaw, legacyRaw) ->
             resolveCategoryHistoryForActiveHousehold(activeId, scopedRaw, legacyRaw)
         }
+        .flowOn(defaultDispatcher)
     val layoutConfigFlow: Flow<AppLayoutConfig> = safeData
         .map { it[Keys.LAYOUT_CONFIG_JSON].orEmpty() }
         .distinctUntilChanged()
         .map { parseLayoutConfig(it) }
+        .flowOn(defaultDispatcher)
 
     val billSplitTransferInfoFlow: Flow<String> = safeData
         .map { it[Keys.BILL_SPLIT_TRANSFER_INFO].orEmpty() }
@@ -169,8 +196,6 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
             }
         }
     }
-
-    suspend fun getLayoutConfig(): AppLayoutConfig = layoutConfigFlow.first()
 
     suspend fun updateLayoutConfig(transform: (AppLayoutConfig) -> AppLayoutConfig) {
         dataStore.edit { prefs ->
@@ -195,6 +220,7 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
             val previousId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
             if (previousId.isNotBlank() && previousId != cleanId) {
                 migrateLegacyHouseholdDataIfNeeded(prefs, previousId)
+                prefs.remove(Keys.CACHED_MEMBERS_JSON)
             }
             val stored = parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty())
             val withPrevious = HogarOrigen.ensureActiveIncluded(stored, previousId)
@@ -275,9 +301,10 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
         }
     }
 
-    suspend fun saveDynamicColor(enabled: Boolean) {
+    suspend fun saveAppTheme(option: AppThemeOption) {
         dataStore.edit { prefs ->
-            prefs[Keys.DYNAMIC_COLOR] = enabled
+            prefs[Keys.APP_THEME] = option.storageValue
+            prefs[Keys.DYNAMIC_COLOR] = (option == AppThemeOption.MATERIAL_YOU)
         }
     }
 
@@ -521,6 +548,8 @@ class PreferencesRepository @Inject constructor(private val dataStore: DataStore
             prefs.remove(Keys.USER_EMAIL)
             prefs.remove(Keys.USER_NAME)
             prefs.remove(Keys.CACHED_MEMBERS_JSON)
+            prefs.remove(Keys.ENABLED_BANK_NOTIFICATION_IDS)
+            prefs.remove(Keys.BILL_SPLIT_TRANSFER_INFO)
         }
     }
 

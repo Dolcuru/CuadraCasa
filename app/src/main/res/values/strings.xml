@@ -471,6 +471,7 @@
     <string name="saldos_view_all">Ver todos</string>
 
     <!-- Resumen y gráficos -->
+    <string name="resumen_loading">Cargando resumen financiero…</string>
     <string name="resumen_last_12_months">Últimos 12 meses</string>
     <string name="resumen_empty_title">Aún no hay movimientos este mes</string>
     <string name="resumen_empty_body">Registra tu primer gasto o ingreso para ver el balance del hogar, la evolución de 12 meses y el avance del presupuesto.</string>
@@ -671,10 +672,13 @@
     <string name="settings_reset_step2_title">Confirmación final (2 de 2)</string>
     <string name="settings_reset_step2_message">¿Estás completamente seguro? Perderás todo el historial del hogar y la aplicación volverá a su estado inicial para partir desde cero.</string>
     <string name="settings_reset_confirm">Sí, borrar todo</string>
-    <string name="settings_appearance_title">Apariencia</string>
-    <string name="settings_appearance_subtitle">Elige entre tema claro, oscuro o seguir la configuración del dispositivo.</string>
-    <string name="settings_dynamic_color_title">Colores dinámicos</string>
-    <string name="settings_dynamic_color_subtitle">Adapta la paleta de la app a tu fondo de pantalla (Material You).</string>
+    <string name="settings_appearance_title">Apariencia y Tema</string>
+    <string name="settings_appearance_subtitle">Elige el modo de brillo y la paleta de colores de toda la app.</string>
+    <string name="settings_brightness_mode_label">Modo de brillo</string>
+    <string name="settings_theme_palette_label">Paleta de color</string>
+    <string name="settings_theme_tag_dynamic">Dinámico</string>
+    <string name="settings_theme_tag_dynamic_fallback">Android 12+ · usa Neo-Bank</string>
+    <string name="settings_theme_tag_classic">Clásica</string>
     <string name="settings_bank_notif_subtitle">Opcional y apagado por defecto. 100% local en tu teléfono, sin servidores propios ni claves bancarias: solo lee alertas de los bancos que tú marques para sugerirte rellenar un gasto.</string>
     <string name="settings_bank_notif_permission_label">Permiso de notificaciones</string>
     <string name="settings_bank_notif_status_active">Activo</string>

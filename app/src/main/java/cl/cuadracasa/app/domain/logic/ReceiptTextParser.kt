@@ -1,12 +1,14 @@
 package cl.cuadracasa.app.domain.logic
 
 import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.statements.StatementCategorizer
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.TipoMovimiento
-import java.text.Normalizer
+import com.google.gson.JsonParser
 import java.time.LocalDate
 import java.util.Locale
+import kotlin.math.roundToLong
 
 enum class ReceiptEngine(val label: String) {
     GEMINI_NANO("Gemini Nano"),
@@ -36,7 +38,7 @@ object ReceiptTextParser {
     private const val MIN_YEAR = 2020
     private const val MAX_YEAR = 2035
 
-    private val COMBINING_MARKS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+    private val CHILE_LOCALE: Locale = Locale.forLanguageTag("es-CL")
     private val MULTI_SPACE_REGEX = Regex("\\s+")
     private val RUT_REGEX = Regex("\\b\\d{1,2}[.,]\\d{3}[.,]\\d{3}-[\\dkK]\\b")
     private val CARD_MASK_REGEX = Regex("\\*{2,}\\d{2,4}")
@@ -53,12 +55,13 @@ object ReceiptTextParser {
         "(?:(US\\\$|USD|U\\\$S|CLP|\\\$)\\s*)?(\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d{1,2})?|\\d{2,8}(?:[.,]\\d{1,2})?)",
         RegexOption.IGNORE_CASE
     )
-    private val JSON_STRING_FIELD_REGEX = Regex(
-        "\"([a-zA-Z_]+)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\""
-    )
-    private val JSON_NUMBER_FIELD_REGEX = Regex(
-        "\"([a-zA-Z_]+)\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)"
-    )
+    private val TOTAL_WORD_REGEX = Regex("\\bTOTAL\\b")
+    private val AMOUNT_WORD_REGEX = Regex("\\b(MONTO|IMPORTE)\\b")
+    private val NON_AMOUNT_CHAR_REGEX = Regex("[^0-9.,]")
+    private val THOUSANDS_DOT_REGEX = Regex("^\\d{1,3}(\\.\\d{3})+$")
+    private val THOUSANDS_COMMA_REGEX = Regex("^\\d{1,3}(,\\d{3})+$")
+    private val TRAILING_DECIMAL_REGEX = Regex("^(.*?)([.,])(\\d{1,2})$")
+    private val MERCHANT_DISALLOWED_CHARS_REGEX = Regex("[^\\p{L}\\p{N}\\s&'/.\\-]")
     private val LEGAL_SUFFIX_REGEX = Regex(
         "(?<!\\w)(?:S\\.A\\.|S\\s+A|SPA|LTDA\\.?|LIMITADA|E\\.I\\.R\\.L\\.?|SOCIEDAD\\s+ANONIMA)(?!\\w)",
         RegexOption.IGNORE_CASE
@@ -195,46 +198,53 @@ object ReceiptTextParser {
         val start = rawResponse.indexOf('{')
         val end = rawResponse.lastIndexOf('}')
         if (start < 0 || end <= start) return null
-        val jsonObject = rawResponse.substring(start, end + 1)
+        val jsonText = rawResponse.substring(start, end + 1)
 
-        val fields = mutableMapOf<String, String>()
-        for (match in JSON_STRING_FIELD_REGEX.findAll(jsonObject)) {
-            val key = match.groupValues[1].lowercase(Locale.ROOT)
-            val value = match.groupValues[2]
-                .replace("\\\"", "\"")
-                .replace("\\\\", "\\")
-                .trim()
-            fields[key] = value
-        }
-        for (match in JSON_NUMBER_FIELD_REGEX.findAll(jsonObject)) {
-            val key = match.groupValues[1].lowercase(Locale.ROOT)
-            if (key !in fields) {
-                fields[key] = match.groupValues[2].trim()
-            }
+        val root = runCatching { JsonParser.parseString(jsonText) }
+            .getOrNull()
+            ?.takeIf { it.isJsonObject }
+            ?.asJsonObject
+            ?: return null
+
+        val fieldsByLowerKey = root.entrySet().associate { (k, v) -> k.lowercase(Locale.ROOT) to v }
+        fun stringField(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
+            fieldsByLowerKey[key]
+                ?.takeIf { it.isJsonPrimitive && !it.isJsonNull }
+                ?.let { runCatching { it.asString.trim() }.getOrNull() }
+                ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
         }
 
-        val monedaRaw = fields["moneda"].orEmpty().uppercase(Locale.ROOT)
+        val monedaRaw = stringField("moneda").orEmpty().uppercase(Locale.ROOT)
         val moneda = if (monedaRaw.contains("USD") || monedaRaw.contains("US$")) {
             Moneda.USD
         } else {
             Moneda.CLP
         }
 
-        val montoRaw = fields["monto"] ?: fields["total"] ?: return null
-        val monto = parseAmountValue(montoRaw, moneda) ?: return null
+        val montoElement = fieldsByLowerKey["monto"] ?: fieldsByLowerKey["total"] ?: return null
+        val monto = when {
+            !montoElement.isJsonPrimitive || montoElement.isJsonNull -> null
+
+            montoElement.asJsonPrimitive.isNumber -> {
+                val rawDouble = runCatching { montoElement.asDouble }.getOrNull()
+                if (rawDouble != null && rawDouble.isFinite()) {
+                    if (moneda == Moneda.CLP) rawDouble.roundToLong().toDouble() else rawDouble
+                } else {
+                    null
+                }
+            }
+
+            else -> runCatching { montoElement.asString }.getOrNull()
+                ?.let { parseAmountValue(it, moneda) }
+        } ?: return null
         if (!isPlausibleAmount(monto, moneda)) return null
 
-        val rawMerchant = fields["comercio"]
-            ?: fields["descripcion"]
-            ?: fields["tienda"]
-            ?: ""
+        val rawMerchant = stringField("comercio", "descripcion", "tienda").orEmpty()
         val descripcion = formatMerchantName(rawMerchant).ifBlank { FALLBACK_DESCRIPTION }
 
-        val fechaIso = fields["fecha"]
-            ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
-            ?.let(::extractDateIso)
+        val fechaIso = stringField("fecha")?.let(::extractDateIso)
 
-        val rawCategory = fields["categoria"].orEmpty()
+        val rawCategory = stringField("categoria").orEmpty()
         val matchedCategory = availableCategories.firstOrNull {
             it.equals(rawCategory, ignoreCase = true)
         } ?: if (descripcion != FALLBACK_DESCRIPTION) {
@@ -455,8 +465,8 @@ object ReceiptTextParser {
             return 0
         }
         if (STRONG_TOTAL_KEYWORDS.any { it in normalizedLine }) return 100
-        if (Regex("\\bTOTAL\\b").containsMatchIn(normalizedLine)) return 85
-        if (Regex("\\b(MONTO|IMPORTE)\\b").containsMatchIn(normalizedLine)) return 70
+        if (TOTAL_WORD_REGEX.containsMatchIn(normalizedLine)) return 85
+        if (AMOUNT_WORD_REGEX.containsMatchIn(normalizedLine)) return 70
         return 0
     }
 
@@ -509,15 +519,18 @@ object ReceiptTextParser {
         return results
     }
 
-    private fun parseAmountValue(raw: String, moneda: Moneda): Double? {
+    internal fun parseAmountValue(raw: String, moneda: Moneda): Double? {
         val clean = raw
-            .replace(Regex("[^0-9.,]"), "")
+            .replace(NON_AMOUNT_CHAR_REGEX, "")
             .trim('.', ',')
         if (clean.isBlank()) return null
 
-        val normalizedNumber = if (moneda == Moneda.USD) {
-            when {
-                clean.contains('.') && clean.contains(',') -> {
+        val hasDot = '.' in clean
+        val hasComma = ',' in clean
+
+        if (moneda == Moneda.USD) {
+            val normalizedNumber = when {
+                hasDot && hasComma -> {
                     if (clean.lastIndexOf('.') > clean.lastIndexOf(',')) {
                         clean.replace(",", "")
                     } else {
@@ -525,33 +538,78 @@ object ReceiptTextParser {
                     }
                 }
 
-                clean.contains(',') -> {
+                hasComma -> {
                     val afterComma = clean.substringAfterLast(',')
-                    if (afterComma.length == 2) {
+                    if (!THOUSANDS_COMMA_REGEX.matches(clean) && afterComma.length in 1..2) {
                         clean.replace(",", ".")
                     } else {
                         clean.replace(",", "")
                     }
                 }
 
-                else -> clean
-            }
-        } else {
-            // CLP: separadores de miles con '.' o ',', y descartamos centavos ",00" o ".00"
-            val strippedCents = when {
-                Regex("[.,]\\d{2}$").containsMatchIn(clean) &&
-                    clean.count { it == '.' || it == ',' } >= 2 ->
-                    clean.dropLast(3)
-
-                clean.endsWith(",00") || clean.endsWith(".00") ->
-                    clean.dropLast(3)
+                hasDot -> {
+                    if (THOUSANDS_DOT_REGEX.matches(clean)) {
+                        clean.replace(".", "")
+                    } else {
+                        clean
+                    }
+                }
 
                 else -> clean
             }
-            strippedCents.replace(".", "").replace(",", "")
+            return normalizedNumber.toDoubleOrNull()?.takeIf { it.isFinite() }
         }
 
-        return normalizedNumber.toDoubleOrNull()
+        // CLP: distingue miles (15.990 / 15,990) vs decimales al final (15990.0 / 15.990,50)
+        val parsedClp = when {
+            hasDot && hasComma -> {
+                val normalized = if (clean.lastIndexOf(',') > clean.lastIndexOf('.')) {
+                    clean.replace(".", "").replace(",", ".")
+                } else {
+                    clean.replace(",", "")
+                }
+                normalized.toDoubleOrNull()?.roundToLong()?.toDouble()
+            }
+
+            hasDot -> {
+                val trailingMatch = TRAILING_DECIMAL_REGEX.matchEntire(clean)
+                when {
+                    THOUSANDS_DOT_REGEX.matches(clean) ->
+                        clean.replace(".", "").toDoubleOrNull()
+
+                    trailingMatch != null -> {
+                        val intDigits = trailingMatch.groupValues[1]
+                            .replace(".", "")
+                            .replace(",", "")
+                        val fracDigits = trailingMatch.groupValues[3]
+                        "$intDigits.$fracDigits".toDoubleOrNull()?.roundToLong()?.toDouble()
+                    }
+
+                    else -> clean.replace(".", "").toDoubleOrNull()
+                }
+            }
+
+            hasComma -> {
+                val trailingMatch = TRAILING_DECIMAL_REGEX.matchEntire(clean)
+                when {
+                    THOUSANDS_COMMA_REGEX.matches(clean) ->
+                        clean.replace(",", "").toDoubleOrNull()
+
+                    trailingMatch != null -> {
+                        val intDigits = trailingMatch.groupValues[1]
+                            .replace(".", "")
+                            .replace(",", "")
+                        val fracDigits = trailingMatch.groupValues[3]
+                        "$intDigits.$fracDigits".toDoubleOrNull()?.roundToLong()?.toDouble()
+                    }
+
+                    else -> clean.replace(",", "").toDoubleOrNull()
+                }
+            }
+
+            else -> clean.toDoubleOrNull()
+        }
+        return parsedClp?.takeIf { it.isFinite() }
     }
 
     private fun isPlausibleAmount(amount: Double, moneda: Moneda): Boolean {
@@ -592,7 +650,7 @@ object ReceiptTextParser {
     private fun formatMerchantName(raw: String): String {
         val cleaned = StatementCategorizer.cleanDescription(raw)
             .replace(LEGAL_SUFFIX_REGEX, "")
-            .replace(Regex("[^\\p{L}\\p{N}\\s&'/.\\-]"), " ")
+            .replace(MERCHANT_DISALLOWED_CHARS_REGEX, " ")
             .replace(MULTI_SPACE_REGEX, " ")
             .trim(' ', '-', '.', '/', ',')
             .take(MAX_DESCRIPTION_LENGTH)
@@ -604,12 +662,12 @@ object ReceiptTextParser {
         if (!isMostlyUpper) return cleaned
 
         return cleaned
-            .lowercase(Locale.forLanguageTag("es-CL"))
+            .lowercase(CHILE_LOCALE)
             .split(" ")
             .joinToString(" ") { word ->
                 word.replaceFirstChar { ch ->
                     if (ch.isLowerCase()) {
-                        ch.titlecase(Locale.forLanguageTag("es-CL"))
+                        ch.titlecase(CHILE_LOCALE)
                     } else {
                         ch.toString()
                     }
@@ -617,8 +675,5 @@ object ReceiptTextParser {
             }
     }
 
-    private fun normalizeUpper(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFD)
-            .replace(COMBINING_MARKS_REGEX, "")
-            .uppercase(Locale.ROOT)
+    private fun normalizeUpper(text: String): String = ValidationUtils.normalizeUpper(text)
 }

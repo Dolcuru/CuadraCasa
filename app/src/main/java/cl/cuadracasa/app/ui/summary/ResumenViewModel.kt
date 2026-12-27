@@ -19,9 +19,9 @@ import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.PresupuestoItem
 import cl.cuadracasa.app.ui.common.RefreshGate
+import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
-import cl.cuadracasa.app.ui.navigation.TopBarMonthOption
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -50,6 +50,7 @@ private data class ResumenRemoteState(
     val presupuestoByMonth: Map<String, List<PresupuestoItem>> = emptyMap(),
     val integrantes: List<Integrante> = emptyList(),
     val isLoading: Boolean = false,
+    val hasLoadedOnce: Boolean = false,
     val errorMessage: String? = null
 )
 
@@ -61,6 +62,7 @@ private data class ResumenPeriodSelection(
 
 data class ResumenUiState(
     val isLoading: Boolean = false,
+    val hasLoadedOnce: Boolean = false,
     val errorMessage: String? = null,
     val data: ResumenFamiliarData = ResumenCalculator.calcular(
         movimientos = emptyList(),
@@ -140,6 +142,7 @@ class ResumenViewModel @Inject constructor(
 
         ResumenUiState(
             isLoading = remote.isLoading,
+            hasLoadedOnce = remote.hasLoadedOnce,
             errorMessage = remote.errorMessage,
             data = resumenData,
             selectedMonth = resumenData.currentMonth,
@@ -149,15 +152,7 @@ class ResumenViewModel @Inject constructor(
         .onEach { state ->
             topBarStateRepository.updateFromResumen(
                 currentMonthLabel = state.data.currentMonthLabel,
-                monthlyExpenseClp = state.data.gastosMesClp,
-                availableMonths = state.data.historial12Meses.map { m ->
-                    TopBarMonthOption(
-                        mesAnio = m.mesAnio,
-                        shortLabel = m.shortLabel,
-                        fullLabel = m.fullLabel
-                    )
-                },
-                selectedResumenMonth = state.selectedMonth
+                monthlyExpenseClp = state.data.gastosMesClp
             )
         }.stateIn(
             scope = viewModelScope,
@@ -166,30 +161,6 @@ class ResumenViewModel @Inject constructor(
         )
 
     init {
-        viewModelScope.launch {
-            topBarStateRepository.metrics
-                .map { it.selectedResumenMonth }
-                .distinctUntilChanged()
-                .collect { month ->
-                    if (month.length == 7) {
-                        var changed = false
-                        periodSelection.update { current ->
-                            if (current.wholeYear || current.selectedMonth != month) {
-                                changed = true
-                                current.copy(
-                                    selectedMonth = month,
-                                    wholeYear = false
-                                )
-                            } else {
-                                current
-                            }
-                        }
-                        if (changed) {
-                            userPickedPeriod = true
-                        }
-                    }
-                }
-        }
         viewModelScope.launch {
             preferencesRepository.spreadsheetIdFlow
                 .distinctUntilChanged()
@@ -238,7 +209,6 @@ class ResumenViewModel @Inject constructor(
                 selectedMonth = targetMonth,
                 wholeYear = false
             )
-            topBarStateRepository.selectResumenMonth(targetMonth)
         }
     }
 
@@ -250,20 +220,15 @@ class ResumenViewModel @Inject constructor(
             selectedMonth = "$year-12",
             wholeYear = true
         )
-        topBarStateRepository.selectResumenMonth(year.toString())
     }
 
     fun onSelectWholeYear() {
         selectLast12MonthsJob?.cancel()
-        var resolvedYear: Int? = null
         periodSelection.update { current ->
-            val year = current.selectedYear ?: return@update current
-            resolvedYear = year
+            if (current.selectedYear == null) return@update current
+            userPickedPeriod = true
             current.copy(wholeYear = true)
         }
-        val year = resolvedYear ?: return
-        userPickedPeriod = true
-        topBarStateRepository.selectResumenMonth(year.toString())
     }
 
     fun onMonthSelected(mesAnio: String) {
@@ -272,7 +237,6 @@ class ResumenViewModel @Inject constructor(
         periodSelection.update {
             it.copy(selectedMonth = mesAnio, wholeYear = false)
         }
-        topBarStateRepository.selectResumenMonth(mesAnio)
     }
 
     fun refresh(force: Boolean = true) {
@@ -372,6 +336,7 @@ class ResumenViewModel @Inject constructor(
                         presupuestoByMonth = presupuestoResult.itemsByMonth,
                         integrantes = integrantes,
                         isLoading = false,
+                        hasLoadedOnce = true,
                         errorMessage = null
                     )
                 }
@@ -383,8 +348,11 @@ class ResumenViewModel @Inject constructor(
                 remoteState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage =
-                            e.message ?: "No se pudieron cargar los datos de Google Sheets."
+                        hasLoadedOnce = true,
+                        errorMessage = formatUserFacingError(
+                            error = e,
+                            fallback = "No se pudieron cargar los datos de Google Sheets."
+                        )
                     )
                 }
             }

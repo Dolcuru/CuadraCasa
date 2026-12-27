@@ -116,15 +116,15 @@ class RoundThreeImprovementsTest {
                 Integrante("nicolas@casa.cl", "Nicolás"),
                 Integrante("camila@casa.cl", "Camila")
             )
-        )
+        ).withDerived()
 
-        val byPayer = state.copy(selectedPayerEmail = "nicolas@casa.cl")
+        val byPayer = state.copy(selectedPayerEmail = "nicolas@casa.cl").withDerived()
         assertEquals(listOf("3", "1"), byPayer.filteredSynced.map { it.idUuid })
 
-        val byHighest = state.copy(sortOrder = DatosSortOrder.MAYOR_MONTO)
+        val byHighest = state.copy(sortOrder = DatosSortOrder.MAYOR_MONTO).withDerived()
         assertEquals(listOf("2", "1", "3"), byHighest.filteredSynced.map { it.idUuid })
 
-        val byLowest = state.copy(sortOrder = DatosSortOrder.MENOR_MONTO)
+        val byLowest = state.copy(sortOrder = DatosSortOrder.MENOR_MONTO).withDerived()
         assertEquals(listOf("3", "1", "2"), byLowest.filteredSynced.map { it.idUuid })
     }
 

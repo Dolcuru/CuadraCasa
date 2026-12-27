@@ -21,6 +21,7 @@ import cl.cuadracasa.app.ui.split.DividirCuentaUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -597,5 +598,76 @@ class BillSplitTest {
         val json = BillSplitRepository.serializeDraft(original)
         val decoded = BillSplitRepository.deserializeDraft(json)
         assertEquals(original, decoded)
+    }
+
+    @Test
+    fun buildRegistrarPrefill_preservesPayerWhenAnotherSingleHouseholdMemberConsumed() {
+        val ana = BillSplitParticipant(id = "p1", nombre = "Ana", householdEmail = "ana@hogar.cl")
+        val beto = BillSplitParticipant(
+            id = "p2",
+            nombre = "Beto",
+            householdEmail = "beto@hogar.cl"
+        )
+        val amigo = BillSplitParticipant(id = "p3", nombre = "Carlos")
+        val draft = BillSplitDraft(
+            titulo = "Almuerzo",
+            fechaIso = "2026-12-26",
+            mode = BillSplitMode.POR_ITEM,
+            items = listOf(
+                BillSplitItem(
+                    id = "i1",
+                    nombre = "Plato Beto",
+                    precioTotalClp = 15_000L,
+                    asignadosIds = setOf("p2")
+                ),
+                BillSplitItem(
+                    id = "i2",
+                    nombre = "Plato Carlos",
+                    precioTotalClp = 10_000L,
+                    asignadosIds = setOf("p3")
+                )
+            ),
+            participants = listOf(ana, beto, amigo),
+            payerId = "p1"
+        )
+        val calc = BillSplitCalculator.calculate(draft)
+        val prefill = BillSplitCalculator.buildRegistrarPrefill(
+            draft = draft,
+            calculation = calc,
+            householdMembers = listOf(
+                Integrante("ana@hogar.cl", "Ana"),
+                Integrante("beto@hogar.cl", "Beto")
+            ),
+            currentUserEmail = "ana@hogar.cl",
+            scope = BillSplitPrefillScope.HOUSEHOLD_SHARE
+        )
+        assertNotNull(prefill)
+        assertEquals("ana@hogar.cl", prefill!!.pagadoPorEmail)
+        assertEquals(15_000L, prefill.montoClp)
+        assertEquals(ModoReparto.PORCENTAJE, prefill.modoReparto)
+        assertEquals(0.0, prefill.porcentajesPorEmail["ana@hogar.cl"] ?: -1.0, 0.001)
+        assertEquals(100.0, prefill.porcentajesPorEmail["beto@hogar.cl"] ?: -1.0, 0.001)
+    }
+
+    @Test
+    fun splitItemIntoUnits_distributesDiscountAndGeminiJsonHandlesMalformedFields() {
+        val item = BillSplitItem(
+            id = "i1",
+            nombre = "Yogurt",
+            cantidad = 2,
+            precioTotalClp = 3_000L,
+            descuentoAplicadoClp = 500L
+        )
+        val units = BillSplitCalculator.splitItemIntoUnits(item)
+        assertEquals(2, units.size)
+        assertEquals(500L, units.sumOf { it.descuentoAplicadoClp })
+
+        val malformed = ReceiptItemsParser.parseGeminiItemsJson(
+            """{"comercio":["Jumbo"],"fecha":"2026-02-31","items":null,"total":"$12.500,00"}"""
+        )
+        assertNotNull(malformed)
+        assertNull(malformed!!.fechaIso)
+        assertEquals(12_500L, malformed.totalClp)
+        assertTrue(malformed.items.isEmpty())
     }
 }

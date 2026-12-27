@@ -35,6 +35,9 @@ interface RecurringExpenseDao {
     @Query("UPDATE recurring_expenses SET lastAppliedMesAnio = :mesAnio WHERE id = :id")
     suspend fun markApplied(id: String, mesAnio: String?)
 
+    @Query("UPDATE recurring_expenses SET lastAppliedMesAnio = :mesAnio WHERE id IN (:ids)")
+    suspend fun markAppliedBatch(ids: List<String>, mesAnio: String)
+
     @Query("UPDATE recurring_expenses SET lastSkippedMesAnio = :mesAnio WHERE id = :id")
     suspend fun markSkipped(id: String, mesAnio: String?)
 

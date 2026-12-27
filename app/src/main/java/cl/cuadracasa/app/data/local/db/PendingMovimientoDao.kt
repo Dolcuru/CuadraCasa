@@ -51,6 +51,43 @@ interface PendingMovimientoDao {
         tipoMovimiento: String
     ): Int
 
+    @Query("SELECT * FROM pending_movimientos WHERE idUuid = :idUuid LIMIT 1")
+    suspend fun getByUuid(idUuid: String): PendingMovimientoEntity?
+
+    @Query(
+        """
+        DELETE FROM pending_movimientos
+        WHERE idUuid = :idUuid
+          AND fecha = :fecha
+          AND mesAnio = :mesAnio
+          AND pagadoPor = :pagadoPor
+          AND categoria = :categoria
+          AND descripcion = :descripcion
+          AND moneda = :moneda
+          AND montoOriginal = :montoOriginal
+          AND tipoCambio = :tipoCambio
+          AND montoClp = :montoClp
+          AND modoReparto = :modoReparto
+          AND detalleRepartoJson = :detalleRepartoJson
+          AND tipoMovimiento = :tipoMovimiento
+        """
+    )
+    suspend fun deleteIfUnchanged(
+        idUuid: String,
+        fecha: String,
+        mesAnio: String,
+        pagadoPor: String,
+        categoria: String,
+        descripcion: String,
+        moneda: String,
+        montoOriginal: Double,
+        tipoCambio: Double,
+        montoClp: Long,
+        modoReparto: String,
+        detalleRepartoJson: String,
+        tipoMovimiento: String
+    ): Int
+
     @Query("DELETE FROM pending_movimientos WHERE idUuid IN (:uuids)")
     suspend fun deleteByUuids(uuids: List<String>)
 
@@ -90,7 +127,7 @@ interface PendingMovimientoDao {
     ): Int
 
     @Query("DELETE FROM pending_movimientos WHERE idUuid = :idUuid")
-    suspend fun deleteByUuid(idUuid: String)
+    suspend fun deleteByUuid(idUuid: String): Int
 
     @Query("DELETE FROM pending_movimientos")
     suspend fun deleteAll()

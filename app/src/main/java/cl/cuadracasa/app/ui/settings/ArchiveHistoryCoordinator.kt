@@ -6,10 +6,7 @@ import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
-import cl.cuadracasa.app.data.remote.ApiHttpException
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
-import cl.cuadracasa.app.data.remote.RetryableApiException
-import cl.cuadracasa.app.data.remote.SheetAccessDeniedException
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.SyncScheduler
@@ -17,8 +14,8 @@ import cl.cuadracasa.app.di.DefaultDispatcher
 import cl.cuadracasa.app.domain.logic.ArchiveHistoryPlanner
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.Movimiento
+import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
-import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -312,18 +309,7 @@ class ArchiveHistoryCoordinator @Inject constructor(
     }
 
     companion object {
-        internal fun formatArchiveError(error: Exception, fallback: String): String = when (error) {
-            is SheetAccessDeniedException ->
-                "No tienes permisos de edición o no se encontró la planilla en Google Drive."
-
-            is RetryableApiException, is IOException ->
-                "No se pudo conectar con Google Sheets. Revisa tu internet e intenta nuevamente."
-
-            is ApiHttpException -> fallback
-
-            is IllegalStateException -> error.message?.takeIf { it.isNotBlank() } ?: fallback
-
-            else -> fallback
-        }
+        internal fun formatArchiveError(error: Exception, fallback: String): String =
+            formatUserFacingError(error, fallback)
     }
 }

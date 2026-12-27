@@ -27,7 +27,7 @@ object RepartoCalculator {
         val activeMembers = integrantes
             .map { it.email.trim() }
             .filter { it.isNotBlank() }
-            .distinctBy { it.lowercase() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
 
         return when (modo) {
             ModoReparto.IGUALES, ModoReparto.CIEN_COMUN -> {
@@ -39,7 +39,7 @@ object RepartoCalculator {
                 val remainder = 10_000 - (baseCentis * n)
                 val result = LinkedHashMap<String, Double>(n)
                 activeMembers.forEachIndexed { index, email ->
-                    val centis = if (index == n - 1) baseCentis + remainder else baseCentis
+                    val centis = if (index >= n - remainder) baseCentis + 1 else baseCentis
                     result[email] = centis / 100.0
                 }
                 result

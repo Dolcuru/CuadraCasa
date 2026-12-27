@@ -24,6 +24,7 @@ object ItauStatementParser : BankStatementParser {
     )
     private val REST_ONE_AMOUNT_REGEX = Regex("^(.+?)\\s+(\\d{1,3}(?:\\.\\d{3})*)$")
     private val PERIOD_YEAR_REGEX = Regex("(20\\d{2})")
+    private val DMY_DATE_REGEX = Regex("(\\d{2}/\\d{2}/20\\d{2})")
     private val CLP_NUMBER_REGEX = Regex("-?\\d{1,3}(?:\\.\\d{3})+|-?\\d+")
     private val LINEA_CREDITO_REGEX = Regex(
         "ESTADO DE L[IÍ]NEA DE CR[EÉ]DITO",
@@ -31,13 +32,8 @@ object ItauStatementParser : BankStatementParser {
     )
 
     override fun supports(fileName: String, text: String): Boolean {
+        if (StatementCategorizer.isTextTableFileName(fileName)) return false
         val upperFile = fileName.uppercase()
-        if (upperFile.endsWith(".CSV") ||
-            upperFile.endsWith(".TSV") ||
-            upperFile.endsWith(".TXT")
-        ) {
-            return false
-        }
         val upper = text.uppercase()
         val mentionsItau = "ITAU" in upper || "ITAÚ" in upper || "ITAU" in upperFile
         val looksLikeBci = "800 201 090" in upper ||
@@ -137,13 +133,14 @@ object ItauStatementParser : BankStatementParser {
         val seenSeeds = HashMap<String, Int>()
 
         if (isHist) {
-            val year = resolveStatementYear(fileName, checkingText)
+            val periodBounds = resolveHistPeriodBounds(fileName, checkingText)
             for (rawLine in lines) {
                 val match = HIST_ROW_REGEX.matchEntire(rawLine.trim()) ?: continue
                 val dm = match.groupValues[1].split("/")
                 val day = dm.getOrNull(0)?.toIntOrNull() ?: continue
                 val month = dm.getOrNull(1)?.toIntOrNull() ?: continue
-                val fechaIso = runCatching { LocalDate.of(year, month, day).toString() }
+                val rowYear = resolveHistRowYear(month, periodBounds)
+                val fechaIso = runCatching { LocalDate.of(rowYear, month, day).toString() }
                     .getOrNull() ?: continue
                 val oper = match.groupValues[2]
                 val desc = StatementCategorizer.cleanDescription(match.groupValues[3])
@@ -152,15 +149,17 @@ object ItauStatementParser : BankStatementParser {
                 val amount = if (cargo > 0L) cargo else abono
                 val tipo = if (cargo > 0L) TipoMovimiento.GASTO else TipoMovimiento.INGRESO
 
-                addCartolaItem(
+                StatementCategorizer.appendCartolaMovement(
                     movements = movements,
                     skipped = skipped,
                     seenSeeds = seenSeeds,
+                    uuidPrefix = "ITAU_CC",
+                    sourceLabel = "Itaú · Cartola",
                     fileName = fileName,
                     fechaIso = fechaIso,
-                    oper = oper,
-                    desc = desc,
-                    amount = amount,
+                    operationId = oper,
+                    description = desc,
+                    amountClp = amount,
                     tipo = tipo,
                     holderTokens = holderTokens,
                     expenseCategories = expenseCategories,
@@ -181,7 +180,7 @@ object ItauStatementParser : BankStatementParser {
                 val one = if (two == null) REST_ONE_AMOUNT_REGEX.matchEntire(rest) else null
                 val desc: String
                 val monto: Long
-                val saldo: Long
+                val saldo: Long?
                 when {
                     two != null -> {
                         desc = StatementCategorizer.cleanDescription(two.groupValues[1])
@@ -192,28 +191,34 @@ object ItauStatementParser : BankStatementParser {
                     one != null -> {
                         desc = StatementCategorizer.cleanDescription(one.groupValues[1])
                         monto = CmfCreditCardParser.parseClp(one.groupValues[2]) ?: continue
-                        saldo = 0L
+                        saldo = null
                     }
 
                     else -> continue
                 }
 
                 val tipo = when {
-                    prevSaldo != null && prevSaldo - monto == saldo -> TipoMovimiento.GASTO
-                    prevSaldo != null && prevSaldo + monto == saldo -> TipoMovimiento.INGRESO
-                    else -> inferTipoFromDescription(desc)
+                    prevSaldo != null && saldo != null && prevSaldo - monto == saldo ->
+                        TipoMovimiento.GASTO
+
+                    prevSaldo != null && saldo != null && prevSaldo + monto == saldo ->
+                        TipoMovimiento.INGRESO
+
+                    else -> StatementCategorizer.inferCartolaTipo(desc)
                 }
                 prevSaldo = saldo
 
-                addCartolaItem(
+                StatementCategorizer.appendCartolaMovement(
                     movements = movements,
                     skipped = skipped,
                     seenSeeds = seenSeeds,
+                    uuidPrefix = "ITAU_CC",
+                    sourceLabel = "Itaú · Cartola",
                     fileName = fileName,
                     fechaIso = fechaIso,
-                    oper = oper,
-                    desc = desc,
-                    amount = monto,
+                    operationId = oper,
+                    description = desc,
+                    amountClp = monto,
                     tipo = tipo,
                     holderTokens = holderTokens,
                     expenseCategories = expenseCategories,
@@ -230,55 +235,51 @@ object ItauStatementParser : BankStatementParser {
         )
     }
 
-    private fun addCartolaItem(
-        movements: MutableList<ParsedStatementMovement>,
-        skipped: MutableList<SkippedStatementLine>,
-        seenSeeds: MutableMap<String, Int>,
-        fileName: String,
-        fechaIso: String,
-        oper: String,
-        desc: String,
-        amount: Long,
-        tipo: TipoMovimiento,
-        holderTokens: List<String>,
-        expenseCategories: List<String>,
-        incomeCategories: List<String>
-    ) {
-        if (amount <= 0L || desc.isBlank()) return
-        val exclusion = StatementCategorizer.exclusionReasonForCartola(desc, holderTokens)
-        if (exclusion != null) {
-            skipped.add(
-                SkippedStatementLine(
-                    fileName = fileName,
-                    detail = "$fechaIso · $desc ($amount)",
-                    reason = exclusion
-                )
-            )
-            return
-        }
+    private data class HistPeriodBounds(
+        val fallbackYear: Int,
+        val startDate: LocalDate? = null,
+        val endDate: LocalDate? = null
+    )
 
-        val category = StatementCategorizer.categorize(
-            description = desc,
-            tipo = tipo,
-            availableExpenseCategories = expenseCategories,
-            availableIncomeCategories = incomeCategories
-        )
-        val uuid = StatementIdGenerator.nextDeterministicUuid(
-            "ITAU_CC|$fechaIso|$oper|${tipo.sheetValue}|$amount|${desc.take(30)}",
-            seenSeeds
-        )
-        movements.add(
-            ParsedStatementMovement(
-                idUuid = uuid,
-                fechaIso = fechaIso,
-                descripcion = desc,
-                montoClp = amount,
-                tipoMovimiento = tipo,
-                categoria = category,
-                sourceLabel = "Itaú · Cartola",
-                sourceFileName = fileName
-            )
-        )
+    private fun resolveHistPeriodBounds(fileName: String, text: String): HistPeriodBounds {
+        val periodLine = text.lines().firstOrNull { "Período" in it || "Periodo" in it }
+        if (periodLine != null) {
+            val dates = DMY_DATE_REGEX.findAll(periodLine)
+                .mapNotNull { m ->
+                    CmfCreditCardParser.normalizeDateDmy(m.groupValues[1])
+                        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                }
+                .toList()
+            if (dates.size >= 2) {
+                return HistPeriodBounds(
+                    fallbackYear = dates.last().year,
+                    startDate = dates.first(),
+                    endDate = dates.last()
+                )
+            }
+            if (dates.size == 1) {
+                return HistPeriodBounds(fallbackYear = dates.first().year)
+            }
+        }
+        return HistPeriodBounds(fallbackYear = resolveStatementYear(fileName, text))
+    }
+
+    private fun resolveHistRowYear(month: Int, bounds: HistPeriodBounds): Int {
+        val start = bounds.startDate
+        val end = bounds.endDate
+        return when {
+            start != null && end != null -> {
+                if (start.year == end.year) {
+                    end.year
+                } else if (month >= start.monthValue) {
+                    start.year
+                } else {
+                    end.year
+                }
+            }
+
+            else -> bounds.fallbackYear
+        }
     }
 
     private fun extractHolderName(lines: List<String>): String? {
@@ -320,17 +321,5 @@ object ItauStatementParser : BankStatementParser {
             }
         }
         return DateTimeUtils.todaySantiago().year
-    }
-
-    private fun inferTipoFromDescription(desc: String): TipoMovimiento {
-        val u = desc.uppercase()
-        val looksLikeIncome = "TRANSFERENCIA DE " in u ||
-            "TRANSF. DE " in u ||
-            "REMUNERACION" in u ||
-            "ABONO" in u ||
-            "DEVOLUCION" in u ||
-            "DEPOSITO" in u ||
-            "PAGO PROVEEDORES" in u
-        return if (looksLikeIncome) TipoMovimiento.INGRESO else TipoMovimiento.GASTO
     }
 }

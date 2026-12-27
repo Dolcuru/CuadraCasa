@@ -18,12 +18,14 @@ import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.SyncScheduler
-import cl.cuadracasa.app.domain.logic.RepartoCalculator
+import cl.cuadracasa.app.di.DefaultDispatcher
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.balances.MovimientoFilter
 import cl.cuadracasa.app.ui.common.RefreshGate
+import cl.cuadracasa.app.ui.common.buildTransferRecipientNamesMap
+import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import cl.cuadracasa.app.ui.components.buildStableMovimientoKeys
@@ -31,16 +33,22 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -135,9 +143,39 @@ internal fun groupMovimientosByDay(
     }
 }
 
+private data class DatosRemoteState(
+    val isLoading: Boolean = false,
+    val isSaving: Boolean = false,
+    val hasLoadedOnce: Boolean = false,
+    val syncedMovimientos: List<Movimiento> = emptyList(),
+    val integrantes: List<Integrante> = emptyList(),
+    val expenseCategories: List<String> = Constants.DEFAULT_CATEGORIES,
+    val incomeCategories: List<String> = Constants.INCOME_CATEGORIES,
+    val errorMessage: String? = null
+)
+
+private data class DatosFilterState(
+    val selectedFilter: MovimientoFilter = MovimientoFilter.TODOS,
+    val selectedYear: Int? = null,
+    val selectedMonth: String? = null,
+    val selectedPayerEmail: String? = null,
+    val sortOrder: DatosSortOrder = DatosSortOrder.RECIENTES,
+    val searchQuery: String = ""
+)
+
+private data class PreparedDatosBase(
+    val remote: DatosRemoteState,
+    val pendingMovimientos: List<Movimiento>,
+    val memberNamesByEmail: Map<String, String>,
+    val transferRecipientsByKey: Map<String, String>,
+    val dedupedPending: List<Movimiento>,
+    val availablePayers: List<Pair<String, String>>
+)
+
 data class DatosUiState(
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
+    val hasLoadedOnce: Boolean = false,
     val pendingMovimientos: List<Movimiento> = emptyList(),
     val syncedMovimientos: List<Movimiento> = emptyList(),
     val integrantes: List<Integrante> = emptyList(),
@@ -149,12 +187,21 @@ data class DatosUiState(
     val selectedPayerEmail: String? = null,
     val sortOrder: DatosSortOrder = DatosSortOrder.RECIENTES,
     val searchQuery: String = "",
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val memberNamesByEmail: Map<String, String> = emptyMap(),
+    val transferRecipientsByKey: Map<String, String> = emptyMap(),
+    val availableYears: List<Int> = emptyList(),
+    val availableMonths: List<String> = emptyList(),
+    val availablePayers: List<Pair<String, String>> = emptyList(),
+    val filteredPending: List<Movimiento> = emptyList(),
+    val filteredSynced: List<Movimiento> = emptyList(),
+    val filteredSyncedKeys: List<String> = emptyList(),
+    val groupedSyncedByDay: List<DailyMovimientosGroup> = emptyList(),
+    val filteredCount: Int = 0,
+    val filteredGastosClp: Long = 0L,
+    val filteredIngresosClp: Long = 0L,
+    val filteredTransferenciasClp: Long = 0L
 ) {
-    private val memberNamesByEmail: Map<String, String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        integrantes.associate { it.email.trim().lowercase() to it.displayName }
-    }
-
     fun displayNameFor(emailOrLabel: String): String {
         val key = emailOrLabel.trim().lowercase()
         return memberNamesByEmail[key]?.takeIf { it.isNotBlank() } ?: emailOrLabel
@@ -162,187 +209,228 @@ data class DatosUiState(
 
     fun recipientDisplayNameFor(movimiento: Movimiento): String? {
         if (movimiento.tipoMovimiento != TipoMovimiento.TRANSFERENCIA) return null
-        val emails = RepartoCalculator.fromJson(movimiento.detalleRepartoJson).keys
-        if (emails.isEmpty()) return null
-        return emails.joinToString(", ") { displayNameFor(it) }
-    }
-
-    private val syncedUuidSet: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        syncedMovimientos
-            .map { it.idUuid.trim().lowercase() }
-            .filter { it.isNotBlank() }
-            .toHashSet()
-    }
-
-    private val dedupedPending: List<Movimiento> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        pendingMovimientos.filterNot { mov ->
-            val key = mov.idUuid.trim().lowercase()
-            key.isNotBlank() && key in syncedUuidSet
-        }
-    }
-
-    val availableYears: List<Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        buildSet {
-            dedupedPending.forEach {
-                it.mesAnio.take(4).toIntOrNull()?.let { y -> add(y) }
-            }
-            syncedMovimientos.forEach {
-                it.mesAnio.take(4).toIntOrNull()?.let { y -> add(y) }
-            }
-            selectedYear?.let { add(it) }
-        }.sortedDescending()
-    }
-
-    val availableMonths: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        val yearPrefix = selectedYear?.let { "$it-" }
-        buildSet {
-            dedupedPending.forEach {
-                if (it.mesAnio.isNotBlank() &&
-                    (yearPrefix == null || it.mesAnio.startsWith(yearPrefix))
-                ) {
-                    add(it.mesAnio)
-                }
-            }
-            syncedMovimientos.forEach {
-                if (it.mesAnio.isNotBlank() &&
-                    (yearPrefix == null || it.mesAnio.startsWith(yearPrefix))
-                ) {
-                    add(it.mesAnio)
-                }
-            }
-            selectedMonth?.takeIf {
-                it.isNotBlank() && (yearPrefix == null || it.startsWith(yearPrefix))
-            }?.let { add(it) }
-        }.sortedDescending()
-    }
-
-    val availablePayers: List<Pair<String, String>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        val byKey = LinkedHashMap<String, Pair<String, String>>()
-        integrantes.forEach { member ->
-            val key = member.email.trim().lowercase()
-            if (key.isNotBlank() && !byKey.containsKey(key)) {
-                byKey[key] = member.email.trim() to member.displayName
-            }
-        }
-        (dedupedPending + syncedMovimientos).forEach { mov ->
-            val email = mov.pagadoPor.trim()
-            val key = email.lowercase()
-            if (key.isNotBlank() && !byKey.containsKey(key)) {
-                byKey[key] = email to displayNameFor(email)
-            }
-        }
-        byKey.values.toList()
-    }
-
-    val filteredPending: List<Movimiento> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        applyFilters(dedupedPending)
-    }
-
-    val filteredSynced: List<Movimiento> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        applyFilters(syncedMovimientos)
-    }
-
-    val filteredSyncedKeys: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        buildStableMovimientoKeys(filteredSynced, prefix = "synced_")
-    }
-
-    val groupedSyncedByDay: List<DailyMovimientosGroup> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        if (sortOrder == DatosSortOrder.RECIENTES) {
-            groupMovimientosByDay(filteredSynced, filteredSyncedKeys)
-        } else {
-            emptyList()
-        }
-    }
-
-    val filteredAll: List<Movimiento> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        filteredPending +
-            filteredSynced
-    }
-
-    val filteredCount: Int
-        get() = filteredAll.size
-
-    val filteredGastosClp: Long by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        filteredAll.filter { it.tipoMovimiento == TipoMovimiento.GASTO }.sumOf { it.montoClp }
-    }
-
-    val filteredIngresosClp: Long by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        filteredAll.filter { it.tipoMovimiento == TipoMovimiento.INGRESO }.sumOf { it.montoClp }
-    }
-
-    val filteredTransferenciasClp: Long by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        filteredAll
-            .filter { it.tipoMovimiento == TipoMovimiento.TRANSFERENCIA }
-            .sumOf { it.montoClp }
+        val key = movimiento.idUuid.ifBlank { movimiento.detalleRepartoJson }
+        return transferRecipientsByKey[key]
     }
 
     val activeFilterCount: Int
-        get() = listOf(
-            selectedYear != null,
-            selectedMonth != null,
-            selectedPayerEmail != null,
-            selectedFilter != MovimientoFilter.TODOS,
-            sortOrder != DatosSortOrder.RECIENTES
-        ).count { it }
+        get() = (if (selectedYear != null) 1 else 0) +
+            (if (selectedMonth != null) 1 else 0) +
+            (if (selectedPayerEmail != null) 1 else 0) +
+            (if (selectedFilter != MovimientoFilter.TODOS) 1 else 0) +
+            (if (sortOrder != DatosSortOrder.RECIENTES) 1 else 0)
 
     val hasActiveFilters: Boolean
         get() = activeFilterCount > 0 || searchQuery.isNotBlank()
 
-    private fun applyFilters(source: List<Movimiento>): List<Movimiento> {
-        val byYear = if (selectedYear == null) {
-            source
-        } else {
-            val prefix = "$selectedYear-"
-            source.filter { it.mesAnio.startsWith(prefix) }
-        }
-        val byMonth = if (selectedMonth.isNullOrBlank()) {
-            byYear
-        } else {
-            byYear.filter { it.mesAnio == selectedMonth }
-        }
-        val byPayer = if (selectedPayerEmail.isNullOrBlank()) {
-            byMonth
-        } else {
-            byMonth.filter { it.pagadoPor.equals(selectedPayerEmail, ignoreCase = true) }
-        }
-        val byType = when (selectedFilter) {
-            MovimientoFilter.TODOS -> byPayer
+    internal fun withDerived(): DatosUiState = computeDatosUiState(
+        base = prepareDatosBase(
+            remote = DatosRemoteState(
+                isLoading = isLoading,
+                isSaving = isSaving,
+                hasLoadedOnce = hasLoadedOnce,
+                syncedMovimientos = syncedMovimientos,
+                integrantes = integrantes,
+                expenseCategories = expenseCategories,
+                incomeCategories = incomeCategories,
+                errorMessage = errorMessage
+            ),
+            pendingMovimientos = pendingMovimientos
+        ),
+        filter = DatosFilterState(
+            selectedFilter = selectedFilter,
+            selectedYear = selectedYear,
+            selectedMonth = selectedMonth,
+            selectedPayerEmail = selectedPayerEmail,
+            sortOrder = sortOrder,
+            searchQuery = searchQuery
+        )
+    )
+}
 
-            MovimientoFilter.GASTOS -> byPayer.filter { it.tipoMovimiento == TipoMovimiento.GASTO }
+private fun prepareDatosBase(
+    remote: DatosRemoteState,
+    pendingMovimientos: List<Movimiento>
+): PreparedDatosBase {
+    val memberNamesByEmail = remote.integrantes.associate {
+        it.email.trim().lowercase() to it.displayName
+    }
+    fun displayNameFor(emailOrLabel: String): String {
+        val key = emailOrLabel.trim().lowercase()
+        return memberNamesByEmail[key]?.takeIf { it.isNotBlank() } ?: emailOrLabel
+    }
+    val syncedUuidSet = HashSet<String>(remote.syncedMovimientos.size)
+    remote.syncedMovimientos.forEach { mov ->
+        val key = mov.idUuid.trim().lowercase()
+        if (key.isNotBlank()) syncedUuidSet.add(key)
+    }
+    val dedupedPending = pendingMovimientos.filterNot { mov ->
+        val key = mov.idUuid.trim().lowercase()
+        key.isNotBlank() && key in syncedUuidSet
+    }
+    val transferRecipientsByKey = buildTransferRecipientNamesMap(
+        movimientos = dedupedPending + remote.syncedMovimientos,
+        displayNameFor = ::displayNameFor
+    )
+    val payersByKey = LinkedHashMap<String, Pair<String, String>>()
+    remote.integrantes.forEach { member ->
+        val key = member.email.trim().lowercase()
+        if (key.isNotBlank() && !payersByKey.containsKey(key)) {
+            payersByKey[key] = member.email.trim() to member.displayName
+        }
+    }
+    val registerPayer: (Movimiento) -> Unit = { mov ->
+        val email = mov.pagadoPor.trim()
+        val key = email.lowercase()
+        if (key.isNotBlank() && !payersByKey.containsKey(key)) {
+            payersByKey[key] = email to displayNameFor(email)
+        }
+    }
+    dedupedPending.forEach(registerPayer)
+    remote.syncedMovimientos.forEach(registerPayer)
+    return PreparedDatosBase(
+        remote = remote,
+        pendingMovimientos = pendingMovimientos,
+        memberNamesByEmail = memberNamesByEmail,
+        transferRecipientsByKey = transferRecipientsByKey,
+        dedupedPending = dedupedPending,
+        availablePayers = payersByKey.values.toList()
+    )
+}
 
-            MovimientoFilter.INGRESOS -> byPayer.filter {
-                it.tipoMovimiento == TipoMovimiento.INGRESO
+private fun computeDatosUiState(base: PreparedDatosBase, filter: DatosFilterState): DatosUiState {
+    val yearPrefix = filter.selectedYear?.let { "$it-" }
+    val years = HashSet<Int>()
+    val months = HashSet<String>()
+    val collectPeriod: (Movimiento) -> Unit = { mov ->
+        mov.mesAnio.take(4).toIntOrNull()?.let { years.add(it) }
+        if (mov.mesAnio.isNotBlank() &&
+            (yearPrefix == null || mov.mesAnio.startsWith(yearPrefix))
+        ) {
+            months.add(mov.mesAnio)
+        }
+    }
+    base.dedupedPending.forEach(collectPeriod)
+    base.remote.syncedMovimientos.forEach(collectPeriod)
+    filter.selectedYear?.let { years.add(it) }
+    filter.selectedMonth?.takeIf {
+        it.isNotBlank() && (yearPrefix == null || it.startsWith(yearPrefix))
+    }?.let { months.add(it) }
+
+    val filteredPending = applyDatosFilters(
+        source = base.dedupedPending,
+        filter = filter,
+        memberNamesByEmail = base.memberNamesByEmail,
+        transferRecipientsByKey = base.transferRecipientsByKey
+    )
+    val filteredSynced = applyDatosFilters(
+        source = base.remote.syncedMovimientos,
+        filter = filter,
+        memberNamesByEmail = base.memberNamesByEmail,
+        transferRecipientsByKey = base.transferRecipientsByKey
+    )
+    val filteredSyncedKeys = buildStableMovimientoKeys(filteredSynced, prefix = "synced_")
+    val groupedSyncedByDay = if (filter.sortOrder == DatosSortOrder.RECIENTES) {
+        groupMovimientosByDay(filteredSynced, filteredSyncedKeys)
+    } else {
+        emptyList()
+    }
+
+    var gastosClp = 0L
+    var ingresosClp = 0L
+    var transferenciasClp = 0L
+    val accumulate: (Movimiento) -> Unit = { mov ->
+        when (mov.tipoMovimiento) {
+            TipoMovimiento.GASTO -> gastosClp += mov.montoClp
+            TipoMovimiento.INGRESO -> ingresosClp += mov.montoClp
+            TipoMovimiento.TRANSFERENCIA -> transferenciasClp += mov.montoClp
+        }
+    }
+    filteredPending.forEach(accumulate)
+    filteredSynced.forEach(accumulate)
+
+    return DatosUiState(
+        isLoading = base.remote.isLoading,
+        isSaving = base.remote.isSaving,
+        hasLoadedOnce = base.remote.hasLoadedOnce,
+        pendingMovimientos = base.pendingMovimientos,
+        syncedMovimientos = base.remote.syncedMovimientos,
+        integrantes = base.remote.integrantes,
+        expenseCategories = base.remote.expenseCategories,
+        incomeCategories = base.remote.incomeCategories,
+        selectedFilter = filter.selectedFilter,
+        selectedYear = filter.selectedYear,
+        selectedMonth = filter.selectedMonth,
+        selectedPayerEmail = filter.selectedPayerEmail,
+        sortOrder = filter.sortOrder,
+        searchQuery = filter.searchQuery,
+        errorMessage = base.remote.errorMessage,
+        memberNamesByEmail = base.memberNamesByEmail,
+        transferRecipientsByKey = base.transferRecipientsByKey,
+        availableYears = years.sortedDescending(),
+        availableMonths = months.sortedDescending(),
+        availablePayers = base.availablePayers,
+        filteredPending = filteredPending,
+        filteredSynced = filteredSynced,
+        filteredSyncedKeys = filteredSyncedKeys,
+        groupedSyncedByDay = groupedSyncedByDay,
+        filteredCount = filteredPending.size + filteredSynced.size,
+        filteredGastosClp = gastosClp,
+        filteredIngresosClp = ingresosClp,
+        filteredTransferenciasClp = transferenciasClp
+    )
+}
+
+private fun applyDatosFilters(
+    source: List<Movimiento>,
+    filter: DatosFilterState,
+    memberNamesByEmail: Map<String, String>,
+    transferRecipientsByKey: Map<String, String>
+): List<Movimiento> {
+    val yearPrefix = filter.selectedYear?.let { "$it-" }
+    val month = filter.selectedMonth?.takeIf { it.isNotBlank() }
+    val payer = filter.selectedPayerEmail?.takeIf { it.isNotBlank() }
+    val requiredTipo = when (filter.selectedFilter) {
+        MovimientoFilter.TODOS -> null
+        MovimientoFilter.GASTOS -> TipoMovimiento.GASTO
+        MovimientoFilter.INGRESOS -> TipoMovimiento.INGRESO
+        MovimientoFilter.TRANSFERENCIAS -> TipoMovimiento.TRANSFERENCIA
+    }
+    val query = filter.searchQuery.trim().lowercase()
+    val filtered = source.filter { m ->
+        if (yearPrefix != null && !m.mesAnio.startsWith(yearPrefix)) return@filter false
+        if (month != null && m.mesAnio != month) return@filter false
+        if (payer != null && !m.pagadoPor.equals(payer, ignoreCase = true)) return@filter false
+        if (requiredTipo != null && m.tipoMovimiento != requiredTipo) return@filter false
+        if (query.isNotEmpty()) {
+            val payerKey = m.pagadoPor.trim().lowercase()
+            val payerName = memberNamesByEmail[payerKey]?.takeIf { it.isNotBlank() } ?: m.pagadoPor
+            val recipientName = if (m.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
+                val key = m.idUuid.ifBlank { m.detalleRepartoJson }
+                transferRecipientsByKey[key].orEmpty()
+            } else {
+                ""
             }
-
-            MovimientoFilter.TRANSFERENCIAS -> byPayer.filter {
-                it.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
-            }
+            val matches = m.descripcion.lowercase().contains(query) ||
+                m.categoria.lowercase().contains(query) ||
+                m.fecha.lowercase().contains(query) ||
+                payerKey.contains(query) ||
+                payerName.lowercase().contains(query) ||
+                recipientName.lowercase().contains(query)
+            if (!matches) return@filter false
         }
-        val query = searchQuery.trim().lowercase()
-        val searched = if (query.isBlank()) {
-            byType
-        } else {
-            byType.filter { m ->
-                val recipientName = recipientDisplayNameFor(m).orEmpty()
-                m.descripcion.lowercase().contains(query) ||
-                    m.categoria.lowercase().contains(query) ||
-                    m.fecha.lowercase().contains(query) ||
-                    m.pagadoPor.lowercase().contains(query) ||
-                    displayNameFor(m.pagadoPor).lowercase().contains(query) ||
-                    recipientName.lowercase().contains(query)
-            }
-        }
-        return when (sortOrder) {
-            DatosSortOrder.RECIENTES -> searched.sortedByDescending { it.fecha }
+        true
+    }
+    return when (filter.sortOrder) {
+        DatosSortOrder.RECIENTES -> filtered.sortedByDescending { it.fecha }
 
-            DatosSortOrder.MAYOR_MONTO -> searched.sortedWith(
-                compareByDescending<Movimiento> { it.montoClp }.thenByDescending { it.fecha }
-            )
+        DatosSortOrder.MAYOR_MONTO -> filtered.sortedWith(
+            compareByDescending<Movimiento> { it.montoClp }.thenByDescending { it.fecha }
+        )
 
-            DatosSortOrder.MENOR_MONTO -> searched.sortedWith(
-                compareBy<Movimiento> { it.montoClp }.thenByDescending { it.fecha }
-            )
-        }
+        DatosSortOrder.MENOR_MONTO -> filtered.sortedWith(
+            compareBy<Movimiento> { it.montoClp }.thenByDescending { it.fecha }
+        )
     }
 }
 
@@ -356,11 +444,36 @@ class DatosViewModel @Inject constructor(
     syncStatusRepository: SyncStatusRepository,
     private val syncScheduler: SyncScheduler,
     private val csvExportRepository: CsvExportRepository,
-    private val reauthCoordinator: ReauthCoordinator
+    private val reauthCoordinator: ReauthCoordinator,
+    @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher =
+        Dispatchers.Default
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(DatosUiState())
-    val uiState: StateFlow<DatosUiState> = _uiState.asStateFlow()
+    private val remoteState = MutableStateFlow(DatosRemoteState())
+    private val filterState = MutableStateFlow(DatosFilterState())
+    private val pendingMovimientosFlow = pendingMovimientoDao
+        .observePending()
+        .map { entities -> entities.map { it.toDomain() } }
+
+    private val preparedBaseFlow = combine(
+        remoteState,
+        pendingMovimientosFlow
+    ) { remote, pending ->
+        prepareDatosBase(remote, pending)
+    }.flowOn(defaultDispatcher)
+
+    val uiState: StateFlow<DatosUiState> = combine(
+        preparedBaseFlow,
+        filterState
+    ) { base, filter ->
+        computeDatosUiState(base, filter)
+    }
+        .flowOn(defaultDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = DatosUiState()
+        )
 
     private val _snackbarMessages = Channel<String>(capacity = Channel.BUFFERED)
     val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
@@ -377,18 +490,13 @@ class DatosViewModel @Inject constructor(
         viewModelScope.launch {
             val cachedMembers = preferencesRepository.getCachedMembers()
             if (cachedMembers.isNotEmpty()) {
-                _uiState.update { state ->
+                remoteState.update { state ->
                     if (state.integrantes.isEmpty()) {
                         state.copy(integrantes = cachedMembers)
                     } else {
                         state
                     }
                 }
-            }
-        }
-        viewModelScope.launch {
-            pendingMovimientoDao.observePending().collect { entities ->
-                _uiState.update { it.copy(pendingMovimientos = entities.map { e -> e.toDomain() }) }
             }
         }
         viewModelScope.launch {
@@ -399,7 +507,7 @@ class DatosViewModel @Inject constructor(
                         val reqPeriod = request.month?.trim().orEmpty()
                         val reqYear = reqPeriod.take(4).toIntOrNull()
                         val reqMonth = reqPeriod.takeIf { it.length == 7 && it[4] == '-' }
-                        _uiState.update {
+                        filterState.update {
                             it.copy(
                                 searchQuery = request.searchQuery,
                                 selectedYear = reqYear,
@@ -419,19 +527,15 @@ class DatosViewModel @Inject constructor(
                 .drop(1)
                 .collect {
                     refreshGate.invalidate()
-                    _uiState.update { state ->
+                    remoteState.update { state ->
                         state.copy(
+                            hasLoadedOnce = false,
                             syncedMovimientos = emptyList(),
                             integrantes = emptyList(),
-                            selectedYear = null,
-                            selectedMonth = null,
-                            selectedPayerEmail = null,
-                            selectedFilter = MovimientoFilter.TODOS,
-                            sortOrder = DatosSortOrder.RECIENTES,
-                            searchQuery = "",
                             errorMessage = null
                         )
                     }
+                    filterState.value = DatosFilterState()
                 }
         }
         viewModelScope.observeSyncCompletion(syncStatusRepository) {
@@ -440,11 +544,11 @@ class DatosViewModel @Inject constructor(
     }
 
     fun onFilterSelected(filter: MovimientoFilter) {
-        _uiState.update { it.copy(selectedFilter = filter) }
+        filterState.update { it.copy(selectedFilter = filter) }
     }
 
     fun onYearSelected(year: Int?) {
-        _uiState.update { state ->
+        filterState.update { state ->
             val keepMonth = state.selectedMonth?.takeIf {
                 year == null || it.startsWith("$year-")
             }
@@ -453,36 +557,27 @@ class DatosViewModel @Inject constructor(
     }
 
     fun onMonthSelected(month: String?) {
-        _uiState.update { it.copy(selectedMonth = month) }
+        filterState.update { it.copy(selectedMonth = month) }
     }
 
     fun onPayerSelected(email: String?) {
-        _uiState.update { it.copy(selectedPayerEmail = email) }
+        filterState.update { it.copy(selectedPayerEmail = email) }
     }
 
     fun onSortOrderSelected(order: DatosSortOrder) {
-        _uiState.update { it.copy(sortOrder = order) }
+        filterState.update { it.copy(sortOrder = order) }
     }
 
     fun onSearchQueryChanged(query: String) {
-        _uiState.update { it.copy(searchQuery = query) }
+        filterState.update { it.copy(searchQuery = query) }
     }
 
     fun clearFilters() {
-        _uiState.update {
-            it.copy(
-                selectedYear = null,
-                selectedMonth = null,
-                selectedPayerEmail = null,
-                selectedFilter = MovimientoFilter.TODOS,
-                sortOrder = DatosSortOrder.RECIENTES,
-                searchQuery = ""
-            )
-        }
+        filterState.value = DatosFilterState()
     }
 
     fun exportFilteredCsv() {
-        val snapshot = _uiState.value
+        val snapshot = uiState.value
         viewModelScope.launch {
             try {
                 val exported = csvExportRepository.exportMovimientosCsv(
@@ -497,7 +592,7 @@ class DatosViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _snackbarMessages.trySend(
-                    "No se pudo exportar el CSV: ${e.message ?: "error desconocido"}"
+                    formatUserFacingError(e, "No se pudo exportar el CSV.")
                 )
             }
         }
@@ -518,16 +613,22 @@ class DatosViewModel @Inject constructor(
         }
         viewModelScope.launchWithReauthRetry(
             reauthCoordinator = if (allowInteractiveReauth) reauthCoordinator else null,
-            onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } },
+            onBeforeRetryOrExpire = { remoteState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
-                _uiState.update {
-                    it.copy(errorMessage = "Sesión expirada. Reautoriza para ver los registros.")
+                remoteState.update {
+                    it.copy(
+                        hasLoadedOnce = true,
+                        errorMessage = "Sesión expirada. Reautoriza para ver los registros."
+                    )
                 }
             }
         ) {
-            val spreadsheetId =
-                preferencesRepository.getSpreadsheetId() ?: return@launchWithReauthRetry
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            val spreadsheetId = preferencesRepository.getSpreadsheetId()
+            if (spreadsheetId == null) {
+                remoteState.update { it.copy(isLoading = false, hasLoadedOnce = true) }
+                return@launchWithReauthRetry
+            }
+            remoteState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 val (movimientos, integrantes, categories) = coroutineScope {
                     val movsDeferred = async {
@@ -553,9 +654,10 @@ class DatosViewModel @Inject constructor(
                     dataVersion = sheetsRepository.dataVersion
                 )
 
-                _uiState.update { state ->
+                remoteState.update { state ->
                     state.copy(
                         isLoading = false,
+                        hasLoadedOnce = true,
                         syncedMovimientos = movimientos,
                         integrantes = integrantes?.takeIf { it.isNotEmpty() } ?: state.integrantes,
                         expenseCategories = categories?.gastos ?: state.expenseCategories,
@@ -568,10 +670,14 @@ class DatosViewModel @Inject constructor(
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update {
+                remoteState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = e.message ?: "No se pudieron cargar los registros."
+                        hasLoadedOnce = true,
+                        errorMessage = formatUserFacingError(
+                            error = e,
+                            fallback = "No se pudieron cargar los registros."
+                        )
                     )
                 }
             }
@@ -621,21 +727,21 @@ class DatosViewModel @Inject constructor(
     }
 
     fun updateSynced(updated: Movimiento) {
-        if (_uiState.value.isSaving) return
-        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+        if (remoteState.value.isSaving) return
+        remoteState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launchWithReauthRetry(
             reauthCoordinator = reauthCoordinator,
-            onBeforeRetryOrExpire = { _uiState.update { it.copy(isSaving = false) } },
+            onBeforeRetryOrExpire = { remoteState.update { it.copy(isSaving = false) } },
             onAuthExpired = {
                 _snackbarMessages.trySend("Sesión expirada. Reautoriza para guardar el registro.")
             }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
             if (spreadsheetId == null) {
-                _uiState.update { it.copy(isSaving = false) }
+                remoteState.update { it.copy(isSaving = false) }
                 return@launchWithReauthRetry
             }
-            _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+            remoteState.update { it.copy(isSaving = true, errorMessage = null) }
             try {
                 sheetsRepository.updateMovimiento(spreadsheetId, updated)
                 syncScheduler.enqueueSync()
@@ -645,7 +751,7 @@ class DatosViewModel @Inject constructor(
                     configVersion = householdConfigRepository.configVersion,
                     dataVersion = sheetsRepository.dataVersion
                 )
-                _uiState.update {
+                remoteState.update {
                     it.copy(
                         syncedMovimientos = reloaded,
                         isSaving = false,
@@ -658,28 +764,30 @@ class DatosViewModel @Inject constructor(
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(isSaving = false) }
-                _snackbarMessages.trySend("No se pudo actualizar el registro: ${e.message}")
+                remoteState.update { it.copy(isSaving = false) }
+                _snackbarMessages.trySend(
+                    formatUserFacingError(e, "No se pudo actualizar el registro.")
+                )
             }
         }
     }
 
     fun deleteSynced(movimiento: Movimiento) {
-        if (_uiState.value.isSaving) return
-        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+        if (remoteState.value.isSaving) return
+        remoteState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launchWithReauthRetry(
             reauthCoordinator = reauthCoordinator,
-            onBeforeRetryOrExpire = { _uiState.update { it.copy(isSaving = false) } },
+            onBeforeRetryOrExpire = { remoteState.update { it.copy(isSaving = false) } },
             onAuthExpired = {
                 _snackbarMessages.trySend("Sesión expirada. Reautoriza para eliminar el registro.")
             }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
             if (spreadsheetId == null) {
-                _uiState.update { it.copy(isSaving = false) }
+                remoteState.update { it.copy(isSaving = false) }
                 return@launchWithReauthRetry
             }
-            _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+            remoteState.update { it.copy(isSaving = true, errorMessage = null) }
             try {
                 sheetsRepository.deleteMovimiento(spreadsheetId, movimiento.idUuid)
                 syncScheduler.enqueueSync()
@@ -687,7 +795,7 @@ class DatosViewModel @Inject constructor(
                     configVersion = householdConfigRepository.configVersion,
                     dataVersion = sheetsRepository.dataVersion
                 )
-                _uiState.update { state ->
+                remoteState.update { state ->
                     state.copy(
                         syncedMovimientos = state.syncedMovimientos.filterNot {
                             it.idUuid.equals(movimiento.idUuid, ignoreCase = true)
@@ -702,8 +810,10 @@ class DatosViewModel @Inject constructor(
             } catch (e: UnauthorizedException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(isSaving = false) }
-                _snackbarMessages.trySend("No se pudo eliminar el registro: ${e.message}")
+                remoteState.update { it.copy(isSaving = false) }
+                _snackbarMessages.trySend(
+                    formatUserFacingError(e, "No se pudo eliminar el registro.")
+                )
             }
         }
     }

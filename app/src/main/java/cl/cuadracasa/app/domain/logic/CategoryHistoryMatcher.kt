@@ -1,6 +1,7 @@
 package cl.cuadracasa.app.domain.logic
 
-import java.text.Normalizer
+import cl.cuadracasa.app.core.ValidationUtils
+import java.util.Locale
 
 /**
  * Sugiere la categoría más probable a partir del historial local de descripciones guardadas
@@ -8,7 +9,6 @@ import java.text.Normalizer
  */
 object CategoryHistoryMatcher {
 
-    private val combiningMarksRegex = Regex("""\p{InCombiningDiacriticalMarks}+""")
     private val nonAlnumRegex = Regex("""[^a-z0-9\s]+""")
     private val digitsOnlyRegex = Regex("""^\d+$""")
     private val multiSpaceRegex = Regex("""\s+""")
@@ -39,9 +39,7 @@ object CategoryHistoryMatcher {
     fun normalizeKey(description: String): String {
         val raw = description.trim()
         if (raw.isBlank()) return ""
-        val withoutAccents = Normalizer.normalize(raw, Normalizer.Form.NFD)
-            .replace(combiningMarksRegex, "")
-            .lowercase()
+        val withoutAccents = ValidationUtils.normalizeUpper(raw).lowercase(Locale.ROOT)
         val cleaned = withoutAccents
             .replace(nonAlnumRegex, " ")
             .replace(multiSpaceRegex, " ")

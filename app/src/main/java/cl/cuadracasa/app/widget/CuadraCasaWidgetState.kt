@@ -17,6 +17,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class CuadraCasaWidgetSnapshot(
@@ -154,8 +156,9 @@ class CuadraCasaWidgetUpdater @Inject constructor(
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) {
     private val dispatcher = WidgetSnapshotDispatcher()
+    private val updateMutex = Mutex()
 
-    suspend fun updateSnapshot(snapshot: CuadraCasaWidgetSnapshot) {
+    suspend fun updateSnapshot(snapshot: CuadraCasaWidgetSnapshot) = updateMutex.withLock {
         dispatcher.dispatchIfChanged(snapshot) { target ->
             withContext(ioDispatcher) {
                 CuadraCasaWidgetCache.save(context, target)
@@ -189,7 +192,7 @@ class CuadraCasaWidgetUpdater @Inject constructor(
         }
     }
 
-    suspend fun clearSnapshot() {
+    suspend fun clearSnapshot() = updateMutex.withLock {
         dispatcher.reset()
         runCatchingNonFatal {
             withContext(ioDispatcher) {

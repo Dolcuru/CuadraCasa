@@ -29,7 +29,9 @@ import kotlinx.coroutines.withContext
 
 internal data class PendingBatchPlan(
     val alreadyInSheetUuids: List<String>,
-    val toSendEntities: List<PendingMovimientoEntity>
+    val toSendEntities: List<PendingMovimientoEntity>,
+    val unchangedInSheetEntities: List<PendingMovimientoEntity> = emptyList(),
+    val modifiedInSheetEntities: List<PendingMovimientoEntity> = emptyList()
 )
 
 internal sealed interface SyncStepOutcome<out T> {
@@ -78,10 +80,13 @@ class SyncMovimientosWorker @AssistedInject constructor(
                 is SyncStepOutcome.Terminal -> return step.result
             }
 
-            val existingUuids = allMovimientos
-                .map { it.idUuid.trim().lowercase() }
-                .filter { it.isNotBlank() }
-                .toMutableSet()
+            val existingByUuid = LinkedHashMap<String, Movimiento>(allMovimientos.size)
+            for (mov in allMovimientos) {
+                val key = mov.idUuid.trim().lowercase()
+                if (key.isNotBlank()) {
+                    existingByUuid[key] = mov
+                }
+            }
 
             val batchSize = if (runAttemptCount > 0) RETRY_BATCH_SIZE else INITIAL_BATCH_SIZE
 
@@ -90,9 +95,19 @@ class SyncMovimientosWorker @AssistedInject constructor(
                 val batch = pendingMovimientoDao.getPendingBatch(batchSize)
                 if (batch.isEmpty()) break
 
-                val plan = planPendingBatch(batch, existingUuids)
-                if (plan.alreadyInSheetUuids.isNotEmpty()) {
-                    pendingMovimientoDao.deleteByUuids(plan.alreadyInSheetUuids)
+                val plan = planPendingBatchWithRemote(batch, existingByUuid)
+                for (unchanged in plan.unchangedInSheetEntities) {
+                    deletePendingIfUnchanged(unchanged)
+                }
+
+                for (modified in plan.modifiedInSheetEntities) {
+                    val outcome = propagateInFlightUpdate(
+                        spreadsheetId = spreadsheetId,
+                        latest = modified,
+                        existingByUuid = existingByUuid,
+                        allMovimientos = allMovimientos
+                    )
+                    if (outcome != null) return outcome
                 }
 
                 if (plan.toSendEntities.isNotEmpty()) {
@@ -107,10 +122,33 @@ class SyncMovimientosWorker @AssistedInject constructor(
                     }
 
                     toSendDomain.forEach { mov ->
-                        existingUuids.add(mov.idUuid.trim().lowercase())
+                        val key = mov.idUuid.trim().lowercase()
+                        if (key.isNotBlank()) {
+                            existingByUuid[key] = mov
+                        }
                         allMovimientos.add(mov)
                     }
-                    pendingMovimientoDao.deleteByUuids(plan.toSendEntities.map { it.idUuid })
+
+                    // Primero limpia todos los hermanos no modificados para no re-procesarlos
+                    // si falla una propagación de edición en vuelo.
+                    val editedInFlightUuids = mutableListOf<String>()
+                    for (entity in plan.toSendEntities) {
+                        if (deletePendingIfUnchanged(entity) == 0) {
+                            editedInFlightUuids.add(entity.idUuid)
+                        }
+                    }
+
+                    for (editedUuid in editedInFlightUuids) {
+                        val latest = pendingMovimientoDao.getByUuid(editedUuid) ?: continue
+                        val outcome = propagateInFlightUpdate(
+                            spreadsheetId = spreadsheetId,
+                            latest = latest,
+                            existingByUuid = existingByUuid,
+                            allMovimientos = allMovimientos
+                        )
+                        if (outcome != null) return outcome
+                    }
+
                     if (batch.size == batchSize) {
                         delay(BATCH_DELAY_MS)
                     }
@@ -126,7 +164,7 @@ class SyncMovimientosWorker @AssistedInject constructor(
             // 4. Siempre volver a INACTIVO antes de re-encolar para no dejar bloqueada la UI si se corta la red
             syncStatusRepository.setSyncStatus(SyncStatus.INACTIVO)
             if (pendingMovimientoDao.countPending() > 0) {
-                syncScheduler.enqueueSync()
+                syncScheduler.enqueueFollowUpSync()
             }
             return Result.success()
         } catch (e: CancellationException) {
@@ -134,6 +172,54 @@ class SyncMovimientosWorker @AssistedInject constructor(
                 syncStatusRepository.setSyncStatus(SyncStatus.INACTIVO)
             }
             throw e
+        }
+    }
+
+    private suspend fun deletePendingIfUnchanged(entity: PendingMovimientoEntity): Int =
+        pendingMovimientoDao.deleteIfUnchanged(
+            idUuid = entity.idUuid,
+            fecha = entity.fecha,
+            mesAnio = entity.mesAnio,
+            pagadoPor = entity.pagadoPor,
+            categoria = entity.categoria,
+            descripcion = entity.descripcion,
+            moneda = entity.moneda,
+            montoOriginal = entity.montoOriginal,
+            tipoCambio = entity.tipoCambio,
+            montoClp = entity.montoClp,
+            modoReparto = entity.modoReparto,
+            detalleRepartoJson = entity.detalleRepartoJson,
+            tipoMovimiento = entity.tipoMovimiento
+        )
+
+    private suspend fun propagateInFlightUpdate(
+        spreadsheetId: String,
+        latest: PendingMovimientoEntity,
+        existingByUuid: MutableMap<String, Movimiento>,
+        allMovimientos: MutableList<Movimiento>
+    ): Result? {
+        val latestDomain = latest.toDomain()
+        return when (
+            val updateStep = executeStep("propagación de edición en vuelo") {
+                sheetsRepository.updateMovimiento(spreadsheetId, latestDomain)
+            }
+        ) {
+            is SyncStepOutcome.Success -> {
+                val key = latestDomain.idUuid.trim().lowercase()
+                if (key.isNotBlank()) {
+                    existingByUuid[key] = latestDomain
+                }
+                val idx = allMovimientos.indexOfLast {
+                    it.idUuid.equals(latestDomain.idUuid, ignoreCase = true)
+                }
+                if (idx >= 0) {
+                    allMovimientos[idx] = latestDomain
+                }
+                deletePendingIfUnchanged(latest)
+                null
+            }
+
+            is SyncStepOutcome.Terminal -> updateStep.result
         }
     }
 
@@ -211,6 +297,46 @@ class SyncMovimientosWorker @AssistedInject constructor(
                 alreadyInSheetUuids = alreadyInSheet,
                 toSendEntities = toSend
             )
+        }
+
+        internal fun planPendingBatchWithRemote(
+            batch: List<PendingMovimientoEntity>,
+            existingByUuid: Map<String, Movimiento>
+        ): PendingBatchPlan {
+            val unchangedInSheet = mutableListOf<PendingMovimientoEntity>()
+            val modifiedInSheet = mutableListOf<PendingMovimientoEntity>()
+            val toSend = mutableListOf<PendingMovimientoEntity>()
+            for (entity in batch) {
+                val remote = existingByUuid[entity.idUuid.trim().lowercase()]
+                when {
+                    remote == null -> toSend.add(entity)
+                    matchesRemotePayload(entity, remote) -> unchangedInSheet.add(entity)
+                    else -> modifiedInSheet.add(entity)
+                }
+            }
+            return PendingBatchPlan(
+                alreadyInSheetUuids = unchangedInSheet.map { it.idUuid },
+                toSendEntities = toSend,
+                unchangedInSheetEntities = unchangedInSheet,
+                modifiedInSheetEntities = modifiedInSheet
+            )
+        }
+
+        private fun matchesRemotePayload(
+            entity: PendingMovimientoEntity,
+            remote: Movimiento
+        ): Boolean {
+            val local = entity.toDomain()
+            return local.fecha.trim() == remote.fecha.trim() &&
+                local.mesAnio.trim() == remote.mesAnio.trim() &&
+                local.pagadoPor.trim().equals(remote.pagadoPor.trim(), ignoreCase = true) &&
+                local.categoria.trim() == remote.categoria.trim() &&
+                local.descripcion.trim() == remote.descripcion.trim() &&
+                local.moneda == remote.moneda &&
+                local.montoClp == remote.montoClp &&
+                local.modoReparto == remote.modoReparto &&
+                local.detalleRepartoJson.trim() == remote.detalleRepartoJson.trim() &&
+                local.tipoMovimiento == remote.tipoMovimiento
         }
 
         internal suspend fun <T> runSyncStep(

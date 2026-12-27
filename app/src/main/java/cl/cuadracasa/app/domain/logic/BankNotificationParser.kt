@@ -186,12 +186,14 @@ object BankNotificationParser {
         if (excludedKeywords.any { combinedLower.contains(it) }) return null
         if (requireTrigger && !purchaseTriggerRegex.containsMatchIn(combinedLower)) return null
 
-        val amountMatch = extractAmount(body) ?: extractAmount("$cleanTitle $body") ?: return null
-        val (moneda, amount, matchEndIndex) = amountMatch
+        val bodyAmountMatch = extractAmount(body)
+        val amountMatch = bodyAmountMatch ?: extractAmount("$cleanTitle $body") ?: return null
+        val (moneda, amount, rawMatchEndIndex) = amountMatch
         if (!amount.isFinite() || amount <= 0.0) return null
 
         val fechaIso = extractDateIso(body) ?: fallbackDateIso(postTimeMillis)
-        val merchant = extractMerchant(body, matchEndIndex)
+        val merchantSearchOffset = if (bodyAmountMatch != null) rawMatchEndIndex else 0
+        val merchant = extractMerchant(body, merchantSearchOffset)
         val descripcion = merchant ?: if (withdrawalTriggerRegex.containsMatchIn(combinedLower)) {
             "Giro $bankName"
         } else {
@@ -256,18 +258,32 @@ object BankNotificationParser {
             }
 
             hasDot -> {
-                if (clpThousandsDotRegex.matches(trimmed) || moneda == Moneda.CLP) {
+                if (clpThousandsDotRegex.matches(trimmed)) {
                     trimmed.replace(".", "")
+                } else if (moneda == Moneda.CLP) {
+                    val afterDot = trimmed.substringAfterLast('.')
+                    if (afterDot.length in 1..2) {
+                        val intPart = trimmed.substringBeforeLast('.').replace(".", "")
+                        "$intPart.$afterDot"
+                    } else {
+                        trimmed.replace(".", "")
+                    }
                 } else {
                     trimmed
                 }
             }
 
             hasComma -> {
-                if (thousandsCommaRegex.matches(trimmed) && moneda == Moneda.CLP) {
+                if (thousandsCommaRegex.matches(trimmed)) {
                     trimmed.replace(",", "")
                 } else {
-                    trimmed.replace(",", ".")
+                    val afterComma = trimmed.substringAfterLast(',')
+                    if (afterComma.length in 1..2) {
+                        val intPart = trimmed.substringBeforeLast(',').replace(",", "")
+                        "$intPart.$afterComma"
+                    } else {
+                        trimmed.replace(",", "")
+                    }
                 }
             }
 

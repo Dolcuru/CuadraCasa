@@ -94,6 +94,7 @@ import cl.cuadracasa.app.ui.imports.ImportarCartolaScreen
 import cl.cuadracasa.app.ui.onboarding.AuthOnboardingViewModel
 import cl.cuadracasa.app.ui.onboarding.CreateSpreadsheetScreen
 import cl.cuadracasa.app.ui.onboarding.DemoModeScreen
+import cl.cuadracasa.app.ui.onboarding.DrivePickerResult
 import cl.cuadracasa.app.ui.onboarding.LinkSpreadsheetScreen
 import cl.cuadracasa.app.ui.onboarding.LoginScreen
 import cl.cuadracasa.app.ui.onboarding.MissingScopesDialog
@@ -132,16 +133,14 @@ fun CuadraCasaAppRoot(
     sharedPurchaseImageFlow: StateFlow<Uri?>,
     onRequestBasicSignIn: (onAuthorized: () -> Unit) -> Unit,
     onRequestGoogleAuth: (onAuthorized: () -> Unit) -> Unit,
-    onPickDriveSpreadsheet: (
-        preselectedFileId: String?,
-        onPicked: (spreadsheetId: String) -> Unit
-    ) -> Unit,
+    onPickDriveSpreadsheet: (preselectedFileId: String?) -> Long?,
     onRetryManualSync: () -> Unit,
     onOpenSpreadsheet: (spreadsheetId: String) -> Unit,
     onShareSpreadsheet: (spreadsheetId: String) -> Unit,
     onboardingViewModel: AuthOnboardingViewModel = hiltViewModel()
 ) {
     val uiState by onboardingViewModel.uiState.collectAsStateWithLifecycle()
+    val drivePickerResult by onboardingViewModel.drivePickerResult.collectAsStateWithLifecycle()
     val rootBackStack = rememberNavBackStack(RootKey.Login)
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -353,6 +352,17 @@ fun CuadraCasaAppRoot(
                 }
 
                 entry<RootKey.LinkSpreadsheet> {
+                    var pendingLinkRequestId by rememberSaveable { mutableStateOf<Long?>(null) }
+                    LaunchedEffect(drivePickerResult, pendingLinkRequestId) {
+                        val result = drivePickerResult ?: return@LaunchedEffect
+                        if (result.requestId == pendingLinkRequestId) {
+                            pendingLinkRequestId = null
+                            onboardingViewModel.consumeDrivePickerResultEvent(result.requestId)
+                            onboardingViewModel.linkSpreadsheetById(
+                                spreadsheetId = result.spreadsheetId
+                            )
+                        }
+                    }
                     LinkSpreadsheetScreen(
                         uiState = uiState,
                         onBack = {
@@ -364,9 +374,7 @@ fun CuadraCasaAppRoot(
                         onDismissManualEmail = onboardingViewModel::dismissManualEmailDialog,
                         onSaveManualEmailAndName = onboardingViewModel::saveManualEmailAndName,
                         onPickFromDrive = { preselectedFileId ->
-                            onPickDriveSpreadsheet(preselectedFileId) { pickedId ->
-                                onboardingViewModel.linkSpreadsheetById(spreadsheetId = pickedId)
-                            }
+                            pendingLinkRequestId = onPickDriveSpreadsheet(preselectedFileId)
                         }
                     )
                 }
@@ -385,6 +393,9 @@ fun CuadraCasaAppRoot(
                         onShowActionSnackbar = showActionSnackbar,
                         onRequireReauth = onRequestGoogleAuth,
                         onPickDriveSpreadsheet = onPickDriveSpreadsheet,
+                        drivePickerResult = drivePickerResult,
+                        onConsumeDrivePickerResult =
+                            onboardingViewModel::consumeDrivePickerResultEvent,
                         onRetryManualSync = onRetryManualSync,
                         onOpenSpreadsheet = onOpenSpreadsheet,
                         onShareSpreadsheet = onShareSpreadsheet,
@@ -410,10 +421,9 @@ private fun MainTabsScaffold(
     onShowSnackbar: (String) -> Unit,
     onShowActionSnackbar: (String, String, () -> Unit) -> Unit,
     onRequireReauth: (onAuthorized: () -> Unit) -> Unit,
-    onPickDriveSpreadsheet: (
-        preselectedFileId: String?,
-        onPicked: (spreadsheetId: String) -> Unit
-    ) -> Unit,
+    onPickDriveSpreadsheet: (preselectedFileId: String?) -> Long?,
+    drivePickerResult: DrivePickerResult?,
+    onConsumeDrivePickerResult: (Long) -> Unit,
     onRetryManualSync: () -> Unit,
     onOpenSpreadsheet: (spreadsheetId: String) -> Unit,
     onShareSpreadsheet: (spreadsheetId: String) -> Unit,
@@ -469,8 +479,8 @@ private fun MainTabsScaffold(
         }
     )
 
-    val navigateToTab: (String) -> Unit = { route ->
-        navigator.navigate(MainTabKey.fromRoute(route))
+    val navigateToTab: (String) -> Unit = remember(navigator) {
+        { route -> navigator.navigate(MainTabKey.fromRoute(route)) }
     }
 
     LaunchedEffect(topBarViewModel, sharedPurchaseTextFlow, sharedPurchaseImageFlow) {
@@ -751,106 +761,127 @@ private fun MainTabsScaffold(
                 } else {
                     WindowInsetsSides.Horizontal
                 }
-                val tabEntryProvider = entryProvider<NavKey> {
-                    entry<MainTabKey.Resumen> {
-                        ResumenScreen(
-                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
-                            onCategoryClick = { category, month ->
-                                topBarViewModel.requestDatosCategoryFilter(category, month)
-                                navigateToTab(Routes.TAB_DATOS)
-                            },
-                            onKpiClick = { filter, period ->
-                                topBarViewModel.requestDatosTypeFilter(filter, period)
-                                navigateToTab(Routes.TAB_DATOS)
-                            },
-                            onMemberClick = { memberEmail ->
-                                topBarViewModel.requestPersonalBalanceMember(memberEmail)
-                                navigateToTab(Routes.TAB_BALANCE_PERSONAL)
-                            },
-                            sectionLayout = layoutConfig.resumenSections
-                        )
-                    }
-                    entry<MainTabKey.Registrar> {
-                        NuevoGastoScreen(
-                            onShowSnackbar = onShowSnackbar,
-                            onShowActionSnackbar = onShowActionSnackbar,
-                            onNavigateToDividirCuenta = {
-                                navigateToTab(Routes.TAB_DIVIDIR_CUENTA)
-                            }
-                        )
-                    }
-                    entry<MainTabKey.Presupuesto> {
-                        PresupuestoScreen(
-                            onShowSnackbar = onShowSnackbar,
-                            onCategoryClick = { category, month ->
-                                topBarViewModel.requestDatosCategoryFilter(category, month)
-                                navigateToTab(Routes.TAB_DATOS)
-                            },
-                            copyPreviousMonthEvents = copyPreviousBudgetEvents,
-                            sectionLayout = layoutConfig.presupuestoSections
-                        )
-                    }
-                    entry<MainTabKey.Saldos> {
-                        SaldosMovimientosScreen(
-                            onShowSnackbar = onShowSnackbar,
-                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
-                            onMemberClick = { memberEmail ->
-                                topBarViewModel.requestPersonalBalanceMember(memberEmail)
-                                navigateToTab(Routes.TAB_BALANCE_PERSONAL)
-                            },
-                            sectionLayout = layoutConfig.saldosSections
-                        )
-                    }
-                    entry<MainTabKey.BalancePersonal> {
-                        BalancePersonalScreen(
-                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
-                            onCategoryClick = { category, period, payerEmail ->
-                                topBarViewModel.requestDatosCategoryFilter(
-                                    category = category,
-                                    month = period,
-                                    payerEmail = payerEmail
-                                )
-                                navigateToTab(Routes.TAB_DATOS)
-                            },
-                            sectionLayout = layoutConfig.balancePersonalSections
-                        )
-                    }
-                    entry<MainTabKey.Categorias> {
-                        CategoriasScreen(onShowSnackbar = onShowSnackbar)
-                    }
-                    entry<MainTabKey.Datos> {
-                        DatosScreen(
-                            onShowSnackbar = onShowSnackbar,
-                            onShowActionSnackbar = onShowActionSnackbar,
-                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
-                            onNavigateToConfiguracion = {
-                                navigateToTab(Routes.TAB_CONFIGURACION)
-                            },
-                            onDuplicateMovimiento = { mov ->
-                                topBarViewModel.requestDuplicateMovimiento(mov)
-                                navigateToTab(Routes.TAB_REGISTRAR)
-                            }
-                        )
-                    }
-                    entry<MainTabKey.Importar> {
-                        ImportarCartolaScreen(onShowSnackbar = onShowSnackbar)
-                    }
-                    entry<MainTabKey.DividirCuenta> {
-                        DividirCuentaScreen(
-                            onShowSnackbar = onShowSnackbar,
-                            onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) }
-                        )
-                    }
-                    entry<MainTabKey.Configuracion> {
-                        ConfiguracionScreen(
-                            pendingCount = pendingCount,
-                            spreadsheetId = spreadsheetId,
-                            onOpenSpreadsheet = onOpenSpreadsheet,
-                            onShowSnackbar = onShowSnackbar,
-                            onPickDriveSpreadsheet = onPickDriveSpreadsheet,
-                            onSignOut = onSignOut,
-                            onResetAllDataCompleted = onCompleteAppReset
-                        )
+                val latestLayoutConfig by rememberUpdatedState(layoutConfig)
+                val latestPendingCount by rememberUpdatedState(pendingCount)
+                val latestSpreadsheetId by rememberUpdatedState(spreadsheetId)
+                val latestDrivePickerResult by rememberUpdatedState(drivePickerResult)
+                val latestOnShowSnackbar by rememberUpdatedState(onShowSnackbar)
+                val latestOnShowActionSnackbar by rememberUpdatedState(onShowActionSnackbar)
+                val latestOnOpenSpreadsheet by rememberUpdatedState(onOpenSpreadsheet)
+                val latestOnPickDriveSpreadsheet by rememberUpdatedState(onPickDriveSpreadsheet)
+                val latestOnConsumeDrivePickerResult by rememberUpdatedState(
+                    onConsumeDrivePickerResult
+                )
+                val latestOnSignOut by rememberUpdatedState(onSignOut)
+                val latestOnCompleteAppReset by rememberUpdatedState(onCompleteAppReset)
+                val tabEntryProvider = remember(
+                    navigateToTab,
+                    topBarViewModel,
+                    copyPreviousBudgetEvents
+                ) {
+                    entryProvider<NavKey> {
+                        entry<MainTabKey.Resumen> {
+                            ResumenScreen(
+                                onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
+                                onCategoryClick = { category, month ->
+                                    topBarViewModel.requestDatosCategoryFilter(category, month)
+                                    navigateToTab(Routes.TAB_DATOS)
+                                },
+                                onKpiClick = { filter, period ->
+                                    topBarViewModel.requestDatosTypeFilter(filter, period)
+                                    navigateToTab(Routes.TAB_DATOS)
+                                },
+                                onMemberClick = { memberEmail ->
+                                    topBarViewModel.requestPersonalBalanceMember(memberEmail)
+                                    navigateToTab(Routes.TAB_BALANCE_PERSONAL)
+                                },
+                                sectionLayout = latestLayoutConfig.resumenSections
+                            )
+                        }
+                        entry<MainTabKey.Registrar> {
+                            NuevoGastoScreen(
+                                onShowSnackbar = latestOnShowSnackbar,
+                                onShowActionSnackbar = latestOnShowActionSnackbar,
+                                onNavigateToDividirCuenta = {
+                                    navigateToTab(Routes.TAB_DIVIDIR_CUENTA)
+                                }
+                            )
+                        }
+                        entry<MainTabKey.Presupuesto> {
+                            PresupuestoScreen(
+                                onShowSnackbar = latestOnShowSnackbar,
+                                onCategoryClick = { category, month ->
+                                    topBarViewModel.requestDatosCategoryFilter(category, month)
+                                    navigateToTab(Routes.TAB_DATOS)
+                                },
+                                copyPreviousMonthEvents = copyPreviousBudgetEvents,
+                                sectionLayout = latestLayoutConfig.presupuestoSections
+                            )
+                        }
+                        entry<MainTabKey.Saldos> {
+                            SaldosMovimientosScreen(
+                                onShowSnackbar = latestOnShowSnackbar,
+                                onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
+                                onMemberClick = { memberEmail ->
+                                    topBarViewModel.requestPersonalBalanceMember(memberEmail)
+                                    navigateToTab(Routes.TAB_BALANCE_PERSONAL)
+                                },
+                                sectionLayout = latestLayoutConfig.saldosSections
+                            )
+                        }
+                        entry<MainTabKey.BalancePersonal> {
+                            BalancePersonalScreen(
+                                onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
+                                onCategoryClick = { category, period, payerEmail ->
+                                    topBarViewModel.requestDatosCategoryFilter(
+                                        category = category,
+                                        month = period,
+                                        payerEmail = payerEmail
+                                    )
+                                    navigateToTab(Routes.TAB_DATOS)
+                                },
+                                sectionLayout = latestLayoutConfig.balancePersonalSections
+                            )
+                        }
+                        entry<MainTabKey.Categorias> {
+                            CategoriasScreen(onShowSnackbar = latestOnShowSnackbar)
+                        }
+                        entry<MainTabKey.Datos> {
+                            DatosScreen(
+                                onShowSnackbar = latestOnShowSnackbar,
+                                onShowActionSnackbar = latestOnShowActionSnackbar,
+                                onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) },
+                                onNavigateToConfiguracion = {
+                                    navigateToTab(Routes.TAB_CONFIGURACION)
+                                },
+                                onDuplicateMovimiento = { mov ->
+                                    topBarViewModel.requestDuplicateMovimiento(mov)
+                                    navigateToTab(Routes.TAB_REGISTRAR)
+                                }
+                            )
+                        }
+                        entry<MainTabKey.Importar> {
+                            ImportarCartolaScreen(onShowSnackbar = latestOnShowSnackbar)
+                        }
+                        entry<MainTabKey.DividirCuenta> {
+                            DividirCuentaScreen(
+                                onShowSnackbar = latestOnShowSnackbar,
+                                onNavigateToRegistrar = { navigateToTab(Routes.TAB_REGISTRAR) }
+                            )
+                        }
+                        entry<MainTabKey.Configuracion> {
+                            ConfiguracionScreen(
+                                pendingCount = latestPendingCount,
+                                spreadsheetId = latestSpreadsheetId,
+                                onOpenSpreadsheet = latestOnOpenSpreadsheet,
+                                onShowSnackbar = latestOnShowSnackbar,
+                                onPickDriveSpreadsheet = latestOnPickDriveSpreadsheet,
+                                drivePickerResult = latestDrivePickerResult,
+                                onConsumeDrivePickerResult = latestOnConsumeDrivePickerResult,
+                                onSignOut = latestOnSignOut,
+                                onResetAllDataCompleted = latestOnCompleteAppReset
+                            )
+                        }
                     }
                 }
                 NavDisplay(

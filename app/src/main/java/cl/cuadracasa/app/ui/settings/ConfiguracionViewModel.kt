@@ -6,6 +6,7 @@ import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.analytics.AnalyticsTracker
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
+import cl.cuadracasa.app.data.local.AppThemeOption
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.ThemeMode
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
@@ -28,6 +29,7 @@ import cl.cuadracasa.app.domain.model.PresupuestoSection
 import cl.cuadracasa.app.domain.model.ResumenSection
 import cl.cuadracasa.app.domain.model.SaldosSection
 import cl.cuadracasa.app.ui.common.RefreshGate
+import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -55,7 +57,7 @@ data class ArchiveHistoryUiState(
 
 data class ConfiguracionUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = true,
+    val appTheme: AppThemeOption = AppThemeOption.Default,
     val analyticsEnabled: Boolean = true,
     val layoutConfig: AppLayoutConfig = AppLayoutConfig.Default,
     val enabledBankIds: Set<String> = emptySet(),
@@ -107,14 +109,14 @@ class ConfiguracionViewModel @Inject constructor(
         viewModelScope.launch {
             val prefsFlow = combine(
                 preferencesRepository.themeModeFlow,
-                preferencesRepository.dynamicColorFlow,
+                preferencesRepository.appThemeFlow,
                 preferencesRepository.userEmailFlow,
                 preferencesRepository.userNameFlow,
                 preferencesRepository.enabledBankNotificationIdsFlow
-            ) { themeMode, dynamicColor, email, name, enabledBankIds ->
+            ) { themeMode, appTheme, email, name, enabledBankIds ->
                 LocalSettingsSnapshot(
                     themeMode = themeMode,
-                    dynamicColor = dynamicColor,
+                    appTheme = appTheme,
                     email = email.orEmpty(),
                     name = name.orEmpty(),
                     enabledBankIds = enabledBankIds
@@ -138,7 +140,7 @@ class ConfiguracionViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         themeMode = combined.local.themeMode,
-                        dynamicColor = combined.local.dynamicColor,
+                        appTheme = combined.local.appTheme,
                         analyticsEnabled = combined.analyticsEnabled,
                         layoutConfig = combined.layoutConfig,
                         currentUserEmail = combined.local.email,
@@ -220,7 +222,7 @@ class ConfiguracionViewModel @Inject constructor(
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
                 _snackbarMessages.trySend(
-                    "No se pudo cambiar a \"${target.nombre}\": ${e.message ?: "Error de conexión"}"
+                    formatUserFacingError(e, "No se pudo cambiar a \"${target.nombre}\".")
                 )
             }
         }
@@ -303,7 +305,7 @@ class ConfiguracionViewModel @Inject constructor(
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
                 _snackbarMessages.trySend(
-                    "No se pudo vincular la planilla: ${e.message ?: "Error de conexión"}"
+                    formatUserFacingError(e, "No se pudo vincular la planilla.")
                 )
             }
         }
@@ -372,7 +374,7 @@ class ConfiguracionViewModel @Inject constructor(
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
                 _snackbarMessages.trySend(
-                    "No se pudo crear la nueva casa: ${e.message ?: "Error de conexión"}"
+                    formatUserFacingError(e, "No se pudo crear la nueva casa.")
                 )
             }
         }
@@ -410,9 +412,9 @@ class ConfiguracionViewModel @Inject constructor(
         }
     }
 
-    fun onDynamicColorChanged(enabled: Boolean) {
+    fun onAppThemeSelected(option: AppThemeOption) {
         viewModelScope.launch {
-            preferencesRepository.saveDynamicColor(enabled)
+            preferencesRepository.saveAppTheme(option)
         }
     }
 
@@ -564,7 +566,10 @@ class ConfiguracionViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = e.message ?: "No se pudieron cargar los integrantes."
+                        errorMessage = formatUserFacingError(
+                            error = e,
+                            fallback = "No se pudieron cargar los integrantes."
+                        )
                     )
                 }
             }
@@ -633,7 +638,9 @@ class ConfiguracionViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
-                _snackbarMessages.trySend("No se pudieron guardar los integrantes: ${e.message}")
+                _snackbarMessages.trySend(
+                    formatUserFacingError(e, "No se pudieron guardar los integrantes.")
+                )
             }
         }
     }
@@ -801,7 +808,9 @@ class ConfiguracionViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
-                _snackbarMessages.trySend("No se pudieron guardar los integrantes: ${e.message}")
+                _snackbarMessages.trySend(
+                    formatUserFacingError(e, "No se pudieron guardar los integrantes.")
+                )
             }
         }
     }
@@ -839,8 +848,7 @@ class ConfiguracionViewModel @Inject constructor(
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
                 _snackbarMessages.trySend(
-                    "No se pudieron borrar los datos de la planilla: " +
-                        (e.message ?: "Error de conexión")
+                    formatUserFacingError(e, "No se pudieron borrar los datos de la planilla.")
                 )
             }
         }
@@ -878,7 +886,7 @@ class ConfiguracionViewModel @Inject constructor(
 
     private data class LocalSettingsSnapshot(
         val themeMode: ThemeMode,
-        val dynamicColor: Boolean,
+        val appTheme: AppThemeOption,
         val email: String,
         val name: String,
         val enabledBankIds: Set<String>

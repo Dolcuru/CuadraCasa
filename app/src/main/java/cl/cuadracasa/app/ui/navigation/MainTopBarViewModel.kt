@@ -173,10 +173,6 @@ class MainTopBarViewModel @Inject constructor(
         }
     }
 
-    fun selectResumenMonth(mesAnio: String) {
-        topBarStateRepository.selectResumenMonth(mesAnio)
-    }
-
     fun requestDatosCategoryFilter(category: String, month: String?, payerEmail: String? = null) {
         crossTabNavigationRepository.requestDatosFilter(
             searchQuery = category,

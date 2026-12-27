@@ -10,6 +10,7 @@ import java.time.LocalDate
 import java.time.Month
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToLong
 
 data class ResumenMensual(
@@ -133,7 +134,11 @@ object ResumenCalculator {
     ): ResumenFamiliarData {
         val todayYm = YearMonth.from(today)
         val movsByMonth = movimientos.groupBy { resolveMesAnio(it) }
-        val years = availableYears(movimientos)
+        val years = movsByMonth.keys
+            .mapNotNull { it.take(4).toIntOrNull() }
+            .filter { it in 1990..2150 }
+            .distinct()
+            .sortedDescending()
 
         // Serie de 12 meses: Ene..Dic del año elegido, o últimos 12 meses rodantes
         val seriesYearMonths = if (selectedYear != null) {
@@ -217,7 +222,9 @@ object ResumenCalculator {
 
         val focusMovs = if (isWholeYearView) {
             val prefix = "$selectedYear-"
-            movimientos.filter { resolveMesAnio(it).startsWith(prefix) }
+            movsByMonth.entries
+                .filter { (key, _) -> key.startsWith(prefix) }
+                .flatMap { it.value }
         } else {
             movsByMonth[currentMonth].orEmpty()
         }
@@ -254,7 +261,7 @@ object ResumenCalculator {
         }
 
         val budgetByCategoryKey = currentBudgets.associateBy(
-            keySelector = { it.categoria.trim().lowercase() },
+            keySelector = { it.categoria.trim().lowercase(Locale.ROOT) },
             valueTransform = { it.presupuestoMensualClp }
         )
 
@@ -262,7 +269,7 @@ object ResumenCalculator {
         val gastosPorCategoria = LinkedHashMap<String, Pair<String, Long>>()
         for (gasto in gastosMesMovs) {
             val displayName = gasto.categoria.trim().ifBlank { "Sin categoría" }
-            val key = displayName.lowercase()
+            val key = displayName.lowercase(Locale.ROOT)
             val existing = gastosPorCategoria[key]
             gastosPorCategoria[key] = if (existing == null) {
                 displayName to gasto.montoClp
@@ -294,12 +301,12 @@ object ResumenCalculator {
         // Comparación vs período anterior (mes anterior o año anterior) y promedio mensual
         val gastosMesAnteriorClp = if (isWholeYearView) {
             val prevYearPrefix = "${selectedYear - 1}-"
-            movimientos
-                .filter {
-                    resolveMesAnio(it).startsWith(prevYearPrefix) &&
-                        it.tipoMovimiento == TipoMovimiento.GASTO
+            movsByMonth.entries
+                .filter { (key, _) -> key.startsWith(prevYearPrefix) }
+                .sumOf { (_, list) ->
+                    list.filter { it.tipoMovimiento == TipoMovimiento.GASTO }
+                        .sumOf { it.montoClp }
                 }
-                .sumOf { it.montoClp }
         } else {
             val previousMonth = focusYm.minusMonths(1).format(monthFormatter)
             movsByMonth[previousMonth]
@@ -389,7 +396,7 @@ object ResumenCalculator {
         )
     }
 
-    private fun resolveMesAnio(mov: Movimiento): String {
+    internal fun resolveMesAnio(mov: Movimiento): String {
         val raw = mov.mesAnio.trim()
         if (raw.length == 7 && raw[4] == '-') return raw
         return runCatching { DateTimeUtils.deriveMesAnio(mov.fecha) }.getOrDefault(raw)

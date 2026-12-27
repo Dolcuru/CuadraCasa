@@ -294,4 +294,65 @@ class BankNotificationParserTest {
         assertEquals("Cuentas y Servicios", entities[1].categoria)
         assertNotEquals(entities[0].idUuid, entities[1].idUuid)
     }
+
+    @Test
+    fun parse_preservesFullMerchantWhenAmountIsInTitleAndHandlesDecimalClp() {
+        val itau = SupportedBank.ITAU
+        val fromTitle = BankNotificationParser.parse(
+            bank = itau,
+            title = "Compra por \$15.000",
+            text = "Realizada en CAFE MARTINEZ con tu tarjeta",
+            postTimeMillis = 1_766_700_000_000L
+        )
+        assertNotNull(fromTitle)
+        assertEquals(15_000.0, fromTitle!!.montoOriginal, 0.001)
+        assertEquals("CAFE MARTINEZ", fromTitle.descripcion)
+
+        val decimalClp = BankNotificationParser.parse(
+            bank = itau,
+            title = "Banco Itaú",
+            text = "Compra por \$15990.00 en UBER",
+            postTimeMillis = 1_766_700_000_000L
+        )
+        assertNotNull(decimalClp)
+        assertEquals(15_990.0, decimalClp!!.montoOriginal, 0.001)
+
+        val multiDotClp = BankNotificationParser.parse(
+            bank = itau,
+            title = "Banco Itaú",
+            text = "Compra por \$15.990.00 en LIDER",
+            postTimeMillis = 1_766_700_000_000L
+        )
+        assertNotNull(multiDotClp)
+        assertEquals(15_990.0, multiDotClp!!.montoOriginal, 0.001)
+
+        val multiCommaClp = BankNotificationParser.parse(
+            bank = itau,
+            title = "Banco Itaú",
+            text = "Compra por \$15,990,00 en JUMBO",
+            postTimeMillis = 1_766_700_000_000L
+        )
+        assertNotNull(multiCommaClp)
+        assertEquals(15_990.0, multiCommaClp!!.montoOriginal, 0.001)
+
+        val usdCommaThousands = BankNotificationParser.parse(
+            bank = itau,
+            title = "Banco Itaú",
+            text = "Compra por US\$ 1,200 en APPLE STORE",
+            postTimeMillis = 1_766_700_000_000L
+        )
+        assertNotNull(usdCommaThousands)
+        assertEquals(Moneda.USD, usdCommaThousands!!.moneda)
+        assertEquals(1200.0, usdCommaThousands.montoOriginal, 0.001)
+
+        val usdCommaDecimal = BankNotificationParser.parse(
+            bank = itau,
+            title = "Banco Itaú",
+            text = "Compra por US\$ 14,99 en SPOTIFY",
+            postTimeMillis = 1_766_700_000_000L
+        )
+        assertNotNull(usdCommaDecimal)
+        assertEquals(Moneda.USD, usdCommaDecimal!!.moneda)
+        assertEquals(14.99, usdCommaDecimal.montoOriginal, 0.001)
+    }
 }

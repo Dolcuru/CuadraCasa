@@ -340,15 +340,28 @@ class SheetsRepository @Inject constructor(
             .getValues()
             .orEmpty()
 
-        val seenCategories = HashSet<String>()
-        val duplicateRowNumbers = mutableListOf<Int>()
+        val rowsByCategory = LinkedHashMap<String, MutableList<Pair<Int, Long>>>()
         for (index in 1 until allRows.size) {
             val sheetRow = index + 1
             val item = parsePresupuestoRow(sheetRow, allRows[index]) ?: continue
             if (item.mesReferencia != targetMonth) continue
             val key = item.categoria.trim().lowercase()
-            if (!seenCategories.add(key) && item.presupuestoMensualClp == 0L) {
-                duplicateRowNumbers.add(sheetRow)
+            rowsByCategory.getOrPut(key) { mutableListOf() }
+                .add(sheetRow to item.presupuestoMensualClp)
+        }
+        val duplicateRowNumbers = mutableListOf<Int>()
+        rowsByCategory.values.forEach { entries ->
+            if (entries.size <= 1) return@forEach
+            val hasPositive = entries.any { (_, budget) -> budget > 0L }
+            var keptOneZero = false
+            entries.forEach { (sheetRow, budget) ->
+                if (budget == 0L) {
+                    if (hasPositive || keptOneZero) {
+                        duplicateRowNumbers.add(sheetRow)
+                    } else {
+                        keptOneZero = true
+                    }
+                }
             }
         }
         if (duplicateRowNumbers.isNotEmpty()) {

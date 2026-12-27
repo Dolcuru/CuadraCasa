@@ -7,6 +7,7 @@ import cl.cuadracasa.app.data.analytics.AnalyticsTracker
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.auth.ReauthRequest
 import cl.cuadracasa.app.data.local.AppShortcutAction
+import cl.cuadracasa.app.data.local.AppThemeOption
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SharedPurchaseImageRepository
@@ -28,7 +29,7 @@ import kotlinx.coroutines.launch
 
 data class MainAppUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = true,
+    val appTheme: AppThemeOption = AppThemeOption.Default,
     val syncStatus: SyncStatus = SyncStatus.INACTIVO,
     val pendingCount: Int = 0
 )
@@ -53,13 +54,13 @@ class MainViewModel @Inject constructor(
 
     val uiState: StateFlow<MainAppUiState> = combine(
         preferencesRepository.themeModeFlow,
-        preferencesRepository.dynamicColorFlow,
+        preferencesRepository.appThemeFlow,
         syncStatusRepository.syncStatus,
         pendingMovimientoDao.observePendingCount()
-    ) { themeMode, dynamicColor, syncStatus, pendingCount ->
+    ) { themeMode, appTheme, syncStatus, pendingCount ->
         MainAppUiState(
             themeMode = themeMode,
-            dynamicColor = dynamicColor,
+            appTheme = appTheme,
             syncStatus = syncStatus,
             pendingCount = pendingCount
         )

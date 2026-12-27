@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
@@ -63,7 +64,12 @@ private val WidgetNegative = ColorProvider(day = NegativeRed, night = DarkNegati
 
 class CuadraCasaWidget : GlanceAppWidget() {
 
-    override val sizeMode: SizeMode = SizeMode.Exact
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(
+            DpSize(180.dp, 70.dp),
+            DpSize(250.dp, 120.dp)
+        )
+    )
 
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -74,13 +80,14 @@ class CuadraCasaWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val snapshot = prefs.toWidgetSnapshotOrNull() ?: cachedFallback
-            val colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                GlanceTheme.colors
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                GlanceTheme {
+                    CuadraCasaWidgetContent(snapshot = snapshot)
+                }
             } else {
-                FallbackWidgetColors
-            }
-            GlanceTheme(colors = colors) {
-                CuadraCasaWidgetContent(snapshot = snapshot)
+                GlanceTheme(colors = FallbackWidgetColors) {
+                    CuadraCasaWidgetContent(snapshot = snapshot)
+                }
             }
         }
     }
@@ -101,8 +108,7 @@ class CuadraCasaWidget : GlanceAppWidget() {
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        rv.setOnClickPendingIntent(R.id.widget_fallback_title, pendingIntent)
-        rv.setOnClickPendingIntent(R.id.widget_fallback_message, pendingIntent)
+        rv.setOnClickPendingIntent(R.id.widget_fallback_root, pendingIntent)
         AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, rv)
     }
 }

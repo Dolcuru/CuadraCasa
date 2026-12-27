@@ -78,6 +78,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val DIVIDIR_CUENTA_STEPS = listOf(
+    DividirCuentaStep.BOLETA to R.string.split_step_receipt,
+    DividirCuentaStep.REPARTO to R.string.split_step_assign,
+    DividirCuentaStep.COBRO to R.string.split_step_summary
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DividirCuentaScreen(
@@ -320,36 +326,45 @@ fun DividirCuentaScreen(
         onTransferInfoChanged = viewModel::onTransferInfoChanged,
         onShare = {
             val text = viewModel.buildShareText()
-            val imageUri = uiState.receiptShareUri
+            val candidateUri = uiState.receiptShareUri
                 ?.takeIf { uiState.attachReceiptImage }
                 ?.toUri()
-                ?.takeIf { uri ->
-                    runCatching {
-                        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true }
-                            ?: false
-                    }.getOrDefault(false)
+            coroutineScope.launch {
+                val imageUri = if (candidateUri != null) {
+                    withContext(Dispatchers.IO) {
+                        candidateUri.takeIf { uri ->
+                            runCatching {
+                                context.contentResolver.openAssetFileDescriptor(uri, "r")
+                                    ?.use { true }
+                                    ?: false
+                            }.getOrDefault(false)
+                        }
+                    }
+                } else {
+                    null
                 }
-            val intent = if (imageUri != null) {
-                Intent(Intent.ACTION_SEND).apply {
-                    type = "image/jpeg"
-                    putExtra(Intent.EXTRA_STREAM, imageUri)
-                    putExtra(Intent.EXTRA_TEXT, text)
-                    clipData = ClipData.newUri(context.contentResolver, "Boleta", imageUri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val intent = if (imageUri != null) {
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "image/jpeg"
+                        putExtra(Intent.EXTRA_STREAM, imageUri)
+                        putExtra(Intent.EXTRA_TEXT, text)
+                        clipData = ClipData.newUri(context.contentResolver, "Boleta", imageUri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                } else {
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
                 }
-            } else {
-                Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, text)
+                val chooser = Intent.createChooser(intent, shareChooserTitle).apply {
+                    if (imageUri != null) {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
                 }
-            }
-            val chooser = Intent.createChooser(intent, shareChooserTitle).apply {
-                if (imageUri != null) {
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                runCatching {
+                    context.startActivity(chooser)
                 }
-            }
-            runCatching {
-                context.startActivity(chooser)
             }
         },
         onCopy = {
@@ -460,19 +475,14 @@ internal fun DividirCuentaContent(
                     }
                 }
 
-                val steps = listOf(
-                    DividirCuentaStep.BOLETA to R.string.split_step_receipt,
-                    DividirCuentaStep.REPARTO to R.string.split_step_assign,
-                    DividirCuentaStep.COBRO to R.string.split_step_summary
-                )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    steps.forEachIndexed { index, (step, labelRes) ->
+                    DIVIDIR_CUENTA_STEPS.forEachIndexed { index, (step, labelRes) ->
                         SegmentedButton(
                             selected = uiState.currentStep == step,
                             onClick = { onSelectStep(step) },
                             shape = SegmentedButtonDefaults.itemShape(
                                 index = index,
-                                count = steps.size
+                                count = DIVIDIR_CUENTA_STEPS.size
                             ),
                             label = {
                                 Text(
@@ -633,6 +643,7 @@ internal fun DividirCuentaContent(
                             if (uiState.currentStep == DividirCuentaStep.REPARTO) {
                                 OutlinedButton(
                                     onClick = { onSelectStep(DividirCuentaStep.BOLETA) },
+                                    shape = MaterialTheme.shapes.medium,
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Text(stringResource(R.string.split_back_action))

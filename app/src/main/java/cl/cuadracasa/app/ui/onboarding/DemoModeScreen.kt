@@ -172,26 +172,32 @@ fun DemoModeScreen(
         },
         bottomBar = {
             if (!useNavigationRail) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    DemoTab.entries.forEach { tab ->
-                        val tabLabel = stringResource(tab.labelRes)
-                        NavigationBarItem(
-                            selected = selectedTab == tab,
-                            onClick = { selectedTabName = tab.name },
-                            icon = {
-                                Icon(
-                                    imageVector = demoTabIcon(tab),
-                                    contentDescription = tabLabel
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = tabLabel,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        )
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp
+                    ) {
+                        DemoTab.entries.forEach { tab ->
+                            val tabLabel = stringResource(tab.labelRes)
+                            NavigationBarItem(
+                                selected = selectedTab == tab,
+                                onClick = { selectedTabName = tab.name },
+                                icon = {
+                                    Icon(
+                                        imageVector = demoTabIcon(tab),
+                                        contentDescription = null
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = tabLabel,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -219,7 +225,7 @@ fun DemoModeScreen(
                             icon = {
                                 Icon(
                                     imageVector = demoTabIcon(tab),
-                                    contentDescription = tabLabel
+                                    contentDescription = null
                                 )
                             },
                             label = {

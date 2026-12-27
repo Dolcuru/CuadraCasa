@@ -19,6 +19,7 @@ import cl.cuadracasa.app.domain.logic.ResumenMensual
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.ui.common.RefreshGate
+import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -322,8 +323,10 @@ class BalancePersonalViewModel @Inject constructor(
                     it.copy(
                         isLoading = false,
                         hasLoadedOnce = true,
-                        errorMessage =
-                            e.message ?: "No se pudo cargar el balance personal desde Sheets."
+                        errorMessage = formatUserFacingError(
+                            error = e,
+                            fallback = "No se pudo cargar el balance personal desde Sheets."
+                        )
                     )
                 }
             }

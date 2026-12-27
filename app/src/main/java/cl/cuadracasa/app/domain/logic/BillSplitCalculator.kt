@@ -33,13 +33,17 @@ object BillSplitCalculator {
     fun splitItemIntoUnits(item: BillSplitItem): List<BillSplitItem> {
         val count = item.cantidad.coerceIn(1, MAX_ITEM_UNITS)
         if (count <= 1) return listOf(item)
-        val unitPrices = distributeAmount(item.precioTotalClp.coerceAtLeast(0L), List(count) { 1L })
+        val unitWeights = List(count) { 1L }
+        val unitPrices = distributeAmount(item.precioTotalClp.coerceAtLeast(0L), unitWeights)
+        val unitDiscounts =
+            distributeAmount(item.descuentoAplicadoClp.coerceAtLeast(0L), unitWeights)
         return unitPrices.mapIndexed { idx, price ->
             BillSplitItem(
                 id = if (idx == 0) item.id else UUID.randomUUID().toString(),
                 nombre = "${item.nombre} (${idx + 1}/$count)",
                 cantidad = 1,
                 precioTotalClp = price,
+                descuentoAplicadoClp = unitDiscounts[idx],
                 asignadosIds = emptySet()
             )
         }
@@ -267,12 +271,25 @@ object BillSplitCalculator {
                 val activeParticipating = matchedShares.filterValues { it > 0L }
                 if (activeParticipating.size == 1) {
                     val onlyEmail = activeParticipating.keys.first()
+                    if (onlyEmail.equals(payerHouseholdEmail, ignoreCase = true)) {
+                        return BillSplitExpensePrefill(
+                            descripcion = description,
+                            fechaIso = draft.fechaIso,
+                            montoClp = householdTotal,
+                            pagadoPorEmail = onlyEmail,
+                            modoReparto = ModoReparto.PERSONAL
+                        )
+                    }
+                    val percentages = householdEmails.associateWith { email ->
+                        if (email.equals(onlyEmail, ignoreCase = true)) 100.0 else 0.0
+                    }
                     return BillSplitExpensePrefill(
                         descripcion = description,
                         fechaIso = draft.fechaIso,
                         montoClp = householdTotal,
-                        pagadoPorEmail = onlyEmail,
-                        modoReparto = ModoReparto.PERSONAL
+                        pagadoPorEmail = payerHouseholdEmail,
+                        modoReparto = ModoReparto.PORCENTAJE,
+                        porcentajesPorEmail = percentages
                     )
                 }
 
@@ -320,7 +337,8 @@ object BillSplitCalculator {
         if (weights.isEmpty()) return emptyList()
         if (total == 0L) return List(weights.size) { 0L }
         if (total < 0L) {
-            return distributeAmount(-total, weights).map { -it }
+            val safeMagnitude = total.coerceAtLeast(-Long.MAX_VALUE)
+            return distributeAmount(-safeMagnitude, weights).map { -it }
         }
         val cleanWeights = weights.map { it.coerceAtLeast(0L) }
         val weightSum = cleanWeights.sum()

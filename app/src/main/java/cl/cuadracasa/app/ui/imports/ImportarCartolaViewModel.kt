@@ -24,6 +24,7 @@ import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
+import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -68,31 +69,28 @@ data class ImportarCartolaUiState(
     val lastImportSummary: String? = null,
     val errorMessage: String? = null
 ) {
-    val filteredItems: List<ParsedStatementMovement>
-        get() = when (filter) {
-            ImportMovementFilter.TODOS -> items
+    val filteredItems: List<ParsedStatementMovement> = when (filter) {
+        ImportMovementFilter.TODOS -> items
 
-            ImportMovementFilter.GASTOS -> items.filter {
-                it.tipoMovimiento == TipoMovimiento.GASTO
-            }
-
-            ImportMovementFilter.INGRESOS -> items.filter {
-                it.tipoMovimiento == TipoMovimiento.INGRESO
-            }
+        ImportMovementFilter.GASTOS -> items.filter {
+            it.tipoMovimiento == TipoMovimiento.GASTO
         }
 
-    val selectedItems: List<ParsedStatementMovement>
-        get() = items.filter { it.selected && !it.alreadyInSheet }
+        ImportMovementFilter.INGRESOS -> items.filter {
+            it.tipoMovimiento == TipoMovimiento.INGRESO
+        }
+    }
 
-    val selectedExpenseTotalClp: Long
-        get() = selectedItems
-            .filter { it.tipoMovimiento == TipoMovimiento.GASTO }
-            .sumOf { it.montoClp }
+    val selectedItems: List<ParsedStatementMovement> =
+        items.filter { it.selected && !it.alreadyInSheet }
 
-    val selectedIncomeTotalClp: Long
-        get() = selectedItems
-            .filter { it.tipoMovimiento == TipoMovimiento.INGRESO }
-            .sumOf { it.montoClp }
+    val selectedExpenseTotalClp: Long = selectedItems
+        .filter { it.tipoMovimiento == TipoMovimiento.GASTO }
+        .sumOf { it.montoClp }
+
+    val selectedIncomeTotalClp: Long = selectedItems
+        .filter { it.tipoMovimiento == TipoMovimiento.INGRESO }
+        .sumOf { it.montoClp }
 }
 
 @HiltViewModel
@@ -248,7 +246,9 @@ class ImportarCartolaViewModel @Inject constructor(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        allWarnings.add(e.message ?: "No se pudo leer uno de los archivos.")
+                        allWarnings.add(
+                            formatUserFacingError(e, "No se pudo leer uno de los archivos.")
+                        )
                     }
                 }
 
@@ -527,7 +527,10 @@ class ImportarCartolaViewModel @Inject constructor(
                     it.copy(
                         isImporting = false,
                         importProgressText = null,
-                        errorMessage = "Error al importar: ${e.message ?: "Error de conexión"}"
+                        errorMessage = formatUserFacingError(
+                            error = e,
+                            fallback = "No se pudo importar la cartola a Google Sheets."
+                        )
                     )
                 }
             }

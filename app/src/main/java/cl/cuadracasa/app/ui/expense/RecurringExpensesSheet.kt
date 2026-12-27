@@ -78,6 +78,7 @@ import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
 import cl.cuadracasa.app.ui.theme.semanticColors
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.roundToLong
 
 private val RECURRING_SPLIT_MODES = listOf(
@@ -988,7 +989,7 @@ private fun RecurringExpenseEditorDialog(
 
 private fun formatRecurringAmount(entity: RecurringExpenseEntity): String =
     if (Moneda.fromCode(entity.moneda) == Moneda.USD) {
-        "USD %.2f".format(entity.montoOriginal)
+        String.format(Locale.US, "US\$%.2f", entity.montoOriginal)
     } else {
         ValidationUtils.formatClp(entity.montoOriginal.roundToLong())
     }

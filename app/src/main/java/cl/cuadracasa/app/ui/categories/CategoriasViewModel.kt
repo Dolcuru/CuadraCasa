@@ -12,6 +12,7 @@ import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.common.RefreshGate
+import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -119,7 +120,10 @@ class CategoriasViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = e.message ?: "No se pudieron cargar las categorías."
+                        errorMessage = formatUserFacingError(
+                            error = e,
+                            fallback = "No se pudieron cargar las categorías."
+                        )
                     )
                 }
             }
@@ -184,7 +188,9 @@ class CategoriasViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
-                emitSnackbar("No se pudieron guardar las categorías: ${e.message}")
+                emitSnackbar(
+                    formatUserFacingError(e, "No se pudieron guardar las categorías.")
+                )
             }
         }
     }
@@ -319,7 +325,9 @@ class CategoriasViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
-                emitSnackbar("No se pudieron guardar las categorías: ${e.message}")
+                emitSnackbar(
+                    formatUserFacingError(e, "No se pudieron guardar las categorías.")
+                )
             }
         }
     }

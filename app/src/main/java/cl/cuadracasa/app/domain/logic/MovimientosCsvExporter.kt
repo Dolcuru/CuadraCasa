@@ -7,7 +7,7 @@ import cl.cuadracasa.app.domain.model.Movimiento
  * protegiendo celdas contra inyección de fórmulas.
  */
 object MovimientosCsvExporter {
-    private val formulaPrefixes = charArrayOf('=', '+', '-', '@', '\t', '\r')
+    private val formulaPrefixes = charArrayOf('=', '+', '-', '@', '\t')
     private val periodPattern = Regex("""^\d{4}(-\d{2})?$""")
 
     fun buildFileName(selectedPeriod: String?): String {

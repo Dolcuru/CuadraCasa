@@ -19,8 +19,11 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.core.app.ShareCompat
 import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
@@ -77,7 +80,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            CuadraCasaTheme(darkTheme = darkTheme, dynamicColor = mainState.dynamicColor) {
+            CuadraCasaTheme(darkTheme = darkTheme, themeOption = mainState.appTheme) {
                 val onboardingViewModel: AuthOnboardingViewModel = hiltViewModel()
                 val coroutineScope = rememberCoroutineScope()
                 val snackbarChannel = remember {
@@ -86,6 +89,8 @@ class MainActivity : ComponentActivity() {
                 val snackbarFlow = remember(snackbarChannel) {
                     snackbarChannel.receiveAsFlow()
                 }
+
+                var triggerFollowUpDriveAuth by rememberSaveable { mutableStateOf(false) }
 
                 val authResolutionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -123,7 +128,11 @@ class MainActivity : ComponentActivity() {
                             ).isEmpty() &&
                             !authResult.accessToken.isNullOrBlank()
                         ) {
-                            onboardingViewModel.consumeAndRunPendingAuthCallbacks()
+                            val needsFollowUpDriveAuth =
+                                onboardingViewModel.consumeAndRunPendingAuthCallbacks(mode)
+                            if (needsFollowUpDriveAuth) {
+                                triggerFollowUpDriveAuth = true
+                            }
                         } else {
                             onboardingViewModel.clearPendingAuthCallbacks()
                         }
@@ -141,54 +150,62 @@ class MainActivity : ComponentActivity() {
                 val requestGoogleAuth: (
                     mode: AuthScopeMode,
                     onResult: (Boolean) -> Unit
-                ) -> Unit = { mode, onResult ->
-                    if (onboardingViewModel.isAuthResolutionInFlight) {
-                        onboardingViewModel.enqueuePendingAuthCallback(onResult)
-                    } else {
-                        coroutineScope.launch {
-                            try {
-                                val result = googleAuthManager.requestAuthorization(
-                                    context = this@MainActivity,
-                                    mode = mode
-                                )
-                                val pendingIntent = result.pendingIntent
-                                if (result.hasResolution() && pendingIntent != null) {
-                                    if (onboardingViewModel.beginAuthResolutionIfIdle(
-                                            mode = mode,
-                                            callback = onResult
-                                        )
-                                    ) {
-                                        val intentSenderRequest = IntentSenderRequest.Builder(
-                                            pendingIntent.intentSender
-                                        ).build()
-                                        try {
-                                            authResolutionLauncher.launch(intentSenderRequest)
-                                        } catch (launchError: Exception) {
-                                            onboardingViewModel.clearPendingAuthCallbacks()
-                                            throw launchError
-                                        }
+                ) -> Unit = auth@{ mode, onResult ->
+                    if (!onboardingViewModel.beginAuthResolutionIfIdle(
+                            mode = mode,
+                            callback = onResult
+                        )
+                    ) {
+                        return@auth
+                    }
+                    coroutineScope.launch {
+                        try {
+                            val result = googleAuthManager.requestAuthorization(
+                                context = this@MainActivity,
+                                mode = mode
+                            )
+                            val pendingIntent = result.pendingIntent
+                            if (result.hasResolution() && pendingIntent != null) {
+                                val intentSenderRequest = IntentSenderRequest.Builder(
+                                    pendingIntent.intentSender
+                                ).build()
+                                authResolutionLauncher.launch(intentSenderRequest)
+                            } else {
+                                onboardingViewModel.handleAuthorizationSuccess(result, mode)
+                                val granted = googleAuthManager.findMissingScopes(
+                                    result.grantedScopes,
+                                    mode
+                                ).isEmpty() && !result.accessToken.isNullOrBlank()
+                                if (granted) {
+                                    val needsFollowUpDriveAuth =
+                                        onboardingViewModel
+                                            .consumeAndRunPendingAuthCallbacks(mode)
+                                    if (needsFollowUpDriveAuth) {
+                                        triggerFollowUpDriveAuth = true
                                     }
                                 } else {
-                                    onboardingViewModel.handleAuthorizationSuccess(result, mode)
-                                    val granted = googleAuthManager.findMissingScopes(
-                                        result.grantedScopes,
-                                        mode
-                                    ).isEmpty() && !result.accessToken.isNullOrBlank()
-                                    onResult(granted)
+                                    onboardingViewModel.clearPendingAuthCallbacks()
                                 }
-                            } catch (e: CancellationException) {
-                                onResult(false)
-                                throw e
-                            } catch (e: Exception) {
-                                val message = GoogleAuthManager.formatAuthorizationError(
-                                    error = e,
-                                    isDrivePicker = false
-                                )
-                                Log.w(TAG, "OAuth request error: $message", e)
-                                snackbarChannel.trySend(message)
-                                onResult(false)
                             }
+                        } catch (e: CancellationException) {
+                            onboardingViewModel.clearPendingAuthCallbacks()
+                            throw e
+                        } catch (e: Exception) {
+                            onboardingViewModel.clearPendingAuthCallbacks()
+                            val message = GoogleAuthManager.formatAuthorizationError(
+                                error = e,
+                                isDrivePicker = false
+                            )
+                            Log.w(TAG, "OAuth request error: $message", e)
+                            snackbarChannel.trySend(message)
                         }
+                    }
+                }
+
+                LaunchedEffect(triggerFollowUpDriveAuth) {
+                    if (triggerFollowUpDriveAuth) {
+                        triggerFollowUpDriveAuth = false
+                        requestGoogleAuth(AuthScopeMode.DRIVE_FILE) {}
                     }
                 }
 
@@ -204,7 +221,7 @@ class MainActivity : ComponentActivity() {
                     contract = ActivityResultContracts.StartIntentSenderForResult()
                 ) { activityResult ->
                     if (activityResult.resultCode != RESULT_OK) {
-                        onboardingViewModel.clearDrivePickerCallback()
+                        onboardingViewModel.clearDrivePickerRequest()
                         val diagnostic = googleAuthManager.diagnoseNonOkResolution(
                             context = this@MainActivity,
                             resultCode = activityResult.resultCode,
@@ -231,15 +248,15 @@ class MainActivity : ComponentActivity() {
                         onboardingViewModel.applyDrivePickerToken(authResult.accessToken)
                         val pickedId = googleAuthManager.extractPickedFileId(authResult)
                         if (pickedId != null) {
-                            onboardingViewModel.consumeDrivePickerResult(pickedId)
+                            onboardingViewModel.deliverDrivePickerResult(pickedId)
                         } else {
-                            onboardingViewModel.clearDrivePickerCallback()
+                            onboardingViewModel.clearDrivePickerRequest()
                             snackbarChannel.trySend(
                                 "No se seleccionó ninguna planilla de Google Sheets."
                             )
                         }
                     } catch (e: Exception) {
-                        onboardingViewModel.clearDrivePickerCallback()
+                        onboardingViewModel.clearDrivePickerRequest()
                         val message = GoogleAuthManager.formatAuthorizationError(
                             error = e,
                             isDrivePicker = true
@@ -249,58 +266,56 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val requestDriveFilePicker: (
-                    preselectedFileId: String?,
-                    onPicked: (spreadsheetId: String) -> Unit
-                ) -> Unit = picker@{ preselectedFileId, onPicked ->
-                    if (!onboardingViewModel.beginDrivePickerIfIdle(onPicked)) {
-                        return@picker
-                    }
-                    coroutineScope.launch {
-                        try {
-                            val result = googleAuthManager.requestDriveFilePicker(
-                                context = this@MainActivity,
-                                preselectedFileId = preselectedFileId
-                            )
-                            val pendingIntent = result.pendingIntent
-                            if (result.hasResolution() && pendingIntent != null) {
-                                val intentSenderRequest = IntentSenderRequest.Builder(
-                                    pendingIntent.intentSender
-                                ).build()
-                                try {
-                                    drivePickerLauncher.launch(intentSenderRequest)
-                                } catch (launchError: Exception) {
-                                    onboardingViewModel.clearDrivePickerCallback()
-                                    throw launchError
-                                }
-                            } else {
-                                onboardingViewModel.applyDrivePickerToken(
-                                    result.accessToken
+                val requestDriveFilePicker: (preselectedFileId: String?) -> Long? =
+                    picker@{ preselectedFileId ->
+                        val requestId = onboardingViewModel.beginDrivePickerIfIdle()
+                            ?: return@picker null
+                        coroutineScope.launch {
+                            try {
+                                val result = googleAuthManager.requestDriveFilePicker(
+                                    context = this@MainActivity,
+                                    preselectedFileId = preselectedFileId
                                 )
-                                val pickedId = googleAuthManager.extractPickedFileId(result)
-                                if (pickedId != null) {
-                                    onboardingViewModel.consumeDrivePickerResult(pickedId)
+                                val pendingIntent = result.pendingIntent
+                                if (result.hasResolution() && pendingIntent != null) {
+                                    val intentSenderRequest = IntentSenderRequest.Builder(
+                                        pendingIntent.intentSender
+                                    ).build()
+                                    try {
+                                        drivePickerLauncher.launch(intentSenderRequest)
+                                    } catch (launchError: Exception) {
+                                        onboardingViewModel.clearDrivePickerRequest()
+                                        throw launchError
+                                    }
                                 } else {
-                                    onboardingViewModel.clearDrivePickerCallback()
-                                    snackbarChannel.trySend(
-                                        "No se pudo abrir el selector de Google Drive."
+                                    onboardingViewModel.applyDrivePickerToken(
+                                        result.accessToken
                                     )
+                                    val pickedId = googleAuthManager.extractPickedFileId(result)
+                                    if (pickedId != null) {
+                                        onboardingViewModel.deliverDrivePickerResult(pickedId)
+                                    } else {
+                                        onboardingViewModel.clearDrivePickerRequest()
+                                        snackbarChannel.trySend(
+                                            "No se pudo abrir el selector de Google Drive."
+                                        )
+                                    }
                                 }
+                            } catch (e: CancellationException) {
+                                onboardingViewModel.clearDrivePickerRequest()
+                                throw e
+                            } catch (e: Exception) {
+                                onboardingViewModel.clearDrivePickerRequest()
+                                val message = GoogleAuthManager.formatAuthorizationError(
+                                    error = e,
+                                    isDrivePicker = true
+                                )
+                                Log.w(TAG, "Drive picker request error: $message", e)
+                                snackbarChannel.trySend(message)
                             }
-                        } catch (e: CancellationException) {
-                            onboardingViewModel.clearDrivePickerCallback()
-                            throw e
-                        } catch (e: Exception) {
-                            onboardingViewModel.clearDrivePickerCallback()
-                            val message = GoogleAuthManager.formatAuthorizationError(
-                                error = e,
-                                isDrivePicker = true
-                            )
-                            Log.w(TAG, "Drive picker request error: $message", e)
-                            snackbarChannel.trySend(message)
                         }
+                        requestId
                     }
-                }
 
                 CuadraCasaAppRoot(
                     syncStatus = mainState.syncStatus,

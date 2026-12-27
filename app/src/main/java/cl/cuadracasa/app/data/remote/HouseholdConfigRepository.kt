@@ -171,15 +171,10 @@ class HouseholdConfigRepository @Inject constructor(
                     )
                 sheets.spreadsheets().values().batchUpdate(createdId, userEnteredBatch).execute()
             }
-
-            preferencesRepository.saveSpreadsheetId(createdId, householdName = houseName)
-            preferencesRepository.saveCachedMembers(initialMembers)
-            bumpConfigVersion()
-            sheetsRepository.notifyDataSourceChanged()
         } catch (error: Throwable) {
             Log.e(
                 TAG,
-                "Fallo inicializando o guardando planilla; eliminando huérfana " +
+                "Fallo inicializando planilla; eliminando huérfana " +
                     "(${error.safeLogSummary()})"
             )
             try {
@@ -194,6 +189,11 @@ class HouseholdConfigRepository @Inject constructor(
             }
             throw error
         }
+
+        preferencesRepository.saveSpreadsheetId(createdId, householdName = houseName)
+        preferencesRepository.saveCachedMembers(initialMembers)
+        bumpConfigVersion()
+        sheetsRepository.notifyDataSourceChanged()
 
         val unsharedEmails = shareEmailsBestEffort(drive, createdId, cleanAdditional)
         return CreateSpreadsheetResult(

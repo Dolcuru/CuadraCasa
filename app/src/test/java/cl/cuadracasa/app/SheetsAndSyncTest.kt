@@ -303,6 +303,21 @@ class SheetsAndSyncTest {
         assertEquals(listOf("u1", "u3"), plan.alreadyInSheetUuids)
         assertEquals(listOf("u2"), plan.toSendEntities.map { it.idUuid })
 
+        // planPendingBatchWithRemote distingue filas sin cambios vs editadas en vuelo
+        val u1 = pending("u1")
+        val u2 = pending("u2")
+        val u3Edited = pending("u3").copy(montoClp = 15_000L, montoOriginal = 15_000.0)
+        val remotePlan = SyncMovimientosWorker.planPendingBatchWithRemote(
+            batch = listOf(u1, u2, u3Edited),
+            existingByUuid = mapOf(
+                "u1" to u1.toDomain(),
+                "u3" to pending("u3").toDomain()
+            )
+        )
+        assertEquals(listOf("u1"), remotePlan.unchangedInSheetEntities.map { it.idUuid })
+        assertEquals(listOf("u3"), remotePlan.modifiedInSheetEntities.map { it.idUuid })
+        assertEquals(listOf("u2"), remotePlan.toSendEntities.map { it.idUuid })
+
         assertTrue(SyncMovimientosWorker.shouldRetry(0))
         assertTrue(SyncMovimientosWorker.shouldRetry(2))
         assertFalse(SyncMovimientosWorker.shouldRetry(SyncMovimientosWorker.MAX_RETRY_ATTEMPTS))

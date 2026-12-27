@@ -48,13 +48,8 @@ object BciStatementParser : BankStatementParser {
     )
 
     override fun supports(fileName: String, text: String): Boolean {
+        if (StatementCategorizer.isTextTableFileName(fileName)) return false
         val upperFile = fileName.uppercase()
-        if (upperFile.endsWith(".CSV") ||
-            upperFile.endsWith(".TSV") ||
-            upperFile.endsWith(".TXT")
-        ) {
-            return false
-        }
         val upper = text.uppercase()
         val mentionsItau = "ITAU" in upper || "ITAÚ" in upper || "686 0888" in upper
         if (mentionsItau) return false
@@ -169,44 +164,25 @@ object BciStatementParser : BankStatementParser {
             val tipo = when {
                 prevSaldo != null && prevSaldo - monto == saldo -> TipoMovimiento.GASTO
                 prevSaldo != null && prevSaldo + monto == saldo -> TipoMovimiento.INGRESO
-                else -> inferTipoFromDescription(desc)
+                else -> StatementCategorizer.inferCartolaTipo(desc)
             }
             prevSaldo = saldo
 
-            if (desc.isBlank()) continue
-            val exclusion = StatementCategorizer.exclusionReasonForCartola(desc, holderTokens)
-            if (exclusion != null) {
-                skipped.add(
-                    SkippedStatementLine(
-                        fileName = fileName,
-                        detail = "$fechaIso · $desc ($monto)",
-                        reason = exclusion
-                    )
-                )
-                continue
-            }
-
-            val category = StatementCategorizer.categorize(
+            StatementCategorizer.appendCartolaMovement(
+                movements = movements,
+                skipped = skipped,
+                seenSeeds = seenSeeds,
+                uuidPrefix = "BCI_CC",
+                sourceLabel = "BCI · Cartola",
+                fileName = fileName,
+                fechaIso = fechaIso,
+                operationId = doc,
                 description = desc,
+                amountClp = monto,
                 tipo = tipo,
-                availableExpenseCategories = expenseCategories,
-                availableIncomeCategories = incomeCategories
-            )
-            val uuid = StatementIdGenerator.nextDeterministicUuid(
-                "BCI_CC|$fechaIso|$doc|${tipo.sheetValue}|$monto|${desc.take(30)}",
-                seenSeeds
-            )
-            movements.add(
-                ParsedStatementMovement(
-                    idUuid = uuid,
-                    fechaIso = fechaIso,
-                    descripcion = desc,
-                    montoClp = monto,
-                    tipoMovimiento = tipo,
-                    categoria = category,
-                    sourceLabel = "BCI · Cartola",
-                    sourceFileName = fileName
-                )
+                holderTokens = holderTokens,
+                expenseCategories = expenseCategories,
+                incomeCategories = incomeCategories
             )
         }
 
@@ -340,18 +316,5 @@ object BciStatementParser : BankStatementParser {
             text = text.removeSuffix(" $doc").trim()
         }
         return StatementCategorizer.cleanDescription(text)
-    }
-
-    private fun inferTipoFromDescription(desc: String): TipoMovimiento {
-        val u = desc.uppercase()
-        val looksLikeIncome = "TRANSFER DE " in u ||
-            "TRANSFERENCIA DE " in u ||
-            "TRANSF. DE " in u ||
-            "ABONO" in u ||
-            "PAGO RECIBIDO" in u ||
-            "REMUNERACION" in u ||
-            "DEVOLUCION" in u ||
-            "DEPOSITO" in u
-        return if (looksLikeIncome) TipoMovimiento.INGRESO else TipoMovimiento.GASTO
     }
 }

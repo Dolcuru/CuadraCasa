@@ -14,6 +14,7 @@ import cl.cuadracasa.app.domain.logic.BudgetMonthPace
 import cl.cuadracasa.app.domain.logic.BudgetPaceCalculator
 import cl.cuadracasa.app.domain.model.PresupuestoItem
 import cl.cuadracasa.app.ui.common.RefreshGate
+import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
@@ -45,26 +46,19 @@ data class PresupuestoUiState(
     val showCopyPreviousMonthDialog: Boolean = false,
     val conflictState: BudgetConflictState? = null
 ) {
-    val availableMonths: List<String>
-        get() = (itemsByMonth.keys + currentMonth + selectedMonth)
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sorted()
+    val availableMonths: List<String> = (itemsByMonth.keys + currentMonth + selectedMonth)
+        .filter { it.isNotBlank() }
+        .distinct()
+        .sorted()
 
     val isViewingCurrentMonth: Boolean
         get() = selectedMonth == currentMonth
 
-    val canGoPreviousMonth: Boolean
-        get() {
-            val idx = availableMonths.indexOf(selectedMonth)
-            return idx > 0
-        }
+    val canGoPreviousMonth: Boolean = availableMonths.indexOf(selectedMonth) > 0
 
-    val canGoNextMonth: Boolean
-        get() {
-            val idx = availableMonths.indexOf(selectedMonth)
-            return idx >= 0 && idx < availableMonths.lastIndex
-        }
+    val canGoNextMonth: Boolean = availableMonths.indexOf(selectedMonth).let { idx ->
+        idx >= 0 && idx < availableMonths.lastIndex
+    }
 
     val monthPace: BudgetMonthPace?
         get() = BudgetPaceCalculator.paceForMonth(selectedMonth)
@@ -203,7 +197,10 @@ class PresupuestoViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = e.message ?: "No se pudo cargar el presupuesto."
+                        errorMessage = formatUserFacingError(
+                            error = e,
+                            fallback = "No se pudo cargar el presupuesto."
+                        )
                     )
                 }
             }
@@ -304,7 +301,9 @@ class PresupuestoViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false) }
-                _snackbarMessages.trySend("No se pudieron copiar los montos: ${e.message}")
+                _snackbarMessages.trySend(
+                    formatUserFacingError(e, "No se pudieron copiar los montos del mes anterior.")
+                )
             }
         }
     }
@@ -420,7 +419,9 @@ class PresupuestoViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSavingRow = null) }
-                _snackbarMessages.trySend("No se pudo recargar la fila: ${e.message}")
+                _snackbarMessages.trySend(
+                    formatUserFacingError(e, "No se pudo recargar la fila del presupuesto.")
+                )
             }
         }
     }
@@ -518,7 +519,9 @@ class PresupuestoViewModel @Inject constructor(
             throw e
         } catch (e: Exception) {
             _uiState.update { it.copy(isSavingRow = null) }
-            _snackbarMessages.trySend("Error al guardar presupuesto: ${e.message}")
+            _snackbarMessages.trySend(
+                formatUserFacingError(e, "No se pudo guardar el presupuesto.")
+            )
         }
     }
 

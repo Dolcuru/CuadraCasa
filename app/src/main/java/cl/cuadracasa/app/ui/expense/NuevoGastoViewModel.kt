@@ -39,6 +39,7 @@ import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.common.RefreshGate
+import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.YearMonth
@@ -928,8 +929,10 @@ class NuevoGastoViewModel @Inject constructor(
                     state.copy(
                         integrantes = fallbackMembers,
                         isLoadingMembers = false,
-                        membersError = "No se pudo actualizar la lista de integrantes desde " +
-                            "Sheets (${e.message ?: "sin conexión"})."
+                        membersError = formatUserFacingError(
+                            error = e,
+                            fallback = "No se pudo actualizar la lista de integrantes desde Sheets."
+                        )
                     )
                 }
             }
@@ -1135,7 +1138,9 @@ class NuevoGastoViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSavingCategory = false) }
-                _snackbarMessages.trySend("No se pudo guardar la categoría: ${e.message}")
+                _snackbarMessages.trySend(
+                    formatUserFacingError(e, "No se pudo guardar la categoría.")
+                )
             }
         }
     }
@@ -1222,7 +1227,9 @@ class NuevoGastoViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSavingMember = false) }
-                _snackbarMessages.trySend("No se pudo agregar la persona: ${e.message}")
+                _snackbarMessages.trySend(
+                    formatUserFacingError(e, "No se pudo agregar la persona.")
+                )
             }
         }
     }
@@ -1631,7 +1638,10 @@ class NuevoGastoViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isSaving = false,
-                        validationError = "No se pudo guardar localmente: ${e.message}"
+                        validationError = formatUserFacingError(
+                            error = e,
+                            fallback = "No se pudo guardar el movimiento localmente."
+                        )
                     )
                 }
             }
@@ -1771,7 +1781,10 @@ class NuevoGastoViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isSaving = false,
-                        validationError = "No se pudo guardar localmente: ${e.message}"
+                        validationError = formatUserFacingError(
+                            error = e,
+                            fallback = "No se pudo guardar el movimiento localmente."
+                        )
                     )
                 }
             }
@@ -1879,12 +1892,19 @@ class NuevoGastoViewModel @Inject constructor(
 
     fun undoRegisterRecurringExpense(action: RecurringUndoAction.UndoRegister) {
         viewModelScope.launch {
-            recurringExpenseRepository.undoRegister(
+            val undone = recurringExpenseRepository.undoRegister(
                 entityId = action.entityId,
                 previousAppliedMesAnio = action.previousAppliedMesAnio,
                 pendingUuid = action.pendingUuid
             )
-            emitSnackbar("Registro de cuenta fija deshecho.")
+            if (undone) {
+                emitSnackbar("Registro de cuenta fija deshecho.")
+            } else {
+                emitSnackbar(
+                    "Esta cuenta fija ya se sincronizó con Google Sheets. " +
+                        "Puedes eliminarla desde Datos."
+                )
+            }
         }
     }
 

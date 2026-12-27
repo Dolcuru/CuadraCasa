@@ -3,6 +3,8 @@ package cl.cuadracasa.app.ui.personal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +24,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,6 +58,7 @@ import cl.cuadracasa.app.domain.logic.CategoriaGastoResumen
 import cl.cuadracasa.app.domain.logic.PersonalBalanceData
 import cl.cuadracasa.app.domain.model.BalancePersonalSection
 import cl.cuadracasa.app.domain.model.SectionLayout
+import cl.cuadracasa.app.ui.components.CenteredLoadingState
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.summary.TopCategoryRow
 import cl.cuadracasa.app.ui.summary.TwelveMonthHistoryCard
@@ -90,23 +92,8 @@ fun BalancePersonalScreen(
         }
     }
 
-    if (uiState.isLoading && !uiState.hasLoadedOnce) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CircularProgressIndicator()
-                Text(
-                    text = stringResource(R.string.personal_loading),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+    if (!uiState.hasLoadedOnce && (uiState.isLoading || uiState.errorMessage == null)) {
+        CenteredLoadingState(message = stringResource(R.string.personal_loading))
         return
     }
 
@@ -539,7 +526,7 @@ private fun BankFlowKpiSection(data: PersonalBalanceData, isExpanded: Boolean) {
     }
 
     val stackKpis = LocalDensity.current.fontScale >= 1.5f
-    if (isExpanded) {
+    if (isExpanded && !stackKpis) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -769,9 +756,11 @@ private fun PersonalCategoriesCard(
             }
 
             if (hasDifference) {
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     CategoryMetricMode.entries.forEach { mode ->
                         FilterChip(

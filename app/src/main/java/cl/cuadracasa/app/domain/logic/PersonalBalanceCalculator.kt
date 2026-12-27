@@ -6,9 +6,9 @@ import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import java.time.LocalDate
-import java.time.Month
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToLong
 
 data class PersonalBalanceData(
@@ -57,14 +57,14 @@ object PersonalBalanceCalculator {
         val byKey = LinkedHashMap<String, Integrante>()
         integrantes.forEach { member ->
             val email = member.email.trim()
-            val key = email.lowercase()
+            val key = email.lowercase(Locale.ROOT)
             if (key.isNotBlank() && !byKey.containsKey(key)) {
                 byKey[key] = member.copy(email = email)
             }
         }
         movimientos.forEach { mov ->
             val email = mov.pagadoPor.trim()
-            val key = email.lowercase()
+            val key = email.lowercase(Locale.ROOT)
             if (key.isNotBlank() && !byKey.containsKey(key)) {
                 val fallbackName = email.substringBefore('@')
                     .replaceFirstChar { it.uppercase() }
@@ -75,13 +75,22 @@ object PersonalBalanceCalculator {
     }
 
     fun availableYearsForPerson(movimientos: List<Movimiento>, personEmail: String): List<Int> {
-        val personKey = personEmail.trim().lowercase()
+        val personKey = personEmail.trim().lowercase(Locale.ROOT)
+        val parsedDetalles = buildDetalleCache(movimientos)
+        return availableYearsForPersonInternal(movimientos, personKey, parsedDetalles)
+    }
+
+    private fun availableYearsForPersonInternal(
+        movimientos: List<Movimiento>,
+        personKey: String,
+        parsedDetalles: Map<Movimiento, Map<String, Double>>
+    ): List<Int> {
         val personYears = if (personKey.isBlank()) {
             emptyList()
         } else {
             movimientos
-                .filter { touchesPerson(it, personKey) }
-                .mapNotNull { resolveMesAnio(it).take(4).toIntOrNull() }
+                .filter { touchesPerson(it, personKey, parsedDetalles) }
+                .mapNotNull { ResumenCalculator.resolveMesAnio(it).take(4).toIntOrNull() }
                 .filter { it in 1990..2150 }
                 .distinct()
                 .sortedDescending()
@@ -99,24 +108,27 @@ object PersonalBalanceCalculator {
         today: LocalDate = DateTimeUtils.todaySantiago()
     ): PersonalBalanceData {
         val resolvedMembers = resolveMembers(integrantes, movimientos)
-        val personKey = personEmail.trim().lowercase()
+        val personKey = personEmail.trim().lowercase(Locale.ROOT)
         val member = resolvedMembers.firstOrNull {
-            it.email.trim().lowercase() == personKey
+            it.email.trim().lowercase(Locale.ROOT) == personKey
         }
         val canonicalEmail = member?.email ?: personEmail.trim()
         val displayName = member?.displayName
             ?: canonicalEmail.substringBefore('@').replaceFirstChar { it.uppercase() }
 
-        val years = availableYearsForPerson(movimientos, canonicalEmail)
+        val parsedDetalles = buildDetalleCache(movimientos)
+        val years = availableYearsForPersonInternal(movimientos, personKey, parsedDetalles)
         val effectiveYear = selectedYear
             ?: years.firstOrNull()
             ?: today.year
 
-        val normalizedMonth = selectedMonth?.trim()
+        val parsedSelectedYm = selectedMonth?.trim()
             ?.takeIf { it.length == 7 && it.startsWith("$effectiveYear-") }
-        val effectiveWholeYear = wholeYear || normalizedMonth == null
+            ?.let { runCatching { YearMonth.parse(it, monthFormatter) }.getOrNull() }
+        val normalizedMonth = parsedSelectedYm?.format(monthFormatter)
+        val effectiveWholeYear = wholeYear || parsedSelectedYm == null
 
-        val periodKey = if (effectiveWholeYear) {
+        val periodKey = if (effectiveWholeYear || normalizedMonth == null) {
             effectiveYear.toString()
         } else {
             normalizedMonth
@@ -124,21 +136,22 @@ object PersonalBalanceCalculator {
         val periodLabel = if (effectiveWholeYear) {
             "Año $effectiveYear"
         } else {
-            val ym = YearMonth.parse(normalizedMonth, monthFormatter)
-            "${fullSpanishMonth(ym.month)} ${ym.year}"
+            "${ResumenCalculator.fullSpanishMonth(parsedSelectedYm.month)} ${parsedSelectedYm.year}"
         }
 
-        val movsByMonth = movimientos.groupBy { resolveMesAnio(it) }
+        val movsByMonth = movimientos.groupBy { ResumenCalculator.resolveMesAnio(it) }
         val yearMonths = (1..12).map { monthNum -> YearMonth.of(effectiveYear, monthNum) }
 
+        val monthlyFlows = LinkedHashMap<String, BankFlowResult>(12)
         val historialAnual = yearMonths.map { ym ->
             val key = ym.format(monthFormatter)
             val monthMovs = movsByMonth[key].orEmpty()
-            val flow = computeBankFlow(monthMovs, personKey)
+            val flow = computeBankFlow(monthMovs, personKey, parsedDetalles)
+            monthlyFlows[key] = flow
             ResumenMensual(
                 mesAnio = key,
-                shortLabel = shortSpanishMonth(ym.month),
-                fullLabel = "${fullSpanishMonth(ym.month)} ${ym.year}",
+                shortLabel = ResumenCalculator.shortSpanishMonth(ym.month),
+                fullLabel = "${ResumenCalculator.fullSpanishMonth(ym.month)} ${ym.year}",
                 ingresosClp = flow.totalEntradasClp,
                 gastosClp = flow.totalSalidasClp
             )
@@ -150,8 +163,12 @@ object PersonalBalanceCalculator {
             movsByMonth[normalizedMonth].orEmpty()
         }
 
-        val flow = computeBankFlow(periodMovs, personKey)
-        val realSpend = computeRealSpend(periodMovs, personKey)
+        val flow = if (effectiveWholeYear) {
+            aggregateBankFlows(monthlyFlows.values)
+        } else {
+            monthlyFlows[normalizedMonth] ?: computeBankFlow(periodMovs, personKey, parsedDetalles)
+        }
+        val realSpend = computeRealSpend(periodMovs, personKey, parsedDetalles)
 
         val flujoNeto = flow.totalEntradasClp - flow.totalSalidasClp
         val tasaAhorroFlujo = if (flow.totalEntradasClp > 0L) {
@@ -168,12 +185,13 @@ object PersonalBalanceCalculator {
 
         val monthsWithOutflow = historialAnual.filter { it.gastosClp > 0L }
         val avgOutflow = if (monthsWithOutflow.isNotEmpty()) {
-            monthsWithOutflow.sumOf { it.gastosClp } / monthsWithOutflow.size
+            (monthsWithOutflow.sumOf { it.gastosClp }.toDouble() / monthsWithOutflow.size)
+                .roundToLong()
         } else {
             0L
         }
 
-        val personMovsCount = periodMovs.count { touchesPerson(it, personKey) }
+        val personMovsCount = periodMovs.count { touchesPerson(it, personKey, parsedDetalles) }
 
         return PersonalBalanceData(
             personEmail = canonicalEmail,
@@ -225,7 +243,56 @@ object PersonalBalanceCalculator {
         val totalClp: Long get() = individualClp + compartidoClp
     }
 
-    private fun computeBankFlow(movimientos: List<Movimiento>, personKey: String): BankFlowResult {
+    private fun buildDetalleCache(
+        movimientos: List<Movimiento>
+    ): Map<Movimiento, Map<String, Double>> {
+        val cache = java.util.IdentityHashMap<Movimiento, Map<String, Double>>(movimientos.size)
+        for (mov in movimientos) {
+            if (mov.tipoMovimiento != TipoMovimiento.INGRESO &&
+                mov.detalleRepartoJson.isNotBlank()
+            ) {
+                cache[mov] = RepartoCalculator.fromJson(mov.detalleRepartoJson)
+            }
+        }
+        return cache
+    }
+
+    private fun aggregateBankFlows(flows: Collection<BankFlowResult>): BankFlowResult {
+        var ingresos = 0L
+        var transRecibidas = 0L
+        var gastosPagados = 0L
+        var transEnviadas = 0L
+        val pagadosByCat = LinkedHashMap<String, Pair<String, Long>>()
+
+        for (flow in flows) {
+            ingresos += flow.ingresosClp
+            transRecibidas += flow.transferenciasRecibidasClp
+            gastosPagados += flow.gastosPagadosClp
+            transEnviadas += flow.transferenciasEnviadasClp
+            for ((catName, amount) in flow.gastosPagadosByCategory) {
+                val key = catName.lowercase(Locale.ROOT)
+                val existing = pagadosByCat[key]
+                pagadosByCat[key] = if (existing == null) {
+                    catName to amount
+                } else {
+                    existing.first to (existing.second + amount)
+                }
+            }
+        }
+        return BankFlowResult(
+            ingresosClp = ingresos,
+            transferenciasRecibidasClp = transRecibidas,
+            gastosPagadosClp = gastosPagados,
+            transferenciasEnviadasClp = transEnviadas,
+            gastosPagadosByCategory = pagadosByCat.values.associate { it }
+        )
+    }
+
+    private fun computeBankFlow(
+        movimientos: List<Movimiento>,
+        personKey: String,
+        parsedDetalles: Map<Movimiento, Map<String, Double>>
+    ): BankFlowResult {
         if (personKey.isBlank()) {
             return BankFlowResult(0L, 0L, 0L, 0L, emptyMap())
         }
@@ -233,10 +300,10 @@ object PersonalBalanceCalculator {
         var transRecibidas = 0.0
         var gastosPagados = 0L
         var transEnviadas = 0L
-        val pagadosByCat = LinkedHashMap<String, Long>()
+        val pagadosByCat = LinkedHashMap<String, Pair<String, Long>>()
 
         for (mov in movimientos) {
-            val isPayer = mov.pagadoPor.trim().lowercase() == personKey
+            val isPayer = mov.pagadoPor.trim().lowercase(Locale.ROOT) == personKey
             when (mov.tipoMovimiento) {
                 TipoMovimiento.INGRESO -> {
                     if (isPayer) ingresos += mov.montoClp
@@ -245,16 +312,22 @@ object PersonalBalanceCalculator {
                 TipoMovimiento.GASTO -> {
                     if (isPayer) {
                         gastosPagados += mov.montoClp
-                        val cat = mov.categoria.trim().ifBlank { "Sin categoría" }
-                        pagadosByCat[cat] = (pagadosByCat[cat] ?: 0L) + mov.montoClp
+                        val displayName = mov.categoria.trim().ifBlank { "Sin categoría" }
+                        val key = displayName.lowercase(Locale.ROOT)
+                        val existing = pagadosByCat[key]
+                        pagadosByCat[key] = if (existing == null) {
+                            displayName to mov.montoClp
+                        } else {
+                            existing.first to (existing.second + mov.montoClp)
+                        }
                     }
                 }
 
                 TipoMovimiento.TRANSFERENCIA -> {
                     if (isPayer) transEnviadas += mov.montoClp
-                    val detalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
+                    val detalle = parsedDetalles[mov].orEmpty()
                     for ((emailRaw, pct) in detalle) {
-                        if (emailRaw.trim().lowercase() == personKey) {
+                        if (emailRaw.trim().lowercase(Locale.ROOT) == personKey) {
                             transRecibidas += mov.montoClp.toDouble() * (pct / 100.0)
                         }
                     }
@@ -267,24 +340,25 @@ object PersonalBalanceCalculator {
             transferenciasRecibidasClp = transRecibidas.roundToLong(),
             gastosPagadosClp = gastosPagados,
             transferenciasEnviadasClp = transEnviadas,
-            gastosPagadosByCategory = pagadosByCat
+            gastosPagadosByCategory = pagadosByCat.values.associate { it }
         )
     }
 
     private fun computeRealSpend(
         movimientos: List<Movimiento>,
-        personKey: String
+        personKey: String,
+        parsedDetalles: Map<Movimiento, Map<String, Double>>
     ): RealSpendResult {
         if (personKey.isBlank()) {
             return RealSpendResult(0L, 0L, emptyMap())
         }
         var individual = 0.0
         var compartido = 0.0
-        val byCat = LinkedHashMap<String, Double>()
+        val byCat = LinkedHashMap<String, Pair<String, Double>>()
 
         for (mov in movimientos) {
             if (mov.tipoMovimiento != TipoMovimiento.GASTO) continue
-            val parsedDetalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
+            val parsedDetalle = parsedDetalles[mov].orEmpty()
             val effectiveDetalle = when {
                 parsedDetalle.isNotEmpty() -> parsedDetalle
 
@@ -296,7 +370,7 @@ object PersonalBalanceCalculator {
 
             var personPct = 0.0
             for ((emailRaw, pct) in effectiveDetalle) {
-                if (emailRaw.trim().lowercase() == personKey) {
+                if (emailRaw.trim().lowercase(Locale.ROOT) == personKey) {
                     personPct += pct
                 }
             }
@@ -311,14 +385,20 @@ object PersonalBalanceCalculator {
                 compartido += share
             }
 
-            val cat = mov.categoria.trim().ifBlank { "Sin categoría" }
-            byCat[cat] = (byCat[cat] ?: 0.0) + share
+            val displayName = mov.categoria.trim().ifBlank { "Sin categoría" }
+            val key = displayName.lowercase(Locale.ROOT)
+            val existing = byCat[key]
+            byCat[key] = if (existing == null) {
+                displayName to share
+            } else {
+                existing.first to (existing.second + share)
+            }
         }
 
         return RealSpendResult(
             individualClp = individual.roundToLong(),
             compartidoClp = compartido.roundToLong(),
-            byCategory = byCat.mapValues { (_, amount) -> amount.roundToLong() }
+            byCategory = byCat.values.associate { (name, amount) -> name to amount.roundToLong() }
         )
     }
 
@@ -343,47 +423,15 @@ object PersonalBalanceCalculator {
             )
         }
 
-    private fun touchesPerson(mov: Movimiento, personKey: String): Boolean {
+    private fun touchesPerson(
+        mov: Movimiento,
+        personKey: String,
+        parsedDetalles: Map<Movimiento, Map<String, Double>>
+    ): Boolean {
         if (personKey.isBlank()) return false
-        if (mov.pagadoPor.trim().lowercase() == personKey) return true
+        if (mov.pagadoPor.trim().lowercase(Locale.ROOT) == personKey) return true
         if (mov.tipoMovimiento == TipoMovimiento.INGRESO) return false
-        val detalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
-        return detalle.keys.any { it.trim().lowercase() == personKey }
-    }
-
-    private fun resolveMesAnio(mov: Movimiento): String {
-        val m = mov.mesAnio.trim()
-        if (m.length == 7 && m[4] == '-') return m
-        return DateTimeUtils.deriveMesAnio(mov.fecha)
-    }
-
-    private fun shortSpanishMonth(month: Month): String = when (month) {
-        Month.JANUARY -> "Ene"
-        Month.FEBRUARY -> "Feb"
-        Month.MARCH -> "Mar"
-        Month.APRIL -> "Abr"
-        Month.MAY -> "May"
-        Month.JUNE -> "Jun"
-        Month.JULY -> "Jul"
-        Month.AUGUST -> "Ago"
-        Month.SEPTEMBER -> "Sep"
-        Month.OCTOBER -> "Oct"
-        Month.NOVEMBER -> "Nov"
-        Month.DECEMBER -> "Dic"
-    }
-
-    private fun fullSpanishMonth(month: Month): String = when (month) {
-        Month.JANUARY -> "Enero"
-        Month.FEBRUARY -> "Febrero"
-        Month.MARCH -> "Marzo"
-        Month.APRIL -> "Abril"
-        Month.MAY -> "Mayo"
-        Month.JUNE -> "Junio"
-        Month.JULY -> "Julio"
-        Month.AUGUST -> "Agosto"
-        Month.SEPTEMBER -> "Septiembre"
-        Month.OCTOBER -> "Octubre"
-        Month.NOVEMBER -> "Noviembre"
-        Month.DECEMBER -> "Diciembre"
+        val detalle = parsedDetalles[mov].orEmpty()
+        return detalle.keys.any { it.trim().lowercase(Locale.ROOT) == personKey }
     }
 }

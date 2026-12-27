@@ -9,7 +9,9 @@ import cl.cuadracasa.app.domain.model.SaldoIntegrante
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 enum class ArchiveProgressStep(val stepIndex: Int, val totalSteps: Int, val label: String) {
     PREPARING_SHEET(1, 5, "Preparando pestaña histórica…"),
@@ -319,12 +321,69 @@ object ArchiveHistoryPlanner {
         candidateYearsDesc: List<Int>
     ): Int? {
         if (candidateYearsDesc.isEmpty()) return null
+        val activeMembers = integrantes
+            .filter { it.email.isNotBlank() }
+            .distinctBy { it.email.trim().lowercase(Locale.ROOT) }
+            .take(Constants.MAX_HOUSEHOLD_MEMBERS)
+        if (activeMembers.isEmpty()) return candidateYearsDesc.first()
+
+        val emailKeyToIndex = activeMembers.withIndex().associate { (index, member) ->
+            member.email.trim().lowercase(Locale.ROOT) to index
+        }
+        val memberCount = activeMembers.size
+
+        // Acumula pagado y corresponde por año en una sola pasada O(N) para evitar
+        // re-parsear JSON de 8.000+ movimientos por cada año candidato.
+        val pagadoByYear = HashMap<Int?, LongArray>()
+        val correspondeByYear = HashMap<Int?, DoubleArray>()
+
+        for ((mov, year) in yearsByMov) {
+            if (mov.tipoMovimiento != TipoMovimiento.GASTO &&
+                mov.tipoMovimiento != TipoMovimiento.TRANSFERENCIA
+            ) {
+                continue
+            }
+            val payerIndex = emailKeyToIndex[mov.pagadoPor.trim().lowercase(Locale.ROOT)]
+            val parsedDetalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
+            val effectiveDetalle = when {
+                parsedDetalle.isNotEmpty() -> parsedDetalle
+
+                mov.tipoMovimiento == TipoMovimiento.GASTO &&
+                    mov.modoReparto == cl.cuadracasa.app.domain.model.ModoReparto.PERSONAL &&
+                    payerIndex != null -> mapOf(activeMembers[payerIndex].email.trim() to 100.0)
+
+                else -> continue
+            }
+
+            val pagadoArr = pagadoByYear.getOrPut(year) { LongArray(memberCount) }
+            val correspondeArr = correspondeByYear.getOrPut(year) { DoubleArray(memberCount) }
+
+            if (payerIndex != null) {
+                pagadoArr[payerIndex] += mov.montoClp
+            }
+            for ((emailRaw, pct) in effectiveDetalle) {
+                val memberIdx = emailKeyToIndex[emailRaw.trim().lowercase(Locale.ROOT)] ?: continue
+                correspondeArr[memberIdx] += mov.montoClp.toDouble() * (pct / 100.0)
+            }
+        }
+
+        val allYearsKeys = (pagadoByYear.keys + correspondeByYear.keys).toSet()
         return candidateYearsDesc.firstOrNull { candidate ->
-            val remaining = yearsByMov
-                .filter { (_, year) -> year == null || year > candidate }
-                .map { (mov, _) -> mov }
-            val liquidacion = LiquidacionCalculator.calcular(integrantes, remaining)
-            liquidacion.saldos.all { abs(it.saldoNetoClp) <= BALANCE_TOLERANCE_CLP }
+            val remPagado = LongArray(memberCount)
+            val remCorresponde = DoubleArray(memberCount)
+            for (yearKey in allYearsKeys) {
+                if (yearKey == null || yearKey > candidate) {
+                    pagadoByYear[yearKey]?.let { arr ->
+                        for (i in 0 until memberCount) remPagado[i] += arr[i]
+                    }
+                    correspondeByYear[yearKey]?.let { arr ->
+                        for (i in 0 until memberCount) remCorresponde[i] += arr[i]
+                    }
+                }
+            }
+            (0 until memberCount).all { i ->
+                abs(remPagado[i] - remCorresponde[i].roundToLong()) <= BALANCE_TOLERANCE_CLP
+            }
         } ?: candidateYearsDesc.first()
     }
 

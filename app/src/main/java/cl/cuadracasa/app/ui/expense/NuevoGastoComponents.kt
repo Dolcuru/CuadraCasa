@@ -355,6 +355,9 @@ internal fun BankSuggestionBanner(
                     TextButton(
                         onClick = onDismiss,
                         enabled = !isSaving,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
@@ -381,6 +384,9 @@ internal fun BankSuggestionBanner(
                     TextButton(
                         onClick = onDismiss,
                         enabled = !isSaving,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text(stringResource(R.string.expense_bank_suggestion_dismiss))

@@ -653,4 +653,59 @@ class StatementImportTest {
         assertEquals(StatementSourceKind.CSV_GENERICO, csvRes.sourceKind)
         assertEquals(1, csvRes.movements.size)
     }
+
+    @Test
+    fun `csv con preambulo punto y coma, encabezado Fecha Movimiento y signo mas funciona`() {
+        val csv = """
+            Cartola Cuenta Corriente
+            Titular: Ana Demo
+            Fecha Movimiento;Glosa;Cargo;Abono
+            15/03/2026;LIDER EXPRESS;25.000;
+            16/03/2026;DEVOLUCIÓN COMPRA;;+$15.000
+        """.trimIndent()
+
+        val result = StatementParserRegistry.parse("cartola_banco.csv", csv)
+        assertEquals(StatementSourceKind.CSV_GENERICO, result.sourceKind)
+        assertEquals(2, result.movements.size)
+        assertEquals("LIDER EXPRESS", result.movements[0].descripcion)
+        assertEquals(25_000L, result.movements[0].montoClp)
+        assertEquals(TipoMovimiento.GASTO, result.movements[0].tipoMovimiento)
+        assertEquals("DEVOLUCIÓN COMPRA", result.movements[1].descripcion)
+        assertEquals(15_000L, result.movements[1].montoClp)
+        assertEquals(TipoMovimiento.INGRESO, result.movements[1].tipoMovimiento)
+    }
+
+    @Test
+    fun `cartola historica Itau resuelve cruce dic-ene y clasifica devolucion con tilde`() {
+        val hist = """
+            CARTOLA HISTÓRICA
+            Banco Itaú
+            Período: 20/12/2025 al 19/01/2026
+            28/12 1001 COMPRA JUMBO $12.000 $0 $88.000
+            05/01 1002 DEVOLUCIÓN COMERCIO $0 $5.000 $93.000
+        """.trimIndent()
+
+        val result = StatementParserRegistry.parse("Itau_Cartola.pdf", hist)
+        assertEquals("Banco Itaú", result.bankName)
+        assertEquals(2, result.movements.size)
+        assertEquals("2025-12-28", result.movements[0].fechaIso)
+        assertEquals("2026-01-05", result.movements[1].fechaIso)
+        assertEquals(TipoMovimiento.INGRESO, result.movements[1].tipoMovimiento)
+    }
+
+    @Test
+    fun `csv punto y coma con comas dentro de comillas detecta delimitador correcto`() {
+        val csv = """
+            Fecha;Descripción;Cargo;Abono
+            15/03/2026;"LIDER, PROVI, STGO, CHILE, LOCAL 12";25.000;
+            16/03/2026;"PANADERIA, CENTRO";4.500;
+        """.trimIndent()
+
+        val result = StatementParserRegistry.parse("cartola_comillas.csv", csv)
+        assertEquals(StatementSourceKind.CSV_GENERICO, result.sourceKind)
+        assertEquals(2, result.movements.size)
+        assertEquals("LIDER, PROVI, STGO, CHILE, LOCAL 12", result.movements[0].descripcion)
+        assertEquals(25_000L, result.movements[0].montoClp)
+        assertEquals(4_500L, result.movements[1].montoClp)
+    }
 }

@@ -16,9 +16,6 @@ object StatementParserRegistry {
         CsvStatementParser
     )
 
-    val supportedBanksSummary: String =
-        "Banco Itaú, BCI y Banco de Chile (PDF) y otros bancos vía CSV"
-
     fun parse(
         fileName: String,
         extractedText: String,

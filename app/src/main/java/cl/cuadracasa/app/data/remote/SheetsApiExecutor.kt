@@ -261,7 +261,7 @@ class SheetsApiExecutor @Inject constructor(
                 cause = cause
             )
 
-            429, 500, 502, 503 -> RetryableApiException(statusCode, msg, cause)
+            429, 500, 502, 503, 504 -> RetryableApiException(statusCode, msg, cause)
 
             else -> ApiHttpException(statusCode, msg, cause)
         }

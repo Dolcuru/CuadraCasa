@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -234,7 +235,7 @@ internal fun TwelveMonthHistoryCard(
 
                     historial.forEachIndexed { index, month ->
                         val slotLeft = index * slotWidth
-                        if (month.mesAnio == selectedMonth) {
+                        if (!isWholeYear && month.mesAnio == selectedMonth) {
                             drawRoundRect(
                                 color = highlightColor,
                                 topLeft = Offset(slotLeft + 1.dp.toPx(), 0f),
@@ -329,7 +330,8 @@ internal fun TwelveMonthHistoryCard(
                                 Text(
                                     text = month.shortLabel,
                                     maxLines = 1,
-                                    softWrap = false
+                                    softWrap = false,
+                                    modifier = Modifier.clearAndSetSemantics {}
                                 )
                             }
                         )

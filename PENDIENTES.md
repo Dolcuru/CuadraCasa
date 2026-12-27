@@ -1,6 +1,6 @@
 # CuadraCasa — Pendientes y Roadmap
 
-> Última actualización: 27 de diciembre de 2026 (lanzamiento **v2.5.3**, `versionCode = 25`).
+> Última actualización: 27 de diciembre de 2026 (lanzamiento **v2.6.0**, `versionCode = 26`).
 > Mantener este archivo actualizado al cerrar cada iteración; está referenciado desde [AGENTS.md](AGENTS.md).
 
 ---
@@ -74,3 +74,6 @@
   - [x] **Fase 2 — Onboarding y Modo Ejemplo:** `LoginScreen` (incl. `googleScopeDescriptionRes`), `CreateSpreadsheetScreen`, `LinkSpreadsheetScreen`, `DemoModeScreen` y `tools:locale="es"` + cantidades `many` en `<plurals>` de `strings.xml`.
   - [x] **Fase 3 — Flujo diario principal:** `NuevoGastoScreen`, `NuevoGastoComponents`, `RecurringExpensesSheet`, `DatosScreen`, `MovimientoEditorDialog` y `SaldosMovimientosScreen` (incl. `<plurals>` y `LocalResources`).
   - [x] **Fase 4 — Analítica, mantenimiento y ajustes:** `ResumenScreen`, `ResumenCharts`, `BalancePersonalScreen`, `PresupuestoScreen`, `CategoriasScreen`, `ImportarCartolaScreen`, `ConfiguracionScreen`, `ConfiguracionDialogs`, `ArchiveHistorySheet` y `LayoutCustomizationSheets` (todas las pantallas, diálogos y hojas Compose migradas; los mensajes dinámicos de ViewModels/catálogos internos se dejan en Kotlin hasta que se decida soporte multi-idioma).
+- [x] **Paletas de color personalizables + Auditoría integral Kotlin/Compose/Accesibilidad (`v2.6.0`):**
+  - 10 paletas de color curadas con vista previa en vivo en **Ajustes → Apariencia** (`AppThemeOption`, `AppearanceSection`, `Theme.kt`, `ThemePaletteTest`), modo claro/oscuro/sistema y verificación automática de contraste WCAG AA.
+  - Confiabilidad y rendimiento: propagación segura de ediciones offline en vuelo en `SyncMovimientosWorker`, transacciones Room atómicas en `RecurringExpenseRepository`, `ReplaceFileCorruptionHandler` en DataStore, OAuth/Drive Picker resistente a rotación, lectura de PDFs bancarios con permiso de propietario, parsers CLP/USD/CSV endurecidos (`ReceiptTextParser`, `BankNotificationParser`, `CsvStatementParser`, `ItauStatementParser`), cálculos derivados de `DatosViewModel`/`SaldosMovimientosViewModel` fuera del hilo principal (`combine(...).flowOn(defaultDispatcher)`), contraste WCAG AA en banners/botones, TalkBack limpio, `CenteredLoadingState` unificado y 222 tests unitarios + 14 instrumentados en `play`/`direct`.

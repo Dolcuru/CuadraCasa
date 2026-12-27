@@ -1,8 +1,13 @@
 package cl.cuadracasa.app.ui.data
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,7 +34,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -74,11 +79,14 @@ import cl.cuadracasa.app.domain.logic.ArchiveHistoryPlanner
 import cl.cuadracasa.app.domain.logic.ResumenCalculator
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.ui.balances.MovimientoFilter
+import cl.cuadracasa.app.ui.common.formatUserFacingError
+import cl.cuadracasa.app.ui.components.CenteredLoadingState
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.MovimientoCard
 import cl.cuadracasa.app.ui.settings.formatArchiveCount
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.rememberReducedMotionEnabled
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlinx.coroutines.launch
 
@@ -162,7 +170,10 @@ fun DatosScreen(
                         .setChooserTitle(resources.getString(R.string.datos_csv_chooser_title))
                         .startChooser()
                 }.onFailure { error ->
-                    val detail = error.message ?: resources.getString(R.string.datos_unknown_error)
+                    val detail = formatUserFacingError(
+                        error = error,
+                        fallback = resources.getString(R.string.datos_unknown_error)
+                    )
                     currentOnShowSnackbar(
                         resources.getString(R.string.datos_csv_share_error, detail)
                     )
@@ -242,7 +253,8 @@ fun DatosScreen(
 
     val pendingList = uiState.filteredPending
     val syncedList = uiState.filteredSynced
-    val isInitialLoading = uiState.isLoading &&
+    val isInitialLoading = !uiState.hasLoadedOnce &&
+        (uiState.isLoading || uiState.errorMessage == null) &&
         uiState.syncedMovimientos.isEmpty() &&
         uiState.pendingMovimientos.isEmpty()
     val exportCsvA11y = stringResource(R.string.datos_export_csv_a11y)
@@ -256,22 +268,7 @@ fun DatosScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         if (isInitialLoading) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    CircularProgressIndicator()
-                    Text(
-                        text = stringResource(R.string.datos_loading_records),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            CenteredLoadingState(message = stringResource(R.string.datos_loading_records))
         } else {
             AdaptiveContentContainer(maxWidth = 840.dp) {
                 LazyColumn(
@@ -327,7 +324,10 @@ fun DatosScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.datos_export_csv_label))
+                                    Text(
+                                        text = stringResource(R.string.datos_export_csv_label),
+                                        modifier = Modifier.clearAndSetSemantics {}
+                                    )
                                 }
                             }
                         }
@@ -741,7 +741,12 @@ private fun DatosFilterControls(
             }
         }
 
-        AnimatedVisibility(visible = expanded) {
+        val reducedMotion = rememberReducedMotionEnabled()
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+            exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+        ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,

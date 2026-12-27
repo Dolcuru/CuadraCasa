@@ -1,6 +1,8 @@
 package cl.cuadracasa.app.data.local
 
+import androidx.room.withTransaction
 import cl.cuadracasa.app.core.DateTimeUtils
+import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.local.db.RecurringExpenseDao
 import cl.cuadracasa.app.data.local.db.RecurringExpenseEntity
@@ -64,11 +66,13 @@ class RecurringExpenseRepository internal constructor(
     private val recurringExpenseDao: RecurringExpenseDao,
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val preferencesRepository: PreferencesRepository,
-    private val onEnqueueSync: () -> Unit
+    private val onEnqueueSync: () -> Unit,
+    private val database: CuadraCasaDatabase? = null
 ) {
 
     @Inject
     constructor(
+        database: CuadraCasaDatabase,
         recurringExpenseDao: RecurringExpenseDao,
         pendingMovimientoDao: PendingMovimientoDao,
         preferencesRepository: PreferencesRepository,
@@ -77,10 +81,14 @@ class RecurringExpenseRepository internal constructor(
         recurringExpenseDao = recurringExpenseDao,
         pendingMovimientoDao = pendingMovimientoDao,
         preferencesRepository = preferencesRepository,
-        onEnqueueSync = syncScheduler::enqueueSync
+        onEnqueueSync = syncScheduler::enqueueSync,
+        database = database
     )
 
     private val registerMutex = Mutex()
+
+    private suspend fun <T> runInTransaction(block: suspend () -> T): T =
+        database?.withTransaction { block() } ?: block()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeSummaryForActiveHousehold(
@@ -183,8 +191,10 @@ class RecurringExpenseRepository internal constructor(
                 e.message ?: "No se pudo registrar la cuenta fija."
             )
         }
-        pendingMovimientoDao.insert(pendingEntity)
-        recurringExpenseDao.markApplied(liveEntity.id, mesAnio)
+        runInTransaction {
+            pendingMovimientoDao.insert(pendingEntity)
+            recurringExpenseDao.markApplied(liveEntity.id, mesAnio)
+        }
         onEnqueueSync()
         RegisterRecurringOutcome.Registered(
             entityId = liveEntity.id,
@@ -194,13 +204,24 @@ class RecurringExpenseRepository internal constructor(
         )
     }
 
+    /**
+     * Revierte el registro rápido solo si el movimiento aún sigue pendiente localmente.
+     * Devuelve `false` si ya fue sincronizado a Google Sheets para evitar duplicar cobros.
+     */
     suspend fun undoRegister(
         entityId: String,
         previousAppliedMesAnio: String?,
         pendingUuid: String
-    ) {
-        pendingMovimientoDao.deleteByUuid(pendingUuid)
-        recurringExpenseDao.markApplied(entityId, previousAppliedMesAnio)
+    ): Boolean = registerMutex.withLock {
+        runInTransaction {
+            val deleted = pendingMovimientoDao.deleteByUuid(pendingUuid)
+            if (deleted > 0) {
+                recurringExpenseDao.markApplied(entityId, previousAppliedMesAnio)
+                true
+            } else {
+                false
+            }
+        }
     }
 
     suspend fun registerAllDue(
@@ -234,9 +255,12 @@ class RecurringExpenseRepository internal constructor(
             }.getOrNull()
         }
         if (builtPairs.isEmpty()) return@withLock RegisterAllDueOutcome.NothingToRegister
-        pendingMovimientoDao.insertAll(builtPairs.map { it.second })
-        builtPairs.forEach { (entity, _) ->
-            recurringExpenseDao.markApplied(entity.id, mesAnio)
+        runInTransaction {
+            pendingMovimientoDao.insertAll(builtPairs.map { it.second })
+            recurringExpenseDao.markAppliedBatch(
+                ids = builtPairs.map { it.first.id },
+                mesAnio = mesAnio
+            )
         }
         onEnqueueSync()
         RegisterAllDueOutcome.Registered(count = builtPairs.size)

@@ -3,7 +3,6 @@ package cl.cuadracasa.app.ui.balances
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,6 +69,7 @@ import cl.cuadracasa.app.domain.logic.SettlementShareFormatter
 import cl.cuadracasa.app.domain.model.SaldosSection
 import cl.cuadracasa.app.domain.model.SectionLayout
 import cl.cuadracasa.app.domain.model.TransferenciaSugerida
+import cl.cuadracasa.app.ui.components.CenteredLoadingState
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.MovimientoCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
@@ -297,22 +297,7 @@ fun SaldosMovimientosScreen(
         val showMovements = SaldosSection.MOVIMIENTOS in visibleSections
 
         if (isInitialLoading) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    CircularProgressIndicator()
-                    Text(
-                        text = stringResource(R.string.saldos_loading),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            CenteredLoadingState(message = stringResource(R.string.saldos_loading))
         } else if (isExpanded && showMovements && settlementVisible.isNotEmpty()) {
             val movementsFirst = visibleSections.first() == SaldosSection.MOVIMIENTOS
             AdaptiveContentContainer(maxWidth = 1200.dp) {

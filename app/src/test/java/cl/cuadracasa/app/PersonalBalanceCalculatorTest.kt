@@ -220,6 +220,56 @@ class PersonalBalanceCalculatorTest {
         assertEquals(120_000L, feb2026.totalSalidasClp)
     }
 
+    @Test
+    fun calcular_handlesMalformedDatesInvalidSelectedMonthAndMixedCaseCategories() {
+        val malformed = mov(
+            id = "m-bad",
+            fecha = "15/01/2026",
+            pagadoPor = "ana@hogar.cl",
+            categoria = "Supermercado",
+            montoClp = 10_000L,
+            modoReparto = ModoReparto.PERSONAL,
+            detalle = """{"ana@hogar.cl":100.0}""",
+            tipo = TipoMovimiento.GASTO
+        ).copy(mesAnio = "")
+        val m1 = mov(
+            id = "m1",
+            fecha = "2026-03-01",
+            pagadoPor = "ana@hogar.cl",
+            categoria = "Supermercado",
+            montoClp = 30_000L,
+            modoReparto = ModoReparto.PERSONAL,
+            detalle = """{"ana@hogar.cl":100.0}""",
+            tipo = TipoMovimiento.GASTO
+        )
+        val m2 = mov(
+            id = "m2",
+            fecha = "2026-03-05",
+            pagadoPor = "ana@hogar.cl",
+            categoria = "supermercado",
+            montoClp = 20_000L,
+            modoReparto = ModoReparto.PERSONAL,
+            detalle = """{"ana@hogar.cl":100.0}""",
+            tipo = TipoMovimiento.GASTO
+        )
+
+        val result = PersonalBalanceCalculator.calcular(
+            movimientos = listOf(malformed, m1, m2),
+            integrantes = listOf(Integrante("ana@hogar.cl", "Ana")),
+            personEmail = "ana@hogar.cl",
+            selectedYear = 2026,
+            selectedMonth = "2026-13",
+            wholeYear = false
+        )
+
+        assertTrue(result.isWholeYear)
+        assertEquals("2026", result.periodKey)
+        assertEquals(1, result.categoriasPagado.size)
+        assertEquals(50_000L, result.categoriasPagado.first().gastadoClp)
+        assertEquals(1, result.categoriasGastoReal.size)
+        assertEquals(50_000L, result.categoriasGastoReal.first().gastadoClp)
+    }
+
     private fun mov(
         id: String,
         fecha: String,

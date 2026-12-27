@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,6 +71,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -208,35 +212,41 @@ internal fun BoletaStepContent(
 
     // Comercio / título + fecha
     val stackTitleAndDate = LocalDensity.current.fontScale >= 1.35f
+    val titleField: @Composable (Modifier) -> Unit = { fieldModifier ->
+        OutlinedTextField(
+            value = uiState.draft.titulo,
+            onValueChange = onTitleChanged,
+            label = { Text(stringResource(R.string.split_title_label)) },
+            placeholder = { Text(stringResource(R.string.split_title_placeholder)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = ImeAction.Done
+            ),
+            modifier = fieldModifier
+        )
+    }
+    val dateChip: @Composable () -> Unit = {
+        AssistChip(
+            onClick = onOpenDatePicker,
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Default.DateRange,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            },
+            label = { Text(uiState.draft.fechaIso) },
+            modifier = Modifier.heightIn(min = 48.dp)
+        )
+    }
     if (stackTitleAndDate) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedTextField(
-                value = uiState.draft.titulo,
-                onValueChange = onTitleChanged,
-                label = { Text(stringResource(R.string.split_title_label)) },
-                placeholder = { Text(stringResource(R.string.split_title_placeholder)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Done
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-            AssistChip(
-                onClick = onOpenDatePicker,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.DateRange,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                label = { Text(uiState.draft.fechaIso) },
-                modifier = Modifier.heightIn(min = 48.dp)
-            )
+            titleField(Modifier.fillMaxWidth())
+            dateChip()
         }
     } else {
         Row(
@@ -244,30 +254,8 @@ internal fun BoletaStepContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedTextField(
-                value = uiState.draft.titulo,
-                onValueChange = onTitleChanged,
-                label = { Text(stringResource(R.string.split_title_label)) },
-                placeholder = { Text(stringResource(R.string.split_title_placeholder)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Done
-                ),
-                modifier = Modifier.weight(1f)
-            )
-            AssistChip(
-                onClick = onOpenDatePicker,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.DateRange,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                label = { Text(uiState.draft.fechaIso) },
-                modifier = Modifier.heightIn(min = 48.dp)
-            )
+            titleField(Modifier.weight(1f))
+            dateChip()
         }
     }
 
@@ -429,7 +417,7 @@ internal fun BoletaStepContent(
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(
                     containerColor = semantic.warningContainer,
-                    contentColor = semantic.warning
+                    contentColor = semantic.onWarningContainer
                 ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -463,6 +451,9 @@ internal fun BoletaStepContent(
                         }
                         TextButton(
                             onClick = onDismissScannedDiff,
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = semantic.onWarningContainer
+                            ),
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text(stringResource(R.string.split_scanned_diff_ignore))
@@ -794,6 +785,10 @@ internal fun RepartoStepContent(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             uiState.draft.participants.forEach { participant ->
+                val removeA11y = stringResource(
+                    R.string.split_participant_remove_a11y,
+                    participant.nombre
+                )
                 InputChip(
                     selected = false,
                     onClick = { onRemoveParticipant(participant.id) },
@@ -801,13 +796,11 @@ internal fun RepartoStepContent(
                     trailingIcon = {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(
-                                R.string.split_participant_remove_a11y,
-                                participant.nombre
-                            ),
+                            contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
-                    }
+                    },
+                    modifier = Modifier.semantics { onClick(label = removeA11y, action = null) }
                 )
             }
         }
@@ -898,7 +891,7 @@ internal fun RepartoStepContent(
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(
                     containerColor = semantic.warningContainer,
-                    contentColor = semantic.warning
+                    contentColor = semantic.onWarningContainer
                 ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -1175,6 +1168,14 @@ internal fun CobroStepContent(
 
                     if (!isPayer && share.totalClp > 0L) {
                         val paid = share.participant.isPagado
+                        val togglePaidA11y = stringResource(
+                            if (paid) {
+                                R.string.split_summary_mark_unpaid_a11y
+                            } else {
+                                R.string.split_summary_mark_paid_a11y
+                            },
+                            share.participant.nombre
+                        )
                         FilterChip(
                             selected = paid,
                             onClick = { onTogglePaid(share.participant.id) },
@@ -1185,21 +1186,16 @@ internal fun CobroStepContent(
                                     } else {
                                         CuadraCasaIcons.RadioButtonUnchecked
                                     },
-                                    contentDescription = stringResource(
-                                        if (paid) {
-                                            R.string.split_summary_mark_unpaid_a11y
-                                        } else {
-                                            R.string.split_summary_mark_paid_a11y
-                                        },
-                                        share.participant.nombre
-                                    ),
+                                    contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
                             },
                             label = {
                                 Text(stringResource(R.string.split_summary_paid_badge))
                             },
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics { onClick(label = togglePaidA11y, action = null) }
                         )
                     }
                 }
@@ -1394,6 +1390,7 @@ internal fun CobroStepContent(
         ) {
             Button(
                 onClick = onShare,
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -1408,6 +1405,7 @@ internal fun CobroStepContent(
             }
             OutlinedButton(
                 onClick = onCopy,
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -1428,6 +1426,7 @@ internal fun CobroStepContent(
         ) {
             OutlinedButton(
                 onClick = onCopy,
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
@@ -1446,6 +1445,7 @@ internal fun CobroStepContent(
             }
             Button(
                 onClick = onShare,
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
@@ -1467,6 +1467,7 @@ internal fun CobroStepContent(
 
     OutlinedButton(
         onClick = onLoadInRegistrar,
+        shape = MaterialTheme.shapes.medium,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
@@ -1500,6 +1501,7 @@ internal fun BillSplitItemEditorDialog(
     val parsedQty = qtyText.toIntOrNull()?.coerceIn(1, 30) ?: 1
     val parsedPrice = priceText.toLongOrNull() ?: 0L
     val canSave = nombre.trim().isNotBlank() && parsedPrice > 0L
+    val stackQtyAndPrice = LocalDensity.current.fontScale >= 1.35f
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1515,7 +1517,37 @@ internal fun BillSplitItemEditorDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val qtyField: @Composable (Modifier) -> Unit = { fieldModifier ->
+                OutlinedTextField(
+                    value = qtyText,
+                    onValueChange = { raw -> qtyText = raw.filter { it.isDigit() }.take(2) },
+                    label = { Text(stringResource(R.string.split_item_qty_label)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Next
+                    ),
+                    modifier = fieldModifier
+                )
+            }
+            val priceField: @Composable (Modifier) -> Unit = { fieldModifier ->
+                AmountOutlinedTextField(
+                    value = priceText,
+                    onValueChange = { priceText = DividirCuentaViewModel.sanitizeDigits(it) },
+                    label = stringResource(R.string.split_item_price_label),
+                    formatClp = true,
+                    inputFilter = DividirCuentaViewModel::sanitizeDigits,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    modifier = fieldModifier
+                )
+            }
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = nombre,
                     onValueChange = { nombre = it },
@@ -1528,30 +1560,14 @@ internal fun BillSplitItemEditorDialog(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = qtyText,
-                        onValueChange = { raw -> qtyText = raw.filter { it.isDigit() }.take(2) },
-                        label = { Text(stringResource(R.string.split_item_qty_label)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
-                            imeAction = ImeAction.Next
-                        ),
-                        modifier = Modifier.weight(0.35f)
-                    )
-                    AmountOutlinedTextField(
-                        value = priceText,
-                        onValueChange = { priceText = DividirCuentaViewModel.sanitizeDigits(it) },
-                        label = stringResource(R.string.split_item_price_label),
-                        formatClp = true,
-                        inputFilter = DividirCuentaViewModel::sanitizeDigits,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
-                            imeAction = ImeAction.Done
-                        ),
-                        modifier = Modifier.weight(0.65f)
-                    )
+                if (stackQtyAndPrice) {
+                    qtyField(Modifier.fillMaxWidth())
+                    priceField(Modifier.fillMaxWidth())
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        qtyField(Modifier.weight(0.35f))
+                        priceField(Modifier.weight(0.65f))
+                    }
                 }
             }
         },
@@ -1588,6 +1604,7 @@ internal fun BillSplitPrefillScopeSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),

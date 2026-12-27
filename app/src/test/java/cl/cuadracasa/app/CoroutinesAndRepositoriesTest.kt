@@ -8,12 +8,15 @@ import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import cl.cuadracasa.app.core.runCatchingCancellable
 import cl.cuadracasa.app.core.runCatchingNonFatal
+import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.RecurringExpenseRepository
 import cl.cuadracasa.app.data.local.RegisterAllDueOutcome
 import cl.cuadracasa.app.data.local.RegisterRecurringOutcome
 import cl.cuadracasa.app.data.local.SaveRecurringOutcome
+import cl.cuadracasa.app.data.local.SyncStatus
+import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.ThemeMode
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
@@ -31,6 +34,7 @@ import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
+import cl.cuadracasa.app.ui.onboarding.AuthResolutionQueue
 import cl.cuadracasa.app.ui.settings.ArchiveHistoryCoordinator
 import cl.cuadracasa.app.widget.CuadraCasaWidgetPrefsKeys
 import cl.cuadracasa.app.widget.CuadraCasaWidgetSnapshot
@@ -398,13 +402,36 @@ class CoroutinesAndRepositoriesTest {
         assertEquals(1, pendingDao.countPending())
         assertEquals(1, syncCalls)
 
-        repo.undoRegister(
-            entityId = registered.entityId,
-            previousAppliedMesAnio = registered.previousAppliedMesAnio,
-            pendingUuid = registered.pendingUuid
+        assertTrue(
+            repo.undoRegister(
+                entityId = registered.entityId,
+                previousAppliedMesAnio = registered.previousAppliedMesAnio,
+                pendingUuid = registered.pendingUuid
+            )
         )
         assertEquals(0, pendingDao.countPending())
         assertNull(recurringDao.getByHousehold("sheet-casa-1").single().lastAppliedMesAnio)
+
+        // Si el movimiento ya se sincronizó (no está en pendingDao), undoRegister NO revierte lastApplied
+        val second = repo.registerNow(
+            item = evaluated,
+            integrantes = integrantes,
+            userEmail = "ana@example.com",
+            today = today
+        ) as RegisterRecurringOutcome.Registered
+        pendingDao.deleteByUuid(second.pendingUuid)
+        assertFalse(
+            repo.undoRegister(
+                entityId = second.entityId,
+                previousAppliedMesAnio = second.previousAppliedMesAnio,
+                pendingUuid = second.pendingUuid
+            )
+        )
+        assertEquals(
+            "2026-12",
+            recurringDao.getByHousehold("sheet-casa-1").single().lastAppliedMesAnio
+        )
+        recurringDao.markApplied(second.entityId, null)
 
         // Omitir + deshacer omisión
         val skipped = repo.skipForMonth(evaluated, today = today)
@@ -482,6 +509,57 @@ class CoroutinesAndRepositoriesTest {
         )
     }
 
+    @Test
+    fun syncStatusRepository_recoversFromIoExceptionAndClearSessionRemovesSensitivePrefs() =
+        runTest {
+            val failingStore = object : DataStore<Preferences> {
+                override val data: Flow<Preferences> = flow {
+                    throw IOException("corrupted prefs")
+                }
+
+                override suspend fun updateData(
+                    transform: suspend (t: Preferences) -> Preferences
+                ): Preferences = emptyPreferences()
+            }
+            val syncRepo = SyncStatusRepository(failingStore)
+            assertEquals(SyncStatus.INACTIVO, syncRepo.syncStatus.first())
+
+            val store = InMemoryPreferencesDataStore()
+            val prefsRepo = PreferencesRepository(store)
+            prefsRepo.saveSpreadsheetId("sheet-a", householdName = "Casa A")
+            prefsRepo.saveCachedMembers(listOf(Integrante("ana@hogar.cl", "Ana")))
+            prefsRepo.setBankNotificationEnabled("itau", true)
+            prefsRepo.saveBillSplitTransferInfo("Cuenta RUT 12.345.678-9")
+
+            // Cambiar de hogar limpia la caché de integrantes del hogar previo
+            prefsRepo.saveSpreadsheetId("sheet-b", householdName = "Casa B")
+            assertTrue(prefsRepo.getCachedMembers().isEmpty())
+
+            // Cerrar sesión limpia notificaciones bancarias y datos de transferencia PII
+            prefsRepo.clearSession()
+            assertTrue(prefsRepo.getEnabledBankNotificationIds().isEmpty())
+            assertEquals("", prefsRepo.billSplitTransferInfoFlow.first())
+        }
+
+    @Test
+    fun authResolutionQueue_keepsDriveCallbacksPendingAfterBasicSignIn() {
+        val queue = AuthResolutionQueue()
+        val basicResults = mutableListOf<Boolean>()
+        val driveResults = mutableListOf<Boolean>()
+
+        assertTrue(queue.beginIfIdle(AuthScopeMode.BASIC_SIGN_IN) { basicResults += it })
+        queue.enqueue(AuthScopeMode.DRIVE_FILE) { driveResults += it }
+
+        val needsFollowUpDrive = queue.consumeForGrantedMode(AuthScopeMode.BASIC_SIGN_IN)
+        assertTrue(needsFollowUpDrive)
+        assertEquals(listOf(true), basicResults)
+        assertTrue(driveResults.isEmpty())
+
+        val remainingAfterDrive = queue.consumeForGrantedMode(AuthScopeMode.DRIVE_FILE)
+        assertFalse(remainingAfterDrive)
+        assertEquals(listOf(true), driveResults)
+    }
+
     private class InMemoryPreferencesDataStore : DataStore<Preferences> {
         private val state = MutableStateFlow<Preferences>(mutablePreferencesOf())
         override val data: Flow<Preferences> = state
@@ -517,6 +595,13 @@ class CoroutinesAndRepositoriesTest {
         override suspend fun markApplied(id: String, mesAnio: String?) {
             itemsFlow.value = itemsFlow.value.map {
                 if (it.id == id) it.copy(lastAppliedMesAnio = mesAnio) else it
+            }
+        }
+
+        override suspend fun markAppliedBatch(ids: List<String>, mesAnio: String) {
+            val idSet = ids.toSet()
+            itemsFlow.value = itemsFlow.value.map {
+                if (it.id in idSet) it.copy(lastAppliedMesAnio = mesAnio) else it
             }
         }
 
@@ -569,6 +654,43 @@ class CoroutinesAndRepositoriesTest {
             tipoMovimiento: String
         ): Int = 0
 
+        override suspend fun getByUuid(idUuid: String): PendingMovimientoEntity? =
+            itemsFlow.value.firstOrNull { it.idUuid == idUuid }
+
+        override suspend fun deleteIfUnchanged(
+            idUuid: String,
+            fecha: String,
+            mesAnio: String,
+            pagadoPor: String,
+            categoria: String,
+            descripcion: String,
+            moneda: String,
+            montoOriginal: Double,
+            tipoCambio: Double,
+            montoClp: Long,
+            modoReparto: String,
+            detalleRepartoJson: String,
+            tipoMovimiento: String
+        ): Int {
+            val before = itemsFlow.value.size
+            itemsFlow.value = itemsFlow.value.filterNot {
+                it.idUuid == idUuid &&
+                    it.fecha == fecha &&
+                    it.mesAnio == mesAnio &&
+                    it.pagadoPor == pagadoPor &&
+                    it.categoria == categoria &&
+                    it.descripcion == descripcion &&
+                    it.moneda == moneda &&
+                    it.montoOriginal == montoOriginal &&
+                    it.tipoCambio == tipoCambio &&
+                    it.montoClp == montoClp &&
+                    it.modoReparto == modoReparto &&
+                    it.detalleRepartoJson == detalleRepartoJson &&
+                    it.tipoMovimiento == tipoMovimiento
+            }
+            return before - itemsFlow.value.size
+        }
+
         override suspend fun deleteByUuids(uuids: List<String>) {
             val toDelete = uuids.toSet()
             itemsFlow.value = itemsFlow.value.filterNot { it.idUuid in toDelete }
@@ -593,8 +715,10 @@ class CoroutinesAndRepositoriesTest {
             tipoMovimiento: String
         ): Int = 0
 
-        override suspend fun deleteByUuid(idUuid: String) {
+        override suspend fun deleteByUuid(idUuid: String): Int {
+            val before = itemsFlow.value.size
             itemsFlow.value = itemsFlow.value.filterNot { it.idUuid == idUuid }
+            return before - itemsFlow.value.size
         }
 
         override suspend fun deleteAll() {

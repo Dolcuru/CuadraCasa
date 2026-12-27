@@ -2,7 +2,6 @@ package cl.cuadracasa.app.ui.settings
 
 import android.content.ClipData
 import android.content.Intent
-import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -38,9 +37,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,12 +79,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
-import cl.cuadracasa.app.data.local.ThemeMode
 import cl.cuadracasa.app.data.notifications.BankNotificationAccessHelper
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.SupportedBank
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.SignOutConfirmDialog
+import cl.cuadracasa.app.ui.onboarding.DrivePickerResult
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import kotlinx.coroutines.launch
@@ -99,10 +95,9 @@ fun ConfiguracionScreen(
     spreadsheetId: String? = null,
     onOpenSpreadsheet: (String) -> Unit = {},
     onShowSnackbar: (String) -> Unit,
-    onPickDriveSpreadsheet: (
-        preselectedFileId: String?,
-        onPicked: (spreadsheetId: String) -> Unit
-    ) -> Unit = { _, _ -> },
+    onPickDriveSpreadsheet: (preselectedFileId: String?) -> Long? = { null },
+    drivePickerResult: DrivePickerResult? = null,
+    onConsumeDrivePickerResult: (Long) -> Unit = {},
     onSignOut: () -> Unit,
     onResetAllDataCompleted: () -> Unit,
     viewModel: ConfiguracionViewModel = hiltViewModel()
@@ -279,6 +274,8 @@ fun ConfiguracionScreen(
         LinkHouseholdDialog(
             onDismiss = { showLinkHouseholdDialog = false },
             onPickDriveSpreadsheet = onPickDriveSpreadsheet,
+            drivePickerResult = drivePickerResult,
+            onConsumeDrivePickerResult = onConsumeDrivePickerResult,
             onConfirm = { nombre, pickedSpreadsheetId ->
                 showLinkHouseholdDialog = false
                 viewModel.linkNewHousehold(
@@ -538,103 +535,14 @@ fun ConfiguracionScreen(
                     )
                 }
 
-                // Sección 1: Tema (Claro / Oscuro / Sistema) + Dynamic Color en Android 12+
+                // Sección 1: Apariencia y Tema (brillo + catálogo de 10 paletas)
                 item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.settings_appearance_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.semantics { heading() }
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_appearance_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                ThemeMode.entries.forEachIndexed { index, mode ->
-                                    val icon = when (mode) {
-                                        ThemeMode.SYSTEM -> CuadraCasaIcons.BrightnessAuto
-                                        ThemeMode.LIGHT -> CuadraCasaIcons.LightMode
-                                        ThemeMode.DARK -> CuadraCasaIcons.DarkMode
-                                    }
-                                    SegmentedButton(
-                                        selected = uiState.themeMode == mode,
-                                        onClick = { viewModel.onThemeModeSelected(mode) },
-                                        shape = SegmentedButtonDefaults.itemShape(
-                                            index = index,
-                                            count = ThemeMode.entries.size
-                                        ),
-                                        icon = {
-                                            Icon(
-                                                imageVector = icon,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    ) {
-                                        Text(
-                                            text = mode.label,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                HorizontalDivider()
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(MaterialTheme.shapes.small)
-                                        .toggleable(
-                                            value = uiState.dynamicColor,
-                                            role = Role.Switch,
-                                            onValueChange = viewModel::onDynamicColorChanged
-                                        )
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(
-                                                R.string.settings_dynamic_color_title
-                                            ),
-                                            style = MaterialTheme.typography.bodyLarge
-                                        )
-                                        Text(
-                                            text = stringResource(
-                                                R.string.settings_dynamic_color_subtitle
-                                            ),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Switch(
-                                        checked = uiState.dynamicColor,
-                                        onCheckedChange = null,
-                                        modifier = Modifier.clearAndSetSemantics {}
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    AppearanceAndThemeCard(
+                        themeMode = uiState.themeMode,
+                        selectedTheme = uiState.appTheme,
+                        onThemeModeSelected = viewModel::onThemeModeSelected,
+                        onThemeSelected = viewModel::onAppThemeSelected
+                    )
                 }
 
                 // Sección 1a: Personalización de pestañas, pantalla inicial y orden de bloques

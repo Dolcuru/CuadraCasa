@@ -2,7 +2,6 @@ package cl.cuadracasa.app.ui.budget
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -67,6 +66,7 @@ import cl.cuadracasa.app.domain.model.PresupuestoItem
 import cl.cuadracasa.app.domain.model.PresupuestoSection
 import cl.cuadracasa.app.domain.model.SectionLayout
 import cl.cuadracasa.app.ui.common.AmountOutlinedTextField
+import cl.cuadracasa.app.ui.components.CenteredLoadingState
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
@@ -223,22 +223,9 @@ fun PresupuestoScreen(
     ) {
         val visibleSections = sectionLayout.visibleSections
         if (isInitialLoading) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    CircularProgressIndicator()
-                    Text(
-                        text = stringResource(R.string.budget_loading_month, selectedMonthLabel),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            CenteredLoadingState(
+                message = stringResource(R.string.budget_loading_month, selectedMonthLabel)
+            )
         } else if (isExpanded && visibleSections.size == 2) {
             val categoriesFirst = visibleSections.first() == PresupuestoSection.CATEGORIAS
             AdaptiveContentContainer(maxWidth = 1200.dp) {

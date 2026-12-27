@@ -15,6 +15,7 @@ import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import androidx.core.net.toUri
+import cl.cuadracasa.app.di.ApplicationScope
 import cl.cuadracasa.app.di.IoDispatcher
 import cl.cuadracasa.app.domain.logic.ParsedReceipt
 import cl.cuadracasa.app.domain.logic.ReceiptItemsParser
@@ -28,10 +29,12 @@ import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -43,7 +46,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -61,7 +63,8 @@ data class ReceiptItemsScanResult(val parsed: ParsedReceiptDetailed, val shareab
 @Singleton
 class ReceiptImageAnalyzer @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    @param:ApplicationScope private val applicationScope: CoroutineScope
 ) {
 
     suspend fun analyze(imageUri: Uri, availableCategories: List<String>): ParsedReceipt? =
@@ -103,7 +106,7 @@ class ReceiptImageAnalyzer @Inject constructor(
     fun deleteShareableImageAsync(uriString: String?) {
         val raw = uriString?.trim().orEmpty()
         if (raw.isBlank()) return
-        CoroutineScope(SupervisorJob() + ioDispatcher).launch {
+        applicationScope.launch(ioDispatcher) {
             deleteShareableImage(raw)
         }
     }
@@ -169,11 +172,24 @@ class ReceiptImageAnalyzer @Inject constructor(
         }
     }
 
-    private suspend fun analyzePdfItems(pdfUri: Uri): ReceiptItemsScanResult? {
+    private data class PdfOcrExtraction(
+        val combinedText: String,
+        val firstPageFallbackBitmap: Bitmap?
+    )
+
+    private suspend fun <T> withExtractedPdf(
+        pdfUri: Uri,
+        tempPrefix: String,
+        consume: suspend (PdfOcrExtraction) -> T?
+    ): T? {
         var tempPdfFile: File? = null
         var pfd: ParcelFileDescriptor? = null
         var renderer: PdfRenderer? = null
-        try {
+        var firstPageFallbackBitmap: Bitmap? = null
+        val recognizer = runCatching {
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        }.getOrNull()
+        return try {
             val directPfd = runCatching {
                 context.contentResolver.openFileDescriptor(pdfUri, "r")
             }.getOrNull()
@@ -188,7 +204,7 @@ class ReceiptImageAnalyzer @Inject constructor(
             }
 
             if (renderer == null) {
-                tempPdfFile = copyUriToTempFile(pdfUri, prefix = "pdf_items_", extension = ".pdf")
+                tempPdfFile = copyUriToTempFile(pdfUri, prefix = tempPrefix, extension = ".pdf")
                     ?: return null
                 pfd = runCatching {
                     ParcelFileDescriptor.open(tempPdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -200,153 +216,88 @@ class ReceiptImageAnalyzer @Inject constructor(
             if (pageCount <= 0) return null
 
             val extractedPages = mutableListOf<String>()
-            var firstPageFallbackBitmap: Bitmap? = null
-            try {
-                for (pageIndex in 0 until pageCount) {
-                    val bitmap = renderPdfPage(renderer, pageIndex) ?: continue
-                    try {
-                        val pageText = recognizeBitmapText(bitmap)
-                        if (!pageText.isNullOrBlank()) {
-                            extractedPages += pageText
-                        }
-                        if (pageIndex == 0) {
-                            firstPageFallbackBitmap = scaleBitmapForGemini(bitmap)
-                        }
-                    } finally {
-                        if (!bitmap.isRecycled) {
-                            bitmap.recycle()
-                        }
+            for (pageIndex in 0 until pageCount) {
+                val bitmap = renderPdfPage(renderer, pageIndex) ?: continue
+                try {
+                    val pageText = recognizer?.let { recognizeBitmapText(bitmap, it) }
+                    if (!pageText.isNullOrBlank()) {
+                        extractedPages += pageText
                     }
-                }
-
-                val combinedText = extractedPages.joinToString("\n")
-                val ocrParsed = combinedText
-                    .takeIf { it.isNotBlank() }
-                    ?.let(ReceiptItemsParser::parseOcrItemsText)
-                val parsed = if (ocrParsed != null &&
-                    ReceiptItemsParser.isReconciledWithTotal(ocrParsed)
-                ) {
-                    ocrParsed
-                } else {
-                    val fallbackBitmap = firstPageFallbackBitmap
-                    val geminiParsed = if (fallbackBitmap != null) {
-                        tryGeminiNanoItems(fallbackBitmap)
-                    } else {
-                        null
+                    if (pageIndex == 0) {
+                        firstPageFallbackBitmap = scaleBitmapForGemini(bitmap)
                     }
-                    ReceiptItemsParser.chooseBestResult(
-                        primary = ocrParsed,
-                        secondary = geminiParsed
-                    )
-                } ?: return null
-
-                val shareUri = firstPageFallbackBitmap?.let(::saveShareableReceiptBitmap)
-                return ReceiptItemsScanResult(parsed = parsed, shareableImageUri = shareUri)
-            } finally {
-                if (firstPageFallbackBitmap != null && !firstPageFallbackBitmap.isRecycled) {
-                    firstPageFallbackBitmap.recycle()
+                } finally {
+                    if (!bitmap.isRecycled) {
+                        bitmap.recycle()
+                    }
                 }
             }
+
+            consume(
+                PdfOcrExtraction(
+                    combinedText = extractedPages.joinToString("\n"),
+                    firstPageFallbackBitmap = firstPageFallbackBitmap
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return null
+            null
         } finally {
+            if (firstPageFallbackBitmap != null && !firstPageFallbackBitmap.isRecycled) {
+                firstPageFallbackBitmap.recycle()
+            }
+            runCatching { recognizer?.close() }
             runCatching { renderer?.close() }
             runCatching { pfd?.close() }
             runCatching { tempPdfFile?.delete() }
         }
     }
 
+    private suspend fun analyzePdfItems(pdfUri: Uri): ReceiptItemsScanResult? =
+        withExtractedPdf(pdfUri = pdfUri, tempPrefix = "pdf_items_") { extracted ->
+            val ocrParsed = extracted.combinedText
+                .takeIf { it.isNotBlank() }
+                ?.let(ReceiptItemsParser::parseOcrItemsText)
+            val parsed = if (ocrParsed != null &&
+                ReceiptItemsParser.isReconciledWithTotal(ocrParsed)
+            ) {
+                ocrParsed
+            } else {
+                val geminiParsed = extracted.firstPageFallbackBitmap?.let {
+                    tryGeminiNanoItems(it)
+                }
+                ReceiptItemsParser.chooseBestResult(
+                    primary = ocrParsed,
+                    secondary = geminiParsed
+                )
+            } ?: return@withExtractedPdf null
+
+            val shareUri = extracted.firstPageFallbackBitmap?.let(::saveShareableReceiptBitmap)
+            ReceiptItemsScanResult(parsed = parsed, shareableImageUri = shareUri)
+        }
+
     private fun saveShareableReceiptBitmap(bitmap: Bitmap): Uri? = runCatching {
         val dir = File(context.cacheDir, RECEIPTS_CACHE_DIR).apply { mkdirs() }
         cleanupStaleTempFiles(dir)
-        val outFile = File(dir, "share_${System.currentTimeMillis()}.jpg")
+        val outFile = File(dir, "share_${UUID.randomUUID()}.jpg")
         FileOutputStream(outFile).use { stream ->
             bitmap.compress(Bitmap.CompressFormat.JPEG, SHARE_JPEG_QUALITY, stream)
         }
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
     }.getOrNull()
 
-    private suspend fun analyzePdf(pdfUri: Uri, availableCategories: List<String>): ParsedReceipt? {
-        var tempPdfFile: File? = null
-        var pfd: ParcelFileDescriptor? = null
-        var renderer: PdfRenderer? = null
-        try {
-            val directPfd = runCatching {
-                context.contentResolver.openFileDescriptor(pdfUri, "r")
-            }.getOrNull()
-            if (directPfd != null) {
-                val directRenderer = runCatching { PdfRenderer(directPfd) }.getOrNull()
-                if (directRenderer != null) {
-                    pfd = directPfd
-                    renderer = directRenderer
-                } else {
-                    runCatching { directPfd.close() }
-                }
+    private suspend fun analyzePdf(pdfUri: Uri, availableCategories: List<String>): ParsedReceipt? =
+        withExtractedPdf(pdfUri = pdfUri, tempPrefix = "pdf_work_") { extracted ->
+            if (extracted.combinedText.isNotBlank()) {
+                val ocrParsed = ReceiptTextParser.parseOcrText(
+                    extracted.combinedText,
+                    availableCategories
+                )
+                if (ocrParsed != null) return@withExtractedPdf ocrParsed
             }
-
-            if (renderer == null) {
-                tempPdfFile = copyUriToTempFile(pdfUri, prefix = "pdf_work_", extension = ".pdf")
-                    ?: return null
-                pfd = runCatching {
-                    ParcelFileDescriptor.open(tempPdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
-                }.getOrNull() ?: return null
-                renderer = runCatching { PdfRenderer(pfd) }.getOrNull() ?: return null
-            }
-
-            val pageCount = min(renderer.pageCount, MAX_PDF_PAGES)
-            if (pageCount <= 0) return null
-
-            val extractedPages = mutableListOf<String>()
-            var firstPageFallbackBitmap: Bitmap? = null
-            try {
-                for (pageIndex in 0 until pageCount) {
-                    val bitmap = renderPdfPage(renderer, pageIndex) ?: continue
-                    try {
-                        val pageText = recognizeBitmapText(bitmap)
-                        if (!pageText.isNullOrBlank()) {
-                            extractedPages += pageText
-                        }
-                        if (pageIndex == 0) {
-                            firstPageFallbackBitmap = scaleBitmapForGemini(bitmap)
-                        }
-                    } finally {
-                        if (!bitmap.isRecycled) {
-                            bitmap.recycle()
-                        }
-                    }
-                }
-
-                val combinedText = extractedPages.joinToString("\n")
-                if (combinedText.isNotBlank()) {
-                    val ocrParsed = ReceiptTextParser.parseOcrText(
-                        combinedText,
-                        availableCategories
-                    )
-                    if (ocrParsed != null) return ocrParsed
-                }
-
-                val fallbackBitmap = firstPageFallbackBitmap
-                if (fallbackBitmap != null) {
-                    return tryGeminiNano(fallbackBitmap, availableCategories)
-                }
-                return null
-            } finally {
-                if (firstPageFallbackBitmap != null && !firstPageFallbackBitmap.isRecycled) {
-                    firstPageFallbackBitmap.recycle()
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            return null
-        } finally {
-            runCatching { renderer?.close() }
-            runCatching { pfd?.close() }
-            runCatching { tempPdfFile?.delete() }
+            extracted.firstPageFallbackBitmap?.let { tryGeminiNano(it, availableCategories) }
         }
-    }
 
     private fun renderPdfPage(renderer: PdfRenderer, pageIndex: Int): Bitmap? = runCatching {
         renderer.openPage(pageIndex).use { page ->
@@ -387,7 +338,7 @@ class ReceiptImageAnalyzer @Inject constructor(
         return runCatching {
             val dir = File(context.cacheDir, RECEIPTS_CACHE_DIR).apply { mkdirs() }
             cleanupStaleTempFiles(dir)
-            val dest = File(dir, "$prefix${System.currentTimeMillis()}$extension")
+            val dest = File(dir, "$prefix${UUID.randomUUID()}$extension")
             val copied = context.contentResolver.openInputStream(sourceUri)?.use { input ->
                 FileOutputStream(dest).use { output ->
                     val buffer = ByteArray(8_192)
@@ -495,10 +446,18 @@ class ReceiptImageAnalyzer @Inject constructor(
         return ReceiptTextParser.parseOcrText(orderedText, availableCategories)
     }
 
-    private suspend fun recognizeBitmapText(bitmap: Bitmap): String? {
-        val recognizer = runCatching {
-            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        }.getOrNull() ?: return null
+    private suspend fun recognizeBitmapText(
+        bitmap: Bitmap,
+        sharedRecognizer: TextRecognizer? = null
+    ): String? {
+        val ownedRecognizer = if (sharedRecognizer == null) {
+            runCatching {
+                TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            }.getOrNull() ?: return null
+        } else {
+            null
+        }
+        val recognizer = sharedRecognizer ?: ownedRecognizer ?: return null
         return try {
             val inputImage = InputImage.fromBitmap(bitmap, 0)
             val visionText = withTimeoutOrNull(OCR_TIMEOUT) {
@@ -511,7 +470,7 @@ class ReceiptImageAnalyzer @Inject constructor(
         } catch (_: Exception) {
             null
         } finally {
-            runCatching { recognizer.close() }
+            runCatching { ownedRecognizer?.close() }
         }
     }
 
@@ -594,7 +553,7 @@ class ReceiptImageAnalyzer @Inject constructor(
             "content" -> {
                 val lastSegment = uri.lastPathSegment
                 if (!lastSegment.isNullOrBlank() &&
-                    uri.authority?.endsWith(".fileprovider") == true
+                    uri.authority == "${context.packageName}.fileprovider"
                 ) {
                     File(receiptsDir, lastSegment)
                 } else {

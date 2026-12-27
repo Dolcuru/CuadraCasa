@@ -8,6 +8,7 @@ import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.SaldoIntegrante
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.domain.model.TransferenciaSugerida
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToLong
@@ -46,18 +47,18 @@ object LiquidacionCalculator {
     ): LiquidacionData {
         val activeMembers = integrantes
             .filter { it.email.isNotBlank() }
-            .distinctBy { it.email.trim().lowercase() }
+            .distinctBy { it.email.trim().lowercase(Locale.ROOT) }
             .take(Constants.MAX_HOUSEHOLD_MEMBERS)
 
         val emailKeyToCanonical = activeMembers.associate {
-            it.email.trim().lowercase() to it.email.trim()
+            it.email.trim().lowercase(Locale.ROOT) to it.email.trim()
         }
 
-        val pagadoMap = LinkedHashMap<String, Double>()
+        val pagadoMap = LinkedHashMap<String, Long>()
         val correspondeMap = LinkedHashMap<String, Double>()
         activeMembers.forEach { member ->
             val key = member.email.trim()
-            pagadoMap[key] = 0.0
+            pagadoMap[key] = 0L
             correspondeMap[key] = 0.0
         }
 
@@ -67,7 +68,7 @@ object LiquidacionCalculator {
         }
 
         for (mov in movimientosLiquidables) {
-            val payerKey = emailKeyToCanonical[mov.pagadoPor.trim().lowercase()]
+            val payerKey = emailKeyToCanonical[mov.pagadoPor.trim().lowercase(Locale.ROOT)]
             val parsedDetalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
             val effectiveDetalle = when {
                 parsedDetalle.isNotEmpty() -> parsedDetalle
@@ -97,11 +98,12 @@ object LiquidacionCalculator {
             }
 
             if (payerKey != null) {
-                pagadoMap[payerKey] = (pagadoMap[payerKey] ?: 0.0) + mov.montoClp.toDouble()
+                pagadoMap[payerKey] = (pagadoMap[payerKey] ?: 0L) + mov.montoClp
             }
 
             for ((emailRaw, pct) in effectiveDetalle) {
-                val canonical = emailKeyToCanonical[emailRaw.trim().lowercase()] ?: continue
+                val canonical = emailKeyToCanonical[emailRaw.trim().lowercase(Locale.ROOT)]
+                    ?: continue
                 val share = mov.montoClp.toDouble() * (pct / 100.0)
                 correspondeMap[canonical] = (correspondeMap[canonical] ?: 0.0) + share
             }
@@ -109,7 +111,7 @@ object LiquidacionCalculator {
 
         val saldos = activeMembers.map { member ->
             val key = member.email.trim()
-            val pagado = (pagadoMap[key] ?: 0.0).roundToLong()
+            val pagado = pagadoMap[key] ?: 0L
             val corresponde = (correspondeMap[key] ?: 0.0).roundToLong()
             val saldoNeto = pagado - corresponde
             SaldoIntegrante(

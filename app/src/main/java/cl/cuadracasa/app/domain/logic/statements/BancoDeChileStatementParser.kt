@@ -30,6 +30,10 @@ object BancoDeChileStatementParser : BankStatementParser {
         "SUCURSAL\\s*:\\s*(.+?)(?:\\s+CARTOLA\\s+N|$)",
         RegexOption.IGNORE_CASE
     )
+    private val OFFICE_SERVICE_SUFFIX_REGEX = Regex(
+        "\\s+SERVICIO\\s+AL.*$",
+        RegexOption.IGNORE_CASE
+    )
     private val HOLDER_TRAILING_CREDIT_REGEX = Regex(
         "\\s+(?:APROBADO|UTILIZADO|DISPONIBLE|VENCIMIENTO)\\s*:.*$",
         RegexOption.IGNORE_CASE
@@ -60,13 +64,8 @@ object BancoDeChileStatementParser : BankStatementParser {
     )
 
     override fun supports(fileName: String, text: String): Boolean {
+        if (StatementCategorizer.isTextTableFileName(fileName)) return false
         val upperFile = fileName.uppercase()
-        if (upperFile.endsWith(".CSV") ||
-            upperFile.endsWith(".TSV") ||
-            upperFile.endsWith(".TXT")
-        ) {
-            return false
-        }
         val upper = text.uppercase()
         val isExplicitItau = "BANCO ITAU" in upper ||
             "BANCO ITAÚ" in upper ||
@@ -630,7 +629,7 @@ object BancoDeChileStatementParser : BankStatementParser {
         for (line in lines) {
             val match = HEADER_OFFICE_REGEX.find(line) ?: continue
             val rawOffice = match.groupValues[1]
-                .replace(Regex("\\s+SERVICIO\\s+AL.*$", RegexOption.IGNORE_CASE), "")
+                .replace(OFFICE_SERVICE_SUFFIX_REGEX, "")
                 .trim()
                 .uppercase()
             if (rawOffice.length >= 3) {

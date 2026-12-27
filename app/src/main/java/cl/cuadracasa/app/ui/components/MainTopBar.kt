@@ -48,7 +48,6 @@ import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.ui.navigation.MainTopBarUiState
 import cl.cuadracasa.app.ui.navigation.Routes
 import cl.cuadracasa.app.ui.navigation.TopBarLiveMetrics
-import cl.cuadracasa.app.ui.navigation.TopBarMonthOption
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
 import cl.cuadracasa.app.ui.theme.semanticColors
@@ -497,7 +496,8 @@ private fun UtilityChip(
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clearAndSetSemantics {}
             )
         },
         leadingIcon = icon?.let {
@@ -573,11 +573,6 @@ private fun MainTopBarSectionPreviewContent() {
                 currentMonthLabel = "Diciembre 2026",
                 monthlyExpenseClp = 420_000L,
                 userNetBalanceClp = 35_000L,
-                availableMonths = listOf(
-                    TopBarMonthOption("2026-11", "Nov", "Noviembre 2026"),
-                    TopBarMonthOption("2026-12", "Dic", "Diciembre 2026")
-                ),
-                selectedResumenMonth = "2026-12",
                 canCopyPreviousBudget = true
             ),
             usdRate = 952.4
