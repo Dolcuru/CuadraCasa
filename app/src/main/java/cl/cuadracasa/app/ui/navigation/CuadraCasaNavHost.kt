@@ -58,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -133,6 +134,7 @@ fun CuadraCasaAppRoot(
     sharedPurchaseImageFlow: StateFlow<Uri?>,
     onRequestBasicSignIn: (onAuthorized: () -> Unit) -> Unit,
     onRequestGoogleAuth: (onAuthorized: () -> Unit) -> Unit,
+    onRequireReauth: (onAuthorized: () -> Unit) -> Unit = onRequestGoogleAuth,
     onPickDriveSpreadsheet: (preselectedFileId: String?) -> Long?,
     onRetryManualSync: () -> Unit,
     onOpenSpreadsheet: (spreadsheetId: String) -> Unit,
@@ -165,64 +167,76 @@ fun CuadraCasaAppRoot(
         }
     }
 
-    LaunchedEffect(externalSnackbarMessages) {
-        externalSnackbarMessages.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
-        }
-    }
-
-    // Mostrar Snackbar cuando el Worker pasa a SINCRONIZANDO
+    // Mostrar Snackbar cuando el Worker pasa a SINCRONIZANDO (sin re-disparar al rotar)
     val syncingSnackbarMessage = stringResource(R.string.nav_syncing_snackbar)
-    var previousSyncStatus by remember { mutableStateOf(SyncStatus.INACTIVO) }
-    LaunchedEffect(syncStatus) {
-        if (syncStatus == SyncStatus.SINCRONIZANDO &&
-            previousSyncStatus != SyncStatus.SINCRONIZANDO
-        ) {
-            snackbarHostState.showSnackbar(syncingSnackbarMessage)
+    val currentSyncStatus by rememberUpdatedState(syncStatus)
+    val currentSyncingMessage by rememberUpdatedState(syncingSnackbarMessage)
+    var previousSyncStatusName by rememberSaveable { mutableStateOf(syncStatus.name) }
+
+    LaunchedEffect(externalSnackbarMessages, onboardingViewModel) {
+        launch {
+            externalSnackbarMessages.collect { msg ->
+                snackbarHostState.showSnackbar(msg)
+            }
         }
-        previousSyncStatus = syncStatus
-    }
-
-    LaunchedEffect(Unit) {
-        onboardingViewModel.events.collect { event ->
-            when (event) {
-                is OnboardingEvent.ShowSnackbar -> snackbarHostState.showSnackbar(event.message)
-
-                OnboardingEvent.NavigateToMain -> {
-                    rootBackStack.replaceAll(RootKey.Main)
+        launch {
+            snapshotFlow { currentSyncStatus }.collect { status ->
+                val previous = previousSyncStatusName
+                previousSyncStatusName = status.name
+                if (
+                    status == SyncStatus.SINCRONIZANDO &&
+                    previous != SyncStatus.SINCRONIZANDO.name
+                ) {
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(currentSyncingMessage)
+                    }
                 }
+            }
+        }
+        launch {
+            onboardingViewModel.events.collect { event ->
+                when (event) {
+                    is OnboardingEvent.ShowSnackbar -> snackbarHostState.showSnackbar(event.message)
 
-                OnboardingEvent.NavigateToLogin -> {
-                    rootBackStack.replaceAll(RootKey.Login)
+                    OnboardingEvent.NavigateToMain -> {
+                        rootBackStack.replaceAll(RootKey.Main)
+                    }
+
+                    OnboardingEvent.NavigateToLogin -> {
+                        rootBackStack.replaceAll(RootKey.Login)
+                    }
                 }
             }
         }
     }
 
-    // Si ya tiene token con acceso Drive y spreadsheetId persistido, entra directo a Main
-    SideEffect(
-        uiState.isAuthorized,
-        uiState.hasDriveAccess,
-        uiState.spreadsheetId,
-        uiState.isPreferencesLoaded
-    ) {
+    val shouldAutoEnterMain = uiState.isPreferencesLoaded &&
+        !uiState.isRestoringSession &&
+        !uiState.spreadsheetId.isNullOrBlank() &&
+        ((uiState.isAuthorized && uiState.hasDriveAccess) || uiState.allowOfflineMainEntry)
+
+    // Si ya tiene token con acceso Drive (o entrada offline autorizada) y spreadsheetId persistido,
+    // entra directo a Main sin mostrar LoginScreen.
+    SideEffect(shouldAutoEnterMain, rootBackStack.lastOrNull()) {
         val currentKey = rootBackStack.lastOrNull()
-        if (uiState.isPreferencesLoaded &&
-            uiState.isAuthorized &&
-            uiState.hasDriveAccess &&
-            !uiState.spreadsheetId.isNullOrBlank() &&
-            currentKey == RootKey.Login
-        ) {
+        if (shouldAutoEnterMain && currentKey == RootKey.Login) {
             rootBackStack.replaceAll(RootKey.Main)
         }
     }
 
-    if (!uiState.isPreferencesLoaded) {
-        val loadingPreferencesDescription = stringResource(R.string.nav_loading_preferences)
+    val isAwaitingMainEntry = shouldAutoEnterMain && rootBackStack.lastOrNull() == RootKey.Login
+    if (!uiState.isPreferencesLoaded || uiState.isRestoringSession || isAwaitingMainEntry) {
+        val loadingDescription = stringResource(
+            if (uiState.isRestoringSession || isAwaitingMainEntry) {
+                R.string.nav_restoring_session
+            } else {
+                R.string.nav_loading_preferences
+            }
+        )
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(
                 modifier = Modifier.semantics {
-                    contentDescription = loadingPreferencesDescription
+                    contentDescription = loadingDescription
                 }
             )
         }
@@ -278,8 +292,12 @@ fun CuadraCasaAppRoot(
                                 onboardingViewModel.onConnectSheetsClicked(
                                     ConnectSheetsSource.LOGIN_SCREEN
                                 )
+                                onRequestBasicSignIn {}
+                            } else if (uiState.userEmail.isBlank()) {
+                                onRequestBasicSignIn {}
+                            } else {
+                                onRequestGoogleAuth {}
                             }
-                            onRequestBasicSignIn {}
                         },
                         onExploreDemoClick = {
                             onboardingViewModel.onDemoModeStarted()
@@ -353,8 +371,8 @@ fun CuadraCasaAppRoot(
 
                 entry<RootKey.LinkSpreadsheet> {
                     var pendingLinkRequestId by rememberSaveable { mutableStateOf<Long?>(null) }
-                    LaunchedEffect(drivePickerResult, pendingLinkRequestId) {
-                        val result = drivePickerResult ?: return@LaunchedEffect
+                    SideEffect(drivePickerResult, pendingLinkRequestId) {
+                        val result = drivePickerResult ?: return@SideEffect
                         if (result.requestId == pendingLinkRequestId) {
                             pendingLinkRequestId = null
                             onboardingViewModel.consumeDrivePickerResultEvent(result.requestId)
@@ -391,7 +409,7 @@ fun CuadraCasaAppRoot(
                         sharedPurchaseImageFlow = sharedPurchaseImageFlow,
                         onShowSnackbar = showSnackbar,
                         onShowActionSnackbar = showActionSnackbar,
-                        onRequireReauth = onRequestGoogleAuth,
+                        onRequireReauth = onRequireReauth,
                         onPickDriveSpreadsheet = onPickDriveSpreadsheet,
                         drivePickerResult = drivePickerResult,
                         onConsumeDrivePickerResult =
@@ -482,6 +500,7 @@ private fun MainTabsScaffold(
     val navigateToTab: (String) -> Unit = remember(navigator) {
         { route -> navigator.navigate(MainTabKey.fromRoute(route)) }
     }
+    val currentNavigateToTab by rememberUpdatedState(navigateToTab)
 
     LaunchedEffect(topBarViewModel, sharedPurchaseTextFlow, sharedPurchaseImageFlow) {
         launch {
@@ -492,14 +511,14 @@ private fun MainTabsScaffold(
         launch {
             sharedPurchaseTextFlow.collect { sharedText ->
                 if (!sharedText.isNullOrBlank()) {
-                    navigateToTab(Routes.TAB_REGISTRAR)
+                    currentNavigateToTab(Routes.TAB_REGISTRAR)
                 }
             }
         }
         launch {
             sharedPurchaseImageFlow.collect { sharedImage ->
                 if (sharedImage != null) {
-                    navigateToTab(Routes.TAB_REGISTRAR)
+                    currentNavigateToTab(Routes.TAB_REGISTRAR)
                 }
             }
         }
@@ -507,19 +526,19 @@ private fun MainTabsScaffold(
             topBarViewModel.shortcutAction.collect { pending ->
                 if (pending != null) {
                     when (topBarViewModel.consumeShortcutAction()) {
-                        AppShortcutAction.REGISTRAR -> navigateToTab(Routes.TAB_REGISTRAR)
+                        AppShortcutAction.REGISTRAR -> currentNavigateToTab(Routes.TAB_REGISTRAR)
 
                         AppShortcutAction.PEGAR_COMPRA -> {
                             topBarViewModel.requestAutoPasteFromClipboard()
-                            navigateToTab(Routes.TAB_REGISTRAR)
+                            currentNavigateToTab(Routes.TAB_REGISTRAR)
                         }
 
                         AppShortcutAction.ESCANEAR_BOLETA -> {
                             topBarViewModel.requestOpenReceiptScanner()
-                            navigateToTab(Routes.TAB_REGISTRAR)
+                            currentNavigateToTab(Routes.TAB_REGISTRAR)
                         }
 
-                        AppShortcutAction.SALDOS -> navigateToTab(Routes.TAB_SALDOS)
+                        AppShortcutAction.SALDOS -> currentNavigateToTab(Routes.TAB_SALDOS)
 
                         null -> Unit
                     }

@@ -44,14 +44,14 @@ class LiquidacionCalculatorTest {
 
         val result = LiquidacionCalculator.calcular(miembros, movimientos)
         assertEquals(3, result.saldos.size)
-        assertEquals(20001L, result.saldos[0].saldoNetoClp)
-        assertEquals(-9999L, result.saldos[1].saldoNetoClp)
-        assertEquals(-10002L, result.saldos[2].saldoNetoClp)
+        assertEquals(20_000L, result.saldos[0].saldoNetoClp)
+        assertEquals(-10_000L, result.saldos[1].saldoNetoClp)
+        assertEquals(-10_000L, result.saldos[2].saldoNetoClp)
 
         assertEquals(2, result.transferencias.size)
-        assertEquals("c@x.cl", result.transferencias[0].deudor)
         assertEquals("a@x.cl", result.transferencias[0].acreedor)
-        assertEquals(10002L, result.transferencias[0].montoClp)
+        assertEquals(10_000L, result.transferencias[0].montoClp)
+        assertEquals(10_000L, result.transferencias[1].montoClp)
 
         val sheetRows = LiquidacionCalculator.buildSheetRowsA2ToD30(result)
         assertEquals(29, sheetRows.size)
@@ -282,7 +282,7 @@ class LiquidacionCalculatorTest {
                 montoOriginal = 15_000.0,
                 tipoCambio = 1.0,
                 montoClp = 15_000L,
-                modoReparto = ModoReparto.PORCENTAJE,
+                modoReparto = ModoReparto.IGUALES,
                 detalleRepartoJson = """{"a@x.cl":33.33,"b@x.cl":33.33,"c@x.cl":33.34}""",
                 registradoPor = "a@x.cl",
                 tipoMovimiento = TipoMovimiento.GASTO
@@ -298,7 +298,7 @@ class LiquidacionCalculatorTest {
                 montoOriginal = 15_000.0,
                 tipoCambio = 1.0,
                 montoClp = 15_000L,
-                modoReparto = ModoReparto.PORCENTAJE,
+                modoReparto = ModoReparto.IGUALES,
                 detalleRepartoJson = """{"a@x.cl":33.33,"b@x.cl":33.33,"c@x.cl":33.34}""",
                 registradoPor = "b@x.cl",
                 tipoMovimiento = TipoMovimiento.GASTO
@@ -340,7 +340,7 @@ class LiquidacionCalculatorTest {
 
         val result = LiquidacionCalculator.calcular(miembros, movimientos)
         assertTrue(result.transferencias.isEmpty())
-        assertTrue(result.saldos.all { kotlin.math.abs(it.saldoNetoClp) <= 2L })
+        assertTrue(result.saldos.all { it.saldoNetoClp == 0L })
     }
 
     @Test
@@ -426,5 +426,225 @@ class LiquidacionCalculatorTest {
         assertEquals(-20_000L, afterConfirm.saldos[1].saldoNetoClp)
         assertEquals(1, afterConfirm.transferencias.size)
         assertEquals(20_000L, afterConfirm.transferencias[0].montoClp)
+    }
+
+    @Test
+    fun `saldar multiples gastos impares deja saldos en cero exacto sin diferencia de 1 peso`() {
+        val miembros = listOf(
+            Integrante("nico@x.cl", "Nicolás"),
+            Integrante("dani@x.cl", "Daniela")
+        )
+        val detalle5050 = """{"nico@x.cl":50.0,"dani@x.cl":50.0}"""
+        // Número impar de gastos impares: antes ambos .5 redondeaban hacia arriba generando -$1.
+        val gastos = (1..229).map { idx ->
+            val payer = if (idx % 5 == 0) "dani@x.cl" else "nico@x.cl"
+            val monto = 1_001L + (idx * 17L) * 2L // siempre impar
+            Movimiento(
+                idUuid = "odd-mov-$idx",
+                fecha = "2026-12-01",
+                mesAnio = "2026-12",
+                pagadoPor = payer,
+                categoria = "Supermercado",
+                descripcion = "Gasto $idx",
+                moneda = Moneda.CLP,
+                montoOriginal = monto.toDouble(),
+                tipoCambio = 1.0,
+                montoClp = monto,
+                modoReparto = ModoReparto.IGUALES,
+                detalleRepartoJson = detalle5050,
+                registradoPor = payer
+            )
+        }
+
+        val beforeSettle = LiquidacionCalculator.calcular(miembros, gastos)
+        assertEquals(
+            beforeSettle.saldos.sumOf { it.pagadoClp },
+            beforeSettle.saldos.sumOf { it.correspondeClp }
+        )
+        assertEquals(0L, beforeSettle.saldos.sumOf { it.saldoNetoClp })
+        assertTrue(beforeSettle.transferencias.isNotEmpty())
+
+        val transferMovs = beforeSettle.transferencias.mapIndexed { i, tx ->
+            Movimiento(
+                idUuid = "settle-$i",
+                fecha = "2026-12-27",
+                mesAnio = "2026-12",
+                pagadoPor = tx.deudor,
+                categoria = "Transferencia",
+                descripcion = "Liquidación",
+                moneda = Moneda.CLP,
+                montoOriginal = tx.montoClp.toDouble(),
+                tipoCambio = 1.0,
+                montoClp = tx.montoClp,
+                modoReparto = ModoReparto.TRANSFERENCIA,
+                detalleRepartoJson = RepartoCalculator.toJson(mapOf(tx.acreedor to 100.0)),
+                registradoPor = tx.deudor,
+                tipoMovimiento = TipoMovimiento.TRANSFERENCIA
+            )
+        }
+
+        val afterSettle = LiquidacionCalculator.calcular(miembros, gastos + transferMovs)
+        assertTrue(afterSettle.transferencias.isEmpty())
+        assertTrue(afterSettle.saldos.all { it.saldoNetoClp == 0L })
+        assertEquals(
+            afterSettle.saldos.sumOf { it.pagadoClp },
+            afterSettle.saldos.sumOf { it.correspondeClp }
+        )
+    }
+
+    @Test
+    fun `resto de division en partes iguales se reparte aleatoriamente y es reproducible`() {
+        val miembros = listOf(
+            Integrante("a@x.cl", "Ana"),
+            Integrante("b@x.cl", "Beto"),
+            Integrante("c@x.cl", "Cata")
+        )
+        val detalle = RepartoCalculator.calcularDetalleReparto(
+            modo = ModoReparto.IGUALES,
+            integrantes = miembros,
+            pagadoPorEmail = "a@x.cl"
+        )
+        val extraRecipients = mutableSetOf<String>()
+
+        for (idx in 1..60) {
+            val mov = Movimiento(
+                idUuid = "rand-split-$idx",
+                fecha = "2026-12-01",
+                mesAnio = "2026-12",
+                pagadoPor = "a@x.cl",
+                categoria = "Supermercado",
+                descripcion = "Compra $idx",
+                moneda = Moneda.CLP,
+                montoOriginal = 10_000.0,
+                tipoCambio = 1.0,
+                montoClp = 10_000L,
+                modoReparto = ModoReparto.IGUALES,
+                detalleRepartoJson = RepartoCalculator.toJson(detalle),
+                registradoPor = "a@x.cl"
+            )
+            val shares1 = RepartoCalculator.distribuirMovimientoClp(mov, detalle)
+            val shares2 = RepartoCalculator.distribuirMovimientoClp(mov, detalle)
+            assertEquals(shares1, shares2)
+            assertEquals(10_000L, shares1.values.sum())
+            assertEquals(listOf(3_334L, 3_333L, 3_333L), shares1.values.sortedDescending())
+            extraRecipients.add(shares1.entries.first { it.value == 3_334L }.key)
+        }
+
+        assertEquals(setOf("a@x.cl", "b@x.cl", "c@x.cl"), extraRecipients)
+    }
+
+    @Test
+    fun `reparto por porcentaje cuadra al peso exacto y deuda de 1 peso sugiere transferencia`() {
+        val miembros = listOf(
+            Integrante("a@x.cl", "Ana"),
+            Integrante("b@x.cl", "Beto"),
+            Integrante("c@x.cl", "Cata")
+        )
+        val gastoPorcentaje = Movimiento(
+            idUuid = "pct-1",
+            fecha = "2026-12-01",
+            mesAnio = "2026-12",
+            pagadoPor = "a@x.cl",
+            categoria = "Cuentas",
+            descripcion = "Servicio",
+            moneda = Moneda.CLP,
+            montoOriginal = 15_000.0,
+            tipoCambio = 1.0,
+            montoClp = 15_000L,
+            modoReparto = ModoReparto.PORCENTAJE,
+            detalleRepartoJson = """{"a@x.cl":33.33,"b@x.cl":33.33,"c@x.cl":33.34}""",
+            registradoPor = "a@x.cl"
+        )
+        val calc = LiquidacionCalculator.calcular(miembros, listOf(gastoPorcentaje))
+        assertEquals(15_000L, calc.saldos.sumOf { it.correspondeClp })
+        assertEquals(0L, calc.saldos.sumOf { it.saldoNetoClp })
+
+        // Un desfase real de $1 debe generar una transferencia sugerida de $1.
+        val pair = listOf(Integrante("a@x.cl", "Ana"), Integrante("b@x.cl", "Beto"))
+        val gasto1000 = Movimiento(
+            idUuid = "g-1000",
+            fecha = "2026-12-01",
+            mesAnio = "2026-12",
+            pagadoPor = "a@x.cl",
+            categoria = "Café",
+            descripcion = "Café",
+            moneda = Moneda.CLP,
+            montoOriginal = 1_000.0,
+            tipoCambio = 1.0,
+            montoClp = 1_000L,
+            modoReparto = ModoReparto.IGUALES,
+            detalleRepartoJson = """{"a@x.cl":50.0,"b@x.cl":50.0}""",
+            registradoPor = "a@x.cl"
+        )
+        val pago499 = Movimiento(
+            idUuid = "t-499",
+            fecha = "2026-12-02",
+            mesAnio = "2026-12",
+            pagadoPor = "b@x.cl",
+            categoria = "Transferencia",
+            descripcion = "Abono",
+            moneda = Moneda.CLP,
+            montoOriginal = 499.0,
+            tipoCambio = 1.0,
+            montoClp = 499L,
+            modoReparto = ModoReparto.TRANSFERENCIA,
+            detalleRepartoJson = """{"a@x.cl":100.0}""",
+            registradoPor = "b@x.cl",
+            tipoMovimiento = TipoMovimiento.TRANSFERENCIA
+        )
+        val onePesoResult = LiquidacionCalculator.calcular(pair, listOf(gasto1000, pago499))
+        assertEquals(1, onePesoResult.transferencias.size)
+        assertEquals(1L, onePesoResult.transferencias.single().montoClp)
+    }
+
+    @Test
+    fun `distribuirMovimientoClp maneja duplicados, ceros, parciales, negativos y uuid vacio`() {
+        val base = Movimiento(
+            idUuid = "",
+            fecha = "2026-12-01",
+            mesAnio = "2026-12",
+            pagadoPor = "ana@x.cl",
+            categoria = "Supermercado",
+            descripcion = "Compra",
+            moneda = Moneda.CLP,
+            montoOriginal = 101.0,
+            tipoCambio = 1.0,
+            montoClp = 101L,
+            modoReparto = ModoReparto.PORCENTAJE,
+            detalleRepartoJson = "",
+            registradoPor = "ana@x.cl"
+        )
+
+        // Correos duplicados con distinta capitalización + peso cero + suma != 100%
+        val dupInput = mapOf(
+            "Ana@X.cl" to 25.0,
+            "ana@x.cl" to 25.0,
+            "beto@x.cl" to 0.0,
+            "cata@x.cl" to 50.0
+        )
+        val dupShares = RepartoCalculator.distribuirMovimientoClp(
+            mov = base,
+            effectiveDetalle = dupInput
+        )
+        assertEquals(101L, dupShares.values.sum())
+        assertEquals(0L, dupShares["beto@x.cl"] ?: 0L)
+        assertEquals(dupShares, RepartoCalculator.distribuirMovimientoClp(base, dupInput))
+
+        // Porcentaje parcial (<100%) escala el total al porcentaje efectivo
+        val partialShares = RepartoCalculator.distribuirMovimientoClp(
+            mov = base.copy(idUuid = "partial-1", montoClp = 1_000L),
+            effectiveDetalle = mapOf("ana@x.cl" to 25.0, "beto@x.cl" to 25.0)
+        )
+        assertEquals(500L, partialShares.values.sum())
+        assertEquals(250L, partialShares["ana@x.cl"])
+        assertEquals(250L, partialShares["beto@x.cl"])
+
+        // Monto negativo mantiene suma exacta
+        val negativeShares = RepartoCalculator.distribuirMovimientoClp(
+            mov = base.copy(idUuid = "neg-1", montoClp = -101L),
+            effectiveDetalle = mapOf("ana@x.cl" to 50.0, "beto@x.cl" to 50.0)
+        )
+        assertEquals(-101L, negativeShares.values.sum())
+        assertTrue(negativeShares.values.all { it <= 0L })
     }
 }

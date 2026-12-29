@@ -76,6 +76,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 
 @Composable
 fun PresupuestoScreen(
@@ -93,16 +94,17 @@ fun PresupuestoScreen(
         uiState.items.firstOrNull { it.rowNumber == row }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(viewModel, copyPreviousMonthEvents) {
         viewModel.loadOrInitializeCurrentMonth(force = false)
-        viewModel.snackbarMessages.collect { message ->
-            currentOnShowSnackbar(message)
+        launch {
+            viewModel.snackbarMessages.collect { message ->
+                currentOnShowSnackbar(message)
+            }
         }
-    }
-
-    LaunchedEffect(copyPreviousMonthEvents) {
-        copyPreviousMonthEvents.collect {
-            viewModel.requestCopyPreviousMonth()
+        launch {
+            copyPreviousMonthEvents.collect {
+                viewModel.requestCopyPreviousMonth()
+            }
         }
     }
 
@@ -683,8 +685,8 @@ private fun PresupuestoCategoryCard(
                         }
                     } else if (isOverPace) {
                         Surface(
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            color = MaterialTheme.semanticColors.warningContainer,
+                            contentColor = MaterialTheme.semanticColors.onWarningContainer,
                             shape = MaterialTheme.shapes.extraSmall
                         ) {
                             Text(

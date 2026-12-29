@@ -1,12 +1,15 @@
 package cl.cuadracasa.app.data.auth
 
+import android.accounts.Account
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.di.IoDispatcher
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
@@ -16,6 +19,7 @@ import com.google.api.client.http.HttpResponseException
 import com.google.api.client.http.HttpTransport
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.gson.JsonParser
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -28,6 +32,12 @@ sealed interface UserInfoResult {
     data class Success(val email: String?, val name: String?) : UserInfoResult
     data class HttpError(val statusCode: Int, val message: String) : UserInfoResult
     data class NetworkError(val message: String) : UserInfoResult
+}
+
+sealed interface SilentAuthResult {
+    data class Authorized(val result: AuthorizationResult) : SilentAuthResult
+    data object ResolutionRequired : SilentAuthResult
+    data class TransientError(val error: Throwable) : SilentAuthResult
 }
 
 enum class AuthScopeMode {
@@ -44,29 +54,108 @@ class GoogleAuthManager @Inject constructor(
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     fun buildAuthorizationRequest(
-        mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE
+        mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE,
+        accountEmail: String? = null
     ): AuthorizationRequest {
         val scopes = requiredScopesFor(mode).map { Scope(it) }
-        return AuthorizationRequest.builder()
+        val builder = AuthorizationRequest.builder()
             .setRequestedScopes(scopes)
-            .build()
+        normalizeAccountEmail(accountEmail)?.let { email ->
+            builder.setAccount(Account(email, GOOGLE_ACCOUNT_TYPE))
+        }
+        return builder.build()
     }
 
     suspend fun requestAuthorization(
         context: Context,
-        mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE
+        mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE,
+        accountEmail: String? = null,
+        allowFallbackWithoutAccountHint: Boolean = true
     ): AuthorizationResult {
-        val request = buildAuthorizationRequest(mode)
-        return Identity.getAuthorizationClient(context)
-            .authorize(request)
-            .await()
+        val normalizedEmail = normalizeAccountEmail(accountEmail)
+        val client = Identity.getAuthorizationClient(context)
+        return try {
+            client.authorize(buildAuthorizationRequest(mode, normalizedEmail)).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (
+                allowFallbackWithoutAccountHint &&
+                shouldRetryWithoutAccountHint(e, hadAccountHint = normalizedEmail != null)
+            ) {
+                client.authorize(buildAuthorizationRequest(mode, accountEmail = null)).await()
+            } else {
+                throw e
+            }
+        }
+    }
+
+    /**
+     * Intenta recuperar un `accessToken` vigente desde Google Play Services sin mostrar UI.
+     * Si el usuario ya concedió los permisos en una sesión previa (p. ej. antes de actualizar la
+     * app desde Google Play o reiniciar el proceso), Play Services devuelve el token en silencio.
+     * Nunca cambia silenciosamente a otra cuenta si el correo guardado ya no es válido.
+     */
+    suspend fun requestSilentAuthorization(
+        context: Context,
+        mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE,
+        accountEmail: String? = null
+    ): SilentAuthResult {
+        val normalizedEmail = normalizeAccountEmail(accountEmail)
+        return try {
+            val result = requestAuthorization(
+                context = context,
+                mode = mode,
+                accountEmail = normalizedEmail,
+                allowFallbackWithoutAccountHint = false
+            )
+            if (isSilentResultUsable(
+                    hasResolution = result.hasResolution(),
+                    accessToken = result.accessToken,
+                    grantedScopes = result.grantedScopes,
+                    mode = mode
+                )
+            ) {
+                SilentAuthResult.Authorized(result)
+            } else {
+                SilentAuthResult.ResolutionRequired
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (shouldRetryWithoutAccountHint(e, hadAccountHint = normalizedEmail != null)) {
+                SilentAuthResult.ResolutionRequired
+            } else {
+                SilentAuthResult.TransientError(e)
+            }
+        }
+    }
+
+    /**
+     * Limpia un `accessToken` rechazado (p. ej. tras 401) del caché local de Google Play Services
+     * para asegurar que el siguiente `authorize()` solicite un token fresco.
+     */
+    suspend fun clearCachedToken(context: Context, token: String?) {
+        val clean = token?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        try {
+            Identity.getAuthorizationClient(context)
+                .clearToken(ClearTokenRequest.builder().setToken(clean).build())
+                .await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort: el siguiente authorize() intentará renovar igualmente.
+        }
     }
 
     /**
      * Construye una solicitud OAuth con Google Drive Picker bajo el alcance no sensible
      * `drive.file`, permitiendo al usuario elegir (o confirmar por ID) una planilla compartida.
      */
-    fun buildDrivePickerRequest(preselectedFileId: String? = null): AuthorizationRequest {
+    fun buildDrivePickerRequest(
+        preselectedFileId: String? = null,
+        accountEmail: String? = null
+    ): AuthorizationRequest {
         val builder = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(Constants.SCOPE_DRIVE_FILE)))
             .setOptOutIncludingGrantedScopes(true)
@@ -79,6 +168,9 @@ class GoogleAuthManager @Inject constructor(
                 AuthorizationRequest.ResourceParameter.PICKER_MIMETYPES,
                 MIME_TYPE_GOOGLE_SHEETS
             )
+        normalizeAccountEmail(accountEmail)?.let { email ->
+            builder.setAccount(Account(email, GOOGLE_ACCOUNT_TYPE))
+        }
         val cleanFileId = preselectedFileId?.trim()?.takeIf { it.isNotEmpty() }
         if (cleanFileId != null) {
             builder.addResourceParameter(
@@ -91,12 +183,24 @@ class GoogleAuthManager @Inject constructor(
 
     suspend fun requestDriveFilePicker(
         context: Context,
-        preselectedFileId: String? = null
+        preselectedFileId: String? = null,
+        accountEmail: String? = null
     ): AuthorizationResult {
-        val request = buildDrivePickerRequest(preselectedFileId)
-        return Identity.getAuthorizationClient(context)
-            .authorize(request)
-            .await()
+        val normalizedEmail = normalizeAccountEmail(accountEmail)
+        val client = Identity.getAuthorizationClient(context)
+        return try {
+            client.authorize(buildDrivePickerRequest(preselectedFileId, normalizedEmail)).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (shouldRetryWithoutAccountHint(e, hadAccountHint = normalizedEmail != null)) {
+                client.authorize(
+                    buildDrivePickerRequest(preselectedFileId, accountEmail = null)
+                ).await()
+            } else {
+                throw e
+            }
+        }
     }
 
     fun extractPickedFileId(result: AuthorizationResult): String? = parseFirstPickedFileId(
@@ -160,6 +264,15 @@ class GoogleAuthManager @Inject constructor(
     fun hasDriveFileScope(grantedScopes: List<String>): Boolean =
         Constants.SCOPE_DRIVE_FILE in grantedScopes
 
+    internal fun isSilentResultUsable(
+        hasResolution: Boolean,
+        accessToken: String?,
+        grantedScopes: List<String>,
+        mode: AuthScopeMode
+    ): Boolean = !hasResolution &&
+        !accessToken.isNullOrBlank() &&
+        findMissingScopes(grantedScopes, mode).isEmpty()
+
     internal fun requiredScopesFor(mode: AuthScopeMode): List<String> = when (mode) {
         AuthScopeMode.BASIC_SIGN_IN -> Constants.BASIC_SIGN_IN_SCOPES
         AuthScopeMode.DRIVE_FILE -> Constants.DRIVE_FILE_SCOPES
@@ -199,11 +312,42 @@ class GoogleAuthManager @Inject constructor(
     }
 
     companion object {
+        internal const val GOOGLE_ACCOUNT_TYPE = "com.google"
         internal const val MIME_TYPE_GOOGLE_SHEETS =
             "application/vnd.google-apps.spreadsheet"
         internal const val PARAM_PICKED_FILE_IDS = "picked_file_ids"
         internal const val GMS_SIGN_IN_CANCELLED = 12501
         internal const val GMS_DEVELOPER_CONSOLE_ERROR = 28444
+
+        internal fun normalizeAccountEmail(accountEmail: String?): String? = accountEmail
+            ?.trim()
+            ?.takeIf { ValidationUtils.isValidEmail(it) }
+
+        internal fun shouldRetryWithoutAccountHint(
+            error: Throwable,
+            hadAccountHint: Boolean
+        ): Boolean {
+            if (!hadAccountHint || error !is ApiException) return false
+            return error.statusCode == CommonStatusCodes.INVALID_ACCOUNT ||
+                error.statusCode == CommonStatusCodes.SIGN_IN_REQUIRED
+        }
+
+        internal fun isTransientNetworkOrServiceError(error: Throwable): Boolean {
+            if (error is IOException) return true
+            if (error !is ApiException) return false
+            return when (error.statusCode) {
+                CommonStatusCodes.NETWORK_ERROR,
+                CommonStatusCodes.TIMEOUT,
+                CommonStatusCodes.INTERRUPTED,
+                CommonStatusCodes.API_NOT_CONNECTED,
+                CommonStatusCodes.REMOTE_EXCEPTION,
+                CommonStatusCodes.CONNECTION_SUSPENDED_DURING_CALL,
+                CommonStatusCodes.RECONNECTION_TIMED_OUT_DURING_UPDATE,
+                CommonStatusCodes.RECONNECTION_TIMED_OUT -> true
+
+                else -> false
+            }
+        }
 
         internal fun parseFirstPickedFileId(raw: String?): String? = raw
             ?.split(",")
@@ -250,15 +394,15 @@ class GoogleAuthManager @Inject constructor(
                     isDrivePicker = isDrivePicker
                 )
             }
-            val detail = error.message?.trim().orEmpty()
+            val detail = sanitizeDiagnosticDetail(error.message)
             return if (isDrivePicker) {
-                if (detail.isNotEmpty()) {
+                if (detail != null) {
                     "Error al usar Google Drive: $detail"
                 } else {
                     "Error inesperado al usar Google Drive."
                 }
             } else {
-                if (detail.isNotEmpty()) {
+                if (detail != null) {
                     "Error al autorizar con Google: $detail"
                 } else {
                     "Error inesperado al autorizar con Google."
@@ -279,8 +423,8 @@ class GoogleAuthManager @Inject constructor(
             val knownCodeName = rawCodeName.takeUnless {
                 it.startsWith("unknown status code:", ignoreCase = true)
             }
-            val cleanMessage = statusMessage?.trim()?.takeIf {
-                it.isNotEmpty() && !it.equals(knownCodeName, ignoreCase = true)
+            val cleanMessage = sanitizeDiagnosticDetail(statusMessage)?.takeUnless {
+                it.equals(knownCodeName, ignoreCase = true)
             }
             val detail = listOfNotNull(knownCodeName, cleanMessage).joinToString(" — ")
             val codeSuffix = if (detail.isNotEmpty()) {
@@ -326,6 +470,20 @@ class GoogleAuthManager @Inject constructor(
                     "Error de Google Play Services al $action ($codeSuffix)."
                 }
             }
+        }
+
+        private fun sanitizeDiagnosticDetail(raw: String?): String? {
+            val clean = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            if (
+                clean.contains("http://", ignoreCase = true) ||
+                clean.contains("https://", ignoreCase = true) ||
+                clean.contains("bearer ", ignoreCase = true) ||
+                clean.contains('@') ||
+                clean.length > 140
+            ) {
+                return null
+            }
+            return clean
         }
 
         private fun isCancellationStatusCode(statusCode: Int): Boolean =

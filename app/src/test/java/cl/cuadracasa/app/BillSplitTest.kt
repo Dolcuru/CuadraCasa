@@ -28,11 +28,12 @@ import org.junit.Test
 class BillSplitTest {
 
     @Test
-    fun equalModeDistributesRemainderDeterministicallyAndMatchesTotal() {
+    fun equalModeDistributesRemainderRandomlyReproduciblyAndMatchesTotal() {
         val p1 = BillSplitParticipant(id = "p1", nombre = "Ana")
         val p2 = BillSplitParticipant(id = "p2", nombre = "Beto")
         val p3 = BillSplitParticipant(id = "p3", nombre = "Carla")
         val draft = BillSplitDraft(
+            id = "fixed-draft-id",
             titulo = "Pizza",
             mode = BillSplitMode.IGUALES,
             manualTotalClp = 10_000L,
@@ -42,12 +43,25 @@ class BillSplitTest {
         )
 
         val calc = BillSplitCalculator.calculate(draft)
+        val recalc = BillSplitCalculator.calculate(draft)
+        assertEquals(calc, recalc)
         assertEquals(10_000L, calc.finalTotalClp)
         assertEquals(10_000L, calc.shares.sumOf { it.totalClp })
-        assertEquals(listOf(3334L, 3333L, 3333L), calc.shares.map { it.totalClp })
+        assertEquals(
+            listOf(3334L, 3333L, 3333L),
+            calc.shares.map { it.totalClp }.sortedDescending()
+        )
         assertEquals(2, calc.transfers.size)
-        assertEquals(6666L, calc.pendingReceiveClp)
+        val payerShare = calc.shares.first { it.participant.id == p1.id }.totalClp
+        assertEquals(10_000L - payerShare, calc.pendingReceiveClp)
         assertEquals(0L, calc.paidReceiveClp)
+
+        // En distintas cuentas divididas el peso sobrante se reparte aleatoriamente entre todos.
+        val luckyRecipients = (1..60).map { idx ->
+            val d = draft.copy(id = "draft-$idx")
+            BillSplitCalculator.calculate(d).shares.first { it.totalClp == 3334L }.participant.id
+        }.toSet()
+        assertEquals(setOf("p1", "p2", "p3"), luckyRecipients)
     }
 
     @Test

@@ -7,6 +7,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -888,15 +889,13 @@ private fun DatosFilterControls(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        LazyRow(
+                        Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
                         ) {
-                            items(
-                                items = DatosSortOrder.entries,
-                                key = { "sort_${it.name}" },
-                                contentType = { "filter_chip" }
-                            ) { order ->
+                            DatosSortOrder.entries.forEach { order ->
                                 FilterChip(
                                     selected = uiState.sortOrder == order,
                                     onClick = { onSortOrderSelected(order) },

@@ -1,7 +1,9 @@
 package cl.cuadracasa.app.ui.onboarding
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.NetworkChecker
 import cl.cuadracasa.app.core.ValidationUtils
@@ -11,14 +13,19 @@ import cl.cuadracasa.app.data.analytics.SheetsLinkMethod
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
+import cl.cuadracasa.app.data.auth.SilentAuthResult
 import cl.cuadracasa.app.data.auth.TokenRepository
 import cl.cuadracasa.app.data.auth.UserInfoResult
+import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.CsvExportRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
+import cl.cuadracasa.app.data.local.SharedPurchaseImageRepository
+import cl.cuadracasa.app.data.local.SharedPurchaseTextRepository
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.db.BankSuggestionDao
 import cl.cuadracasa.app.data.local.db.BillSplitDao
+import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.local.db.RecurringExpenseDao
 import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
@@ -35,8 +42,10 @@ import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import cl.cuadracasa.app.widget.CuadraCasaWidgetUpdater
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +59,8 @@ import kotlinx.coroutines.launch
 
 data class AuthOnboardingUiState(
     val isLoading: Boolean = false,
+    val isRestoringSession: Boolean = false,
+    val allowOfflineMainEntry: Boolean = false,
     val isAuthorized: Boolean = false,
     val hasDriveAccess: Boolean = false,
     val spreadsheetId: String? = null,
@@ -88,14 +99,19 @@ data class DrivePickerResult(val requestId: Long, val spreadsheetId: String)
 
 @HiltViewModel
 class AuthOnboardingViewModel @Inject constructor(
+    @param:ApplicationContext private val appContext: Context,
     private val googleAuthManager: GoogleAuthManager,
     private val tokenRepository: TokenRepository,
     private val preferencesRepository: PreferencesRepository,
     private val householdConfigRepository: HouseholdConfigRepository,
+    private val database: CuadraCasaDatabase,
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val bankSuggestionDao: BankSuggestionDao,
     private val recurringExpenseDao: RecurringExpenseDao,
     private val billSplitDao: BillSplitDao,
+    private val sharedPurchaseTextRepository: SharedPurchaseTextRepository,
+    private val sharedPurchaseImageRepository: SharedPurchaseImageRepository,
+    private val crossTabNavigationRepository: CrossTabNavigationRepository,
     private val syncScheduler: SyncScheduler,
     private val syncStatusRepository: SyncStatusRepository,
     private val networkChecker: NetworkChecker,
@@ -119,9 +135,14 @@ class AuthOnboardingViewModel @Inject constructor(
     private var nextDrivePickerRequestId = 1L
     private var activeDrivePickerRequestId: Long? = null
     private var consecutiveUserInfo403Count = 0
+    private var hasAttemptedSilentRestore = false
+    private var silentRestoreJob: Job? = null
 
     var activeAuthScopeMode: AuthScopeMode = AuthScopeMode.BASIC_SIGN_IN
         private set
+
+    val currentAccessToken: String?
+        get() = tokenRepository.accessToken
 
     init {
         viewModelScope.launch {
@@ -146,6 +167,14 @@ class AuthOnboardingViewModel @Inject constructor(
             ) { snap, layoutConfig ->
                 snap to layoutConfig.startTab.route
             }.collect { (snap, startTabRoute) ->
+                val shouldStartSilentRestore = !hasAttemptedSilentRestore &&
+                    !snap.spreadsheetId.isNullOrBlank() &&
+                    (!snap.isAuthorized || !snap.hasDriveAccess)
+                if (shouldStartSilentRestore) {
+                    hasAttemptedSilentRestore = true
+                }
+                val isCurrentlyRestoring = shouldStartSilentRestore ||
+                    silentRestoreJob?.isActive == true
                 _uiState.update { state ->
                     state.copy(
                         spreadsheetId = snap.spreadsheetId,
@@ -154,7 +183,57 @@ class AuthOnboardingViewModel @Inject constructor(
                         userName = snap.name,
                         isAuthorized = snap.isAuthorized,
                         hasDriveAccess = snap.hasDriveAccess,
-                        isPreferencesLoaded = true
+                        isPreferencesLoaded = true,
+                        isRestoringSession = isCurrentlyRestoring,
+                        allowOfflineMainEntry = when {
+                            snap.spreadsheetId.isNullOrBlank() -> false
+                            snap.isAuthorized && snap.hasDriveAccess -> false
+                            else -> state.allowOfflineMainEntry
+                        }
+                    )
+                }
+                if (shouldStartSilentRestore) {
+                    silentRestoreJob = viewModelScope.launch {
+                        restorePersistedSessionSilently(snap.email)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun restorePersistedSessionSilently(accountEmail: String) {
+        val outcome = googleAuthManager.requestSilentAuthorization(
+            context = appContext,
+            mode = AuthScopeMode.DRIVE_FILE,
+            accountEmail = accountEmail
+        )
+        when (val decision = resolveSilentRestoreOutcome(outcome, networkChecker.isOnline())) {
+            is SilentRestoreDecision.Authorized -> {
+                handleAuthorizationSuccess(decision.result, AuthScopeMode.DRIVE_FILE)
+                _uiState.update {
+                    it.copy(
+                        isAuthorized = true,
+                        hasDriveAccess = true,
+                        isRestoringSession = false,
+                        allowOfflineMainEntry = false
+                    )
+                }
+            }
+
+            SilentRestoreDecision.EnterOfflineMain -> {
+                _uiState.update {
+                    it.copy(
+                        isRestoringSession = false,
+                        allowOfflineMainEntry = true
+                    )
+                }
+            }
+
+            SilentRestoreDecision.RequireInteractiveSignIn -> {
+                _uiState.update {
+                    it.copy(
+                        isRestoringSession = false,
+                        allowOfflineMainEntry = false
                     )
                 }
             }
@@ -241,12 +320,13 @@ class AuthOnboardingViewModel @Inject constructor(
         authQueue.clear()
     }
 
-    fun applyDrivePickerToken(accessToken: String?) {
+    fun applyDrivePickerToken(accessToken: String?, grantedScopes: List<String> = emptyList()) {
         val clean = accessToken?.takeIf { it.isNotBlank() } ?: return
+        val hasDriveScope = googleAuthManager.hasDriveFileScope(grantedScopes)
         val hadDriveAccessBefore = tokenRepository.hasDriveAccess.value
         val isOnboardingNewUser = _uiState.value.spreadsheetId.isNullOrBlank()
-        tokenRepository.setAccessToken(clean, hasDriveAccess = true)
-        if (!hadDriveAccessBefore && isOnboardingNewUser) {
+        tokenRepository.setAccessToken(clean, hasDriveAccess = hasDriveScope)
+        if (hasDriveScope && !hadDriveAccessBefore && isOnboardingNewUser) {
             analyticsTracker.logGoogleOauthCompleted()
         }
         _uiState.update { it.copy(errorMessage = null) }
@@ -586,9 +666,16 @@ class AuthOnboardingViewModel @Inject constructor(
     }
 
     private fun resetLocalSession(clearAllPreferences: Boolean, snackbarMessage: String) {
+        silentRestoreJob?.cancel()
+        silentRestoreJob = null
+        hasAttemptedSilentRestore = true
+        val previousToken = tokenRepository.accessToken
         tokenRepository.clearToken()
         syncScheduler.cancelSync()
         topBarStateRepository.clear()
+        sharedPurchaseTextRepository.clear()
+        sharedPurchaseImageRepository.clear()
+        crossTabNavigationRepository.clear()
         authQueue.clear()
         clearDrivePickerRequest()
         _drivePickerResult.value = null
@@ -597,6 +684,8 @@ class AuthOnboardingViewModel @Inject constructor(
         _uiState.update { state ->
             state.copy(
                 isLoading = false,
+                isRestoringSession = false,
+                allowOfflineMainEntry = false,
                 isAuthorized = false,
                 hasDriveAccess = false,
                 spreadsheetId = null,
@@ -613,11 +702,16 @@ class AuthOnboardingViewModel @Inject constructor(
             )
         }
         viewModelScope.launch {
-            pendingMovimientoDao.deleteAll()
-            bankSuggestionDao.deleteAll()
-            if (clearAllPreferences) {
-                recurringExpenseDao.deleteAll()
+            googleAuthManager.clearCachedToken(appContext, previousToken)
+            database.withTransaction {
+                pendingMovimientoDao.deleteAll()
+                bankSuggestionDao.deleteAll()
                 billSplitDao.deleteAll()
+                if (clearAllPreferences) {
+                    recurringExpenseDao.deleteAll()
+                }
+            }
+            if (clearAllPreferences) {
                 preferencesRepository.clearAll()
             } else {
                 preferencesRepository.clearSession()
@@ -632,6 +726,23 @@ class AuthOnboardingViewModel @Inject constructor(
     }
 
     companion object {
+        internal fun resolveSilentRestoreOutcome(
+            outcome: SilentAuthResult,
+            isOnline: Boolean
+        ): SilentRestoreDecision = when (outcome) {
+            is SilentAuthResult.Authorized -> SilentRestoreDecision.Authorized(outcome.result)
+
+            SilentAuthResult.ResolutionRequired -> SilentRestoreDecision.RequireInteractiveSignIn
+
+            is SilentAuthResult.TransientError -> if (
+                !isOnline || GoogleAuthManager.isTransientNetworkOrServiceError(outcome.error)
+            ) {
+                SilentRestoreDecision.EnterOfflineMain
+            } else {
+                SilentRestoreDecision.RequireInteractiveSignIn
+            }
+        }
+
         internal fun resolveUserInfoOutcome(
             consecutive403Count: Int,
             result: UserInfoResult
@@ -686,6 +797,12 @@ class AuthOnboardingViewModel @Inject constructor(
             )
         }
     }
+}
+
+internal sealed interface SilentRestoreDecision {
+    data class Authorized(val result: AuthorizationResult) : SilentRestoreDecision
+    data object EnterOfflineMain : SilentRestoreDecision
+    data object RequireInteractiveSignIn : SilentRestoreDecision
 }
 
 internal data class UserInfoOutcome(

@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -87,7 +88,9 @@ import cl.cuadracasa.app.ui.components.SignOutConfirmDialog
 import cl.cuadracasa.app.ui.onboarding.DrivePickerResult
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ConfiguracionScreen(
@@ -109,14 +112,21 @@ fun ConfiguracionScreen(
     val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val isBankNotificationsAvailable = remember(context) {
-        BankNotificationAccessHelper.isListenerServiceRegistered(context)
+    val appContext = context.applicationContext
+    val isBankNotificationsAvailable by produceState(initialValue = false, key1 = appContext) {
+        value = withContext(Dispatchers.IO) {
+            BankNotificationAccessHelper.isListenerServiceRegistered(appContext)
+        }
     }
-    var hasNotificationAccess by remember {
-        mutableStateOf(
-            isBankNotificationsAvailable &&
-                BankNotificationAccessHelper.isNotificationAccessEnabled(context)
-        )
+    var hasNotificationAccess by remember { mutableStateOf(false) }
+    LaunchedEffect(isBankNotificationsAvailable, appContext) {
+        hasNotificationAccess = if (isBankNotificationsAvailable) {
+            withContext(Dispatchers.IO) {
+                BankNotificationAccessHelper.isNotificationAccessEnabled(appContext)
+            }
+        } else {
+            false
+        }
     }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var editingMemberEmail by rememberSaveable { mutableStateOf<String?>(null) }
@@ -170,15 +180,18 @@ fun ConfiguracionScreen(
     }
 
     if (isBankNotificationsAvailable) {
-        DisposableEffect(lifecycleOwner, context) {
+        DisposableEffect(lifecycleOwner, appContext) {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
-                    val nowEnabled =
-                        BankNotificationAccessHelper.isNotificationAccessEnabled(context)
-                    if (!hasNotificationAccess && nowEnabled) {
-                        viewModel.onNotificationsOptInEnabled()
+                    coroutineScope.launch {
+                        val nowEnabled = withContext(Dispatchers.IO) {
+                            BankNotificationAccessHelper.isNotificationAccessEnabled(appContext)
+                        }
+                        if (!hasNotificationAccess && nowEnabled) {
+                            viewModel.onNotificationsOptInEnabled()
+                        }
+                        hasNotificationAccess = nowEnabled
                     }
-                    hasNotificationAccess = nowEnabled
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -520,7 +533,7 @@ fun ConfiguracionScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Sección 0: Casas y origen de datos (Google Sheets)
-                item {
+                item(key = "settings_households", contentType = "settings_card") {
                     HouseholdSourcesCard(
                         households = uiState.savedHouseholds,
                         activeSpreadsheetId = uiState.activeSpreadsheetId
@@ -536,7 +549,7 @@ fun ConfiguracionScreen(
                 }
 
                 // Sección 1: Apariencia y Tema (brillo + catálogo de 10 paletas)
-                item {
+                item(key = "settings_appearance", contentType = "settings_card") {
                     AppearanceAndThemeCard(
                         themeMode = uiState.themeMode,
                         selectedTheme = uiState.appTheme,
@@ -546,7 +559,7 @@ fun ConfiguracionScreen(
                 }
 
                 // Sección 1a: Personalización de pestañas, pantalla inicial y orden de bloques
-                item {
+                item(key = "settings_layout", contentType = "settings_card") {
                     LayoutCustomizationCard(
                         layoutConfig = uiState.layoutConfig,
                         onCustomizeTabsClick = { showTabsCustomizationSheet = true },
@@ -558,7 +571,7 @@ fun ConfiguracionScreen(
                 // Sección 1b: Detección local de compras bancarias (visible solo si el servicio
                 // está declarado en AndroidManifest.xml)
                 if (isBankNotificationsAvailable) {
-                    item {
+                    item(key = "settings_bank_notifications", contentType = "settings_card") {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
@@ -721,7 +734,7 @@ fun ConfiguracionScreen(
                 }
 
                 // Sección 2: Integrantes del hogar (agrupados en una sola superficie tonal)
-                item {
+                item(key = "settings_members_header", contentType = "settings_header") {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = stringResource(R.string.settings_members_title),
@@ -741,7 +754,7 @@ fun ConfiguracionScreen(
                 }
 
                 if (uiState.isSaving) {
-                    item {
+                    item(key = "settings_saving_progress", contentType = "settings_progress") {
                         LinearProgressIndicator(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -753,11 +766,13 @@ fun ConfiguracionScreen(
                 }
 
                 uiState.errorMessage?.let { error ->
-                    item { ErrorBannerCard(message = error) }
+                    item(key = "settings_error_banner", contentType = "settings_error") {
+                        ErrorBannerCard(message = error)
+                    }
                 }
 
                 if (uiState.integrantes.isEmpty() && !uiState.isLoading) {
-                    item {
+                    item(key = "settings_members_empty", contentType = "settings_empty") {
                         Text(
                             text = stringResource(R.string.settings_members_empty),
                             style = MaterialTheme.typography.bodyMedium,
@@ -765,7 +780,7 @@ fun ConfiguracionScreen(
                         )
                     }
                 } else if (uiState.integrantes.isNotEmpty()) {
-                    item {
+                    item(key = "settings_members_card", contentType = "settings_card") {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
@@ -842,7 +857,7 @@ fun ConfiguracionScreen(
                 }
 
                 // Sección 3: Cuenta y cierre de sesión
-                item {
+                item(key = "settings_account_card", contentType = "settings_card") {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -905,15 +920,19 @@ fun ConfiguracionScreen(
                                                 spreadsheetId
                                             )
                                             coroutineScope.launch {
-                                                clipboard.setClipEntry(
-                                                    ClipEntry(
-                                                        ClipData.newPlainText(
-                                                            clipLabelLink,
-                                                            url
+                                                val copied = runCatching {
+                                                    clipboard.setClipEntry(
+                                                        ClipEntry(
+                                                            ClipData.newPlainText(
+                                                                clipLabelLink,
+                                                                url
+                                                            )
                                                         )
                                                     )
-                                                )
-                                                onShowSnackbar(linkCopiedMsg)
+                                                }.isSuccess
+                                                if (copied) {
+                                                    onShowSnackbar(linkCopiedMsg)
+                                                }
                                             }
                                         },
                                         shape = MaterialTheme.shapes.medium,
@@ -1045,7 +1064,7 @@ fun ConfiguracionScreen(
                 }
 
                 // Sección 4: Borrar todos los datos y partir de 0
-                item {
+                item(key = "settings_reset_card", contentType = "settings_danger_card") {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,

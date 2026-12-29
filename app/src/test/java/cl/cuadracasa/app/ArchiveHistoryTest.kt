@@ -185,34 +185,34 @@ class ArchiveHistoryTest {
     }
 
     @Test
-    fun `plan aplica tolerancia de 1 CLP y bloquea descuadre global mayor`() {
+    fun `plan exige saldo cero exacto y bloquea cualquier descuadre global`() {
         val gasto = mov("g1", "2024-05-01", montoClp = 10_000L)
-        val transferenciaExactaMenosUno = mov(
-            "t1",
+        val transferenciaExacta = mov(
+            "t0",
             "2024-05-10",
             pagadoPor = beto.email,
-            montoClp = 4_999L,
+            montoClp = 5_000L,
             modoReparto = ModoReparto.PERSONAL,
             detalleRepartoJson = toAnaJson,
             tipoMovimiento = TipoMovimiento.TRANSFERENCIA
         )
-        val transferenciaMenosDos = transferenciaExactaMenosUno.copy(
-            idUuid = "t2",
-            montoClp = 4_998L
+        val transferenciaMenosUno = transferenciaExacta.copy(
+            idUuid = "t1",
+            montoClp = 4_999L
         )
 
-        val withinTolerance = ArchiveHistoryPlanner.plan(
-            allMovimientos = listOf(gasto, transferenciaExactaMenosUno),
+        val settled = ArchiveHistoryPlanner.plan(
+            allMovimientos = listOf(gasto, transferenciaExacta),
             integrantes = pair,
             pendingCount = 0,
             isSyncInProgress = false,
             today = LocalDate.of(2026, 6, 1)
         )
-        assertTrue(withinTolerance.canArchive)
-        assertTrue(withinTolerance.blockers.isEmpty())
+        assertTrue(settled.canArchive)
+        assertTrue(settled.blockers.isEmpty())
 
         val unsettled = ArchiveHistoryPlanner.plan(
-            allMovimientos = listOf(gasto, transferenciaMenosDos),
+            allMovimientos = listOf(gasto, transferenciaMenosUno),
             integrantes = pair,
             pendingCount = 0,
             isSyncInProgress = false,
@@ -222,7 +222,7 @@ class ArchiveHistoryTest {
         val globalBlocker = unsettled.blockers
             .filterIsInstance<ArchiveBlocker.UnsettledGlobalBalance>()
             .single()
-        assertEquals(2L, globalBlocker.maxAbsBalanceClp)
+        assertEquals(1L, globalBlocker.maxAbsBalanceClp)
     }
 
     @Test

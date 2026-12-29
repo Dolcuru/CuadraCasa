@@ -32,7 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -409,8 +409,8 @@ internal fun LinkHouseholdDialog(
     val isAuthorizedFromPicker = extractedId != null && extractedId == authorizedSpreadsheetId
     val showUrlError = urlText.isNotBlank() && extractedId == null
 
-    LaunchedEffect(drivePickerResult, pendingPickerRequestId) {
-        val result = drivePickerResult ?: return@LaunchedEffect
+    SideEffect(drivePickerResult, pendingPickerRequestId) {
+        val result = drivePickerResult ?: return@SideEffect
         if (result.requestId == pendingPickerRequestId) {
             val shouldConfirm = pendingPickerConfirm
             pendingPickerRequestId = null

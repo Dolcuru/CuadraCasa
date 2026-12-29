@@ -297,7 +297,7 @@ object PersonalBalanceCalculator {
             return BankFlowResult(0L, 0L, 0L, 0L, emptyMap())
         }
         var ingresos = 0L
-        var transRecibidas = 0.0
+        var transRecibidas = 0L
         var gastosPagados = 0L
         var transEnviadas = 0L
         val pagadosByCat = LinkedHashMap<String, Pair<String, Long>>()
@@ -326,10 +326,9 @@ object PersonalBalanceCalculator {
                 TipoMovimiento.TRANSFERENCIA -> {
                     if (isPayer) transEnviadas += mov.montoClp
                     val detalle = parsedDetalles[mov].orEmpty()
-                    for ((emailRaw, pct) in detalle) {
-                        if (emailRaw.trim().lowercase(Locale.ROOT) == personKey) {
-                            transRecibidas += mov.montoClp.toDouble() * (pct / 100.0)
-                        }
+                    if (detalle.isNotEmpty()) {
+                        val shares = RepartoCalculator.distribuirMovimientoClp(mov, detalle)
+                        transRecibidas += shares[personKey] ?: 0L
                     }
                 }
             }
@@ -337,7 +336,7 @@ object PersonalBalanceCalculator {
 
         return BankFlowResult(
             ingresosClp = ingresos,
-            transferenciasRecibidasClp = transRecibidas.roundToLong(),
+            transferenciasRecibidasClp = transRecibidas,
             gastosPagadosClp = gastosPagados,
             transferenciasEnviadasClp = transEnviadas,
             gastosPagadosByCategory = pagadosByCat.values.associate { it }
@@ -352,9 +351,9 @@ object PersonalBalanceCalculator {
         if (personKey.isBlank()) {
             return RealSpendResult(0L, 0L, emptyMap())
         }
-        var individual = 0.0
-        var compartido = 0.0
-        val byCat = LinkedHashMap<String, Pair<String, Double>>()
+        var individual = 0L
+        var compartido = 0L
+        val byCat = LinkedHashMap<String, Pair<String, Long>>()
 
         for (mov in movimientos) {
             if (mov.tipoMovimiento != TipoMovimiento.GASTO) continue
@@ -368,37 +367,32 @@ object PersonalBalanceCalculator {
                 else -> continue
             }
 
-            var personPct = 0.0
-            for ((emailRaw, pct) in effectiveDetalle) {
-                if (emailRaw.trim().lowercase(Locale.ROOT) == personKey) {
-                    personPct += pct
-                }
-            }
-            if (personPct <= 0.0) continue
+            val shares = RepartoCalculator.distribuirMovimientoClp(mov, effectiveDetalle)
+            val shareClp = shares[personKey] ?: 0L
+            if (shareClp <= 0L) continue
 
-            val share = mov.montoClp.toDouble() * (personPct / 100.0)
             val isIndividual = mov.modoReparto == ModoReparto.PERSONAL ||
-                (effectiveDetalle.size == 1 && personPct >= 99.99)
+                (shares.size == 1 && shareClp == mov.montoClp)
             if (isIndividual) {
-                individual += share
+                individual += shareClp
             } else {
-                compartido += share
+                compartido += shareClp
             }
 
             val displayName = mov.categoria.trim().ifBlank { "Sin categoría" }
             val key = displayName.lowercase(Locale.ROOT)
             val existing = byCat[key]
             byCat[key] = if (existing == null) {
-                displayName to share
+                displayName to shareClp
             } else {
-                existing.first to (existing.second + share)
+                existing.first to (existing.second + shareClp)
             }
         }
 
         return RealSpendResult(
-            individualClp = individual.roundToLong(),
-            compartidoClp = compartido.roundToLong(),
-            byCategory = byCat.values.associate { (name, amount) -> name to amount.roundToLong() }
+            individualClp = individual,
+            compartidoClp = compartido,
+            byCategory = byCat.values.associate { it }
         )
     }
 

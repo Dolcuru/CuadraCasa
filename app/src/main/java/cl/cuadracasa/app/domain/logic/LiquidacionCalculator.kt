@@ -11,7 +11,6 @@ import cl.cuadracasa.app.domain.model.TransferenciaSugerida
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
-import kotlin.math.roundToLong
 
 object LiquidacionCalculator {
 
@@ -55,11 +54,11 @@ object LiquidacionCalculator {
         }
 
         val pagadoMap = LinkedHashMap<String, Long>()
-        val correspondeMap = LinkedHashMap<String, Double>()
+        val correspondeMap = LinkedHashMap<String, Long>()
         activeMembers.forEach { member ->
             val key = member.email.trim()
             pagadoMap[key] = 0L
-            correspondeMap[key] = 0.0
+            correspondeMap[key] = 0L
         }
 
         val movimientosLiquidables = movimientos.filter {
@@ -101,18 +100,17 @@ object LiquidacionCalculator {
                 pagadoMap[payerKey] = (pagadoMap[payerKey] ?: 0L) + mov.montoClp
             }
 
-            for ((emailRaw, pct) in effectiveDetalle) {
-                val canonical = emailKeyToCanonical[emailRaw.trim().lowercase(Locale.ROOT)]
-                    ?: continue
-                val share = mov.montoClp.toDouble() * (pct / 100.0)
-                correspondeMap[canonical] = (correspondeMap[canonical] ?: 0.0) + share
+            val sharesByEmail = RepartoCalculator.distribuirMovimientoClp(mov, effectiveDetalle)
+            for ((emailLower, shareClp) in sharesByEmail) {
+                val canonical = emailKeyToCanonical[emailLower] ?: continue
+                correspondeMap[canonical] = (correspondeMap[canonical] ?: 0L) + shareClp
             }
         }
 
         val saldos = activeMembers.map { member ->
             val key = member.email.trim()
             val pagado = pagadoMap[key] ?: 0L
-            val corresponde = (correspondeMap[key] ?: 0.0).roundToLong()
+            val corresponde = correspondeMap[key] ?: 0L
             val saldoNeto = pagado - corresponde
             SaldoIntegrante(
                 integrante = key,
@@ -129,7 +127,7 @@ object LiquidacionCalculator {
     /**
      * Empareja iterativamente al deudor con mayor deuda (Saldo_Neto_CLP ascendente)
      * contra el acreedor con mayor saldo a favor (Saldo_Neto_CLP descendente),
-     * aplicando min(abs(deuda), saldo) hasta tolerancia ±1 CLP.
+     * aplicando min(abs(deuda), saldo) hasta saldar exactamente en $0 CLP.
      */
     fun calcularTransferencias(
         saldos: List<SaldoIntegrante>,
@@ -138,13 +136,13 @@ object LiquidacionCalculator {
         data class MutableSaldo(val integrante: String, var saldo: Long)
 
         val deudores = saldos
-            .filter { it.saldoNetoClp < -1L }
+            .filter { it.saldoNetoClp < 0L }
             .sortedBy { it.saldoNetoClp } // Ascendente: más negativo (mayor deuda) primero
             .map { MutableSaldo(it.integrante, it.saldoNetoClp) }
             .toMutableList()
 
         val acreedores = saldos
-            .filter { it.saldoNetoClp > 1L }
+            .filter { it.saldoNetoClp > 0L }
             .sortedByDescending { it.saldoNetoClp } // Descendente: mayor saldo a favor primero
             .map { MutableSaldo(it.integrante, it.saldoNetoClp) }
             .toMutableList()
@@ -159,17 +157,17 @@ object LiquidacionCalculator {
             val deuda = abs(deudor.saldo)
             val credito = acreedor.saldo
 
-            if (deuda <= 1L) {
+            if (deuda <= 0L) {
                 i++
                 continue
             }
-            if (credito <= 1L) {
+            if (credito <= 0L) {
                 j++
                 continue
             }
 
             val monto = min(deuda, credito)
-            if (monto > 1L) {
+            if (monto > 0L) {
                 result.add(
                     TransferenciaSugerida(
                         deudor = deudor.integrante,
@@ -182,8 +180,8 @@ object LiquidacionCalculator {
             deudor.saldo += monto
             acreedor.saldo -= monto
 
-            if (abs(deudor.saldo) <= 1L) i++
-            if (acreedor.saldo <= 1L) j++
+            if (abs(deudor.saldo) <= 0L) i++
+            if (acreedor.saldo <= 0L) j++
         }
 
         if (result.size > Constants.MAX_SUGGESTED_TRANSFERS) {

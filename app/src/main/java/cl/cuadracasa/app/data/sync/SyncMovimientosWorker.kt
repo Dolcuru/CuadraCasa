@@ -6,6 +6,9 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
+import cl.cuadracasa.app.data.auth.AuthScopeMode
+import cl.cuadracasa.app.data.auth.GoogleAuthManager
+import cl.cuadracasa.app.data.auth.SilentAuthResult
 import cl.cuadracasa.app.data.auth.TokenRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatus
@@ -46,11 +49,14 @@ class SyncMovimientosWorker @AssistedInject constructor(
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val sheetsRepository: SheetsRepository,
     private val householdConfigRepository: HouseholdConfigRepository,
+    private val googleAuthManager: GoogleAuthManager,
     private val tokenRepository: TokenRepository,
     private val preferencesRepository: PreferencesRepository,
     private val syncStatusRepository: SyncStatusRepository,
     private val syncScheduler: SyncScheduler
 ) : CoroutineWorker(appContext, params) {
+
+    private var hasAttemptedSilentRefreshInRun: Boolean = false
 
     override suspend fun doWork(): Result {
         val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -59,12 +65,29 @@ class SyncMovimientosWorker @AssistedInject constructor(
             return Result.success()
         }
 
-        // Si accessToken == null o falta permiso drive.file, no reintenta con backoff:
-        // requiere reautorización incremental desde una Activity.
+        // Si el proceso se reinició (p. ej. tras actualizar la app), intenta recuperar un token
+        // silenciosamente vía Google Play Services antes de pedir reautorización interactiva.
         if (tokenRepository.accessToken == null || !tokenRepository.hasDriveAccess.value) {
-            Log.w(TAG, "Token o permiso drive.file ausente; marcando REQUIERE_REAUTORIZACION.")
-            syncStatusRepository.setSyncStatus(SyncStatus.REQUIERE_REAUTORIZACION)
-            return Result.failure()
+            hasAttemptedSilentRefreshInRun = true
+            val silentOutcome = googleAuthManager.requestSilentAuthorization(
+                context = applicationContext,
+                mode = AuthScopeMode.DRIVE_FILE,
+                accountEmail = preferencesRepository.getUserEmail()
+            )
+            when (val resolution = resolveMissingTokenOutcome(silentOutcome, runAttemptCount)) {
+                is MissingTokenResolution.TokenRestored -> {
+                    tokenRepository.setAccessToken(
+                        token = resolution.accessToken,
+                        hasDriveAccess = true
+                    )
+                }
+
+                is MissingTokenResolution.Terminal -> {
+                    Log.w(TAG, resolution.logMessage)
+                    syncStatusRepository.setSyncStatus(resolution.syncStatus)
+                    return resolution.workerResult
+                }
+            }
         }
 
         syncStatusRepository.setSyncStatus(SyncStatus.SINCRONIZANDO)
@@ -263,6 +286,31 @@ class SyncMovimientosWorker @AssistedInject constructor(
         stepName = stepName,
         runAttemptCount = runAttemptCount,
         setStatus = { syncStatusRepository.setSyncStatus(it) },
+        onUnauthorized = {
+            val rejectedToken = tokenRepository.accessToken
+            tokenRepository.clearToken()
+            googleAuthManager.clearCachedToken(applicationContext, rejectedToken)
+            if (hasAttemptedSilentRefreshInRun) {
+                false
+            } else {
+                hasAttemptedSilentRefreshInRun = true
+                val silentOutcome = googleAuthManager.requestSilentAuthorization(
+                    context = applicationContext,
+                    mode = AuthScopeMode.DRIVE_FILE,
+                    accountEmail = preferencesRepository.getUserEmail()
+                )
+                val resolution = resolveMissingTokenOutcome(silentOutcome, runAttemptCount)
+                if (resolution is MissingTokenResolution.TokenRestored) {
+                    tokenRepository.setAccessToken(
+                        token = resolution.accessToken,
+                        hasDriveAccess = true
+                    )
+                    true
+                } else {
+                    false
+                }
+            }
+        },
         block = block
     )
 
@@ -343,6 +391,7 @@ class SyncMovimientosWorker @AssistedInject constructor(
             stepName: String,
             runAttemptCount: Int,
             setStatus: suspend (SyncStatus) -> Unit,
+            onUnauthorized: (suspend () -> Boolean)? = null,
             logWarn: (String, Throwable) -> Unit = { msg, t ->
                 Log.w(TAG, "$msg (${t.safeLogSummary()})")
             },
@@ -350,41 +399,111 @@ class SyncMovimientosWorker @AssistedInject constructor(
                 Log.e(TAG, "$msg (${t.safeLogSummary()})")
             },
             block: suspend () -> T
-        ): SyncStepOutcome<T> = try {
-            SyncStepOutcome.Success(block())
-        } catch (e: CancellationException) {
-            withContext(NonCancellable) {
-                setStatus(SyncStatus.INACTIVO)
+        ): SyncStepOutcome<T> {
+            var retriedAfter401 = false
+            while (true) {
+                try {
+                    return SyncStepOutcome.Success(block())
+                } catch (e: CancellationException) {
+                    withContext(NonCancellable) {
+                        setStatus(SyncStatus.INACTIVO)
+                    }
+                    throw e
+                } catch (e: UnauthorizedException) {
+                    if (!retriedAfter401 && onUnauthorized != null) {
+                        retriedAfter401 = true
+                        val refreshed = onUnauthorized()
+                        if (refreshed) {
+                            continue
+                        }
+                    }
+                    logWarn("401 en $stepName", e)
+                    setStatus(SyncStatus.REQUIERE_REAUTORIZACION)
+                    return SyncStepOutcome.Terminal(Result.failure())
+                } catch (e: RetryableApiException) {
+                    if (shouldRetry(runAttemptCount)) {
+                        logWarn(
+                            "Error retryable ${e.statusCode} en $stepName (intento $runAttemptCount); reintentando.",
+                            e
+                        )
+                        setStatus(SyncStatus.INACTIVO)
+                        return SyncStepOutcome.Terminal(Result.retry())
+                    } else {
+                        logError(
+                            "Error ${e.statusCode} en $stepName agotó reintentos ($runAttemptCount).",
+                            e
+                        )
+                        setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
+                        return SyncStepOutcome.Terminal(Result.failure())
+                    }
+                } catch (e: ApiHttpException) {
+                    logError("Error HTTP ${e.statusCode} en $stepName", e)
+                    setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
+                    return SyncStepOutcome.Terminal(Result.failure())
+                } catch (e: Exception) {
+                    logError("Error inesperado en $stepName", e)
+                    setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
+                    return SyncStepOutcome.Terminal(Result.failure())
+                }
             }
-            throw e
-        } catch (e: UnauthorizedException) {
-            logWarn("401 en $stepName", e)
-            setStatus(SyncStatus.REQUIERE_REAUTORIZACION)
-            SyncStepOutcome.Terminal(Result.failure())
-        } catch (e: RetryableApiException) {
-            if (shouldRetry(runAttemptCount)) {
-                logWarn(
-                    "Error retryable ${e.statusCode} en $stepName (intento $runAttemptCount); reintentando.",
-                    e
+        }
+
+        internal fun resolveMissingTokenOutcome(
+            outcome: SilentAuthResult,
+            runAttemptCount: Int
+        ): MissingTokenResolution = when (outcome) {
+            is SilentAuthResult.Authorized -> {
+                val token = outcome.result.accessToken?.takeIf { it.isNotBlank() }
+                if (token != null) {
+                    MissingTokenResolution.TokenRestored(token)
+                } else {
+                    MissingTokenResolution.Terminal(
+                        syncStatus = SyncStatus.REQUIERE_REAUTORIZACION,
+                        workerResult = Result.failure(),
+                        logMessage = "Token silencioso vacío; marcando REQUIERE_REAUTORIZACION."
+                    )
+                }
+            }
+
+            is SilentAuthResult.TransientError -> if (
+                !GoogleAuthManager.isTransientNetworkOrServiceError(outcome.error)
+            ) {
+                MissingTokenResolution.Terminal(
+                    syncStatus = SyncStatus.REQUIERE_REAUTORIZACION,
+                    workerResult = Result.failure(),
+                    logMessage = "Error no transitorio al restaurar token " +
+                        "(${outcome.error.safeLogSummary()}); marcando REQUIERE_REAUTORIZACION."
                 )
-                setStatus(SyncStatus.INACTIVO)
-                SyncStepOutcome.Terminal(Result.retry())
+            } else if (shouldRetry(runAttemptCount)) {
+                MissingTokenResolution.Terminal(
+                    syncStatus = SyncStatus.INACTIVO,
+                    workerResult = Result.retry(),
+                    logMessage = "Error temporal al restaurar token silenciosamente " +
+                        "(${outcome.error.safeLogSummary()}); reintentando."
+                )
             } else {
-                logError(
-                    "Error ${e.statusCode} en $stepName agotó reintentos ($runAttemptCount).",
-                    e
+                MissingTokenResolution.Terminal(
+                    syncStatus = SyncStatus.ERROR_REINTENTAR_MANUAL,
+                    workerResult = Result.failure(),
+                    logMessage = "Error al restaurar token agotó reintentos " +
+                        "(${outcome.error.safeLogSummary()})."
                 )
-                setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
-                SyncStepOutcome.Terminal(Result.failure())
             }
-        } catch (e: ApiHttpException) {
-            logError("Error HTTP ${e.statusCode} en $stepName", e)
-            setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
-            SyncStepOutcome.Terminal(Result.failure())
-        } catch (e: Exception) {
-            logError("Error inesperado en $stepName", e)
-            setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
-            SyncStepOutcome.Terminal(Result.failure())
+
+            SilentAuthResult.ResolutionRequired -> MissingTokenResolution.Terminal(
+                syncStatus = SyncStatus.REQUIERE_REAUTORIZACION,
+                workerResult = Result.failure(),
+                logMessage = "Token o permiso drive.file ausente; marcando REQUIERE_REAUTORIZACION."
+            )
         }
     }
+}
+
+internal sealed interface MissingTokenResolution {
+    data class TokenRestored(val accessToken: String) : MissingTokenResolution
+    data class Terminal(
+        val syncStatus: SyncStatus,
+        val workerResult: ListenableWorker.Result,
+        val logMessage: String
+    ) : MissingTokenResolution
 }

@@ -2,6 +2,7 @@ package cl.cuadracasa.app.ui.settings
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -520,16 +521,14 @@ internal fun SectionsCustomizationSheet(
                 }
             }
 
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(end = 8.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(
-                    items = CustomizableScreenTab.entries,
-                    key = { it.name },
-                    contentType = { "screen_tab_chip" }
-                ) { tab ->
+                CustomizableScreenTab.entries.forEach { tab ->
                     FilterChip(
                         selected = selectedScreen == tab,
                         onClick = { selectedScreen = tab },

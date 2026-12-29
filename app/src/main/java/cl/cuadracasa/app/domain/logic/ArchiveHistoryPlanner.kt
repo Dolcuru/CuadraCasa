@@ -11,7 +11,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToLong
 
 enum class ArchiveProgressStep(val stepIndex: Int, val totalSteps: Int, val label: String) {
     PREPARING_SHEET(1, 5, "Preparando pestaña histórica…"),
@@ -89,7 +88,7 @@ data class ArchivePlan(
 object ArchiveHistoryPlanner {
     val HISTORICO_TITLE_REGEX = Regex("^Historico_\\d{4}(_\\d{4})?$")
 
-    private const val BALANCE_TOLERANCE_CLP = 1L
+    private const val BALANCE_TOLERANCE_CLP = 0L
     private const val MIN_VALID_YEAR = 1990
     private const val MAX_VALID_YEAR = 2150
 
@@ -145,7 +144,7 @@ object ArchiveHistoryPlanner {
 
     /**
      * Sugiere el año de corte más reciente cuyos movimientos restantes queden saldados
-     * (|saldoNetoClp| <= 1 CLP). Si ninguno cumple, devuelve el mayor año elegible para
+     * (saldoNetoClp == 0 CLP). Si ninguno cumple, devuelve el mayor año elegible para
      * que la interfaz muestre el bloqueo real.
      */
     fun suggestDefaultCutoffYear(
@@ -335,7 +334,7 @@ object ArchiveHistoryPlanner {
         // Acumula pagado y corresponde por año en una sola pasada O(N) para evitar
         // re-parsear JSON de 8.000+ movimientos por cada año candidato.
         val pagadoByYear = HashMap<Int?, LongArray>()
-        val correspondeByYear = HashMap<Int?, DoubleArray>()
+        val correspondeByYear = HashMap<Int?, LongArray>()
 
         for ((mov, year) in yearsByMov) {
             if (mov.tipoMovimiento != TipoMovimiento.GASTO &&
@@ -356,21 +355,22 @@ object ArchiveHistoryPlanner {
             }
 
             val pagadoArr = pagadoByYear.getOrPut(year) { LongArray(memberCount) }
-            val correspondeArr = correspondeByYear.getOrPut(year) { DoubleArray(memberCount) }
+            val correspondeArr = correspondeByYear.getOrPut(year) { LongArray(memberCount) }
 
             if (payerIndex != null) {
                 pagadoArr[payerIndex] += mov.montoClp
             }
-            for ((emailRaw, pct) in effectiveDetalle) {
-                val memberIdx = emailKeyToIndex[emailRaw.trim().lowercase(Locale.ROOT)] ?: continue
-                correspondeArr[memberIdx] += mov.montoClp.toDouble() * (pct / 100.0)
+            val shares = RepartoCalculator.distribuirMovimientoClp(mov, effectiveDetalle)
+            for ((emailLower, shareClp) in shares) {
+                val memberIdx = emailKeyToIndex[emailLower] ?: continue
+                correspondeArr[memberIdx] += shareClp
             }
         }
 
         val allYearsKeys = (pagadoByYear.keys + correspondeByYear.keys).toSet()
         return candidateYearsDesc.firstOrNull { candidate ->
             val remPagado = LongArray(memberCount)
-            val remCorresponde = DoubleArray(memberCount)
+            val remCorresponde = LongArray(memberCount)
             for (yearKey in allYearsKeys) {
                 if (yearKey == null || yearKey > candidate) {
                     pagadoByYear[yearKey]?.let { arr ->
@@ -382,7 +382,7 @@ object ArchiveHistoryPlanner {
                 }
             }
             (0 until memberCount).all { i ->
-                abs(remPagado[i] - remCorresponde[i].roundToLong()) <= BALANCE_TOLERANCE_CLP
+                abs(remPagado[i] - remCorresponde[i]) <= BALANCE_TOLERANCE_CLP
             }
         } ?: candidateYearsDesc.first()
     }

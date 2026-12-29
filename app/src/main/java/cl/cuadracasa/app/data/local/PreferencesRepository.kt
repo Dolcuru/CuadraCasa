@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 data class UsdRateCache(val rate: Double, val fetchedAtMillis: Long)
 
@@ -198,10 +199,12 @@ class PreferencesRepository @Inject constructor(
     }
 
     suspend fun updateLayoutConfig(transform: (AppLayoutConfig) -> AppLayoutConfig) {
-        dataStore.edit { prefs ->
-            val current = parseLayoutConfig(prefs[Keys.LAYOUT_CONFIG_JSON].orEmpty())
-            val next = transform(current).normalized()
-            prefs[Keys.LAYOUT_CONFIG_JSON] = serializeLayoutConfig(next)
+        withContext(defaultDispatcher) {
+            dataStore.edit { prefs ->
+                val current = parseLayoutConfig(prefs[Keys.LAYOUT_CONFIG_JSON].orEmpty())
+                val next = transform(current).normalized()
+                prefs[Keys.LAYOUT_CONFIG_JSON] = serializeLayoutConfig(next)
+            }
         }
     }
 
@@ -216,21 +219,23 @@ class PreferencesRepository @Inject constructor(
     suspend fun saveSpreadsheetId(spreadsheetId: String, householdName: String? = null) {
         val cleanId = spreadsheetId.trim()
         if (cleanId.isBlank()) return
-        dataStore.edit { prefs ->
-            val previousId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
-            if (previousId.isNotBlank() && previousId != cleanId) {
-                migrateLegacyHouseholdDataIfNeeded(prefs, previousId)
-                prefs.remove(Keys.CACHED_MEMBERS_JSON)
+        withContext(defaultDispatcher) {
+            dataStore.edit { prefs ->
+                val previousId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+                if (previousId.isNotBlank() && previousId != cleanId) {
+                    migrateLegacyHouseholdDataIfNeeded(prefs, previousId)
+                    prefs.remove(Keys.CACHED_MEMBERS_JSON)
+                }
+                val stored = parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty())
+                val withPrevious = HogarOrigen.ensureActiveIncluded(stored, previousId)
+                val updated = HogarOrigen.upsert(
+                    current = withPrevious,
+                    spreadsheetId = cleanId,
+                    nombre = householdName
+                )
+                prefs[Keys.SPREADSHEET_ID] = cleanId
+                prefs[Keys.SAVED_HOUSEHOLDS_JSON] = serializeSavedHouseholds(updated)
             }
-            val stored = parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty())
-            val withPrevious = HogarOrigen.ensureActiveIncluded(stored, previousId)
-            val updated = HogarOrigen.upsert(
-                current = withPrevious,
-                spreadsheetId = cleanId,
-                nombre = householdName
-            )
-            prefs[Keys.SPREADSHEET_ID] = cleanId
-            prefs[Keys.SAVED_HOUSEHOLDS_JSON] = serializeSavedHouseholds(updated)
         }
     }
 
@@ -238,26 +243,30 @@ class PreferencesRepository @Inject constructor(
         val cleanId = spreadsheetId.trim()
         val cleanName = newName.trim()
         if (cleanId.isBlank() || cleanName.isBlank()) return
-        dataStore.edit { prefs ->
-            val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
-            val stored = parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty())
-            val ensured = HogarOrigen.ensureActiveIncluded(stored, activeId)
-            val updated = HogarOrigen.rename(ensured, cleanId, cleanName)
-            prefs[Keys.SAVED_HOUSEHOLDS_JSON] = serializeSavedHouseholds(updated)
+        withContext(defaultDispatcher) {
+            dataStore.edit { prefs ->
+                val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+                val stored = parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty())
+                val ensured = HogarOrigen.ensureActiveIncluded(stored, activeId)
+                val updated = HogarOrigen.rename(ensured, cleanId, cleanName)
+                prefs[Keys.SAVED_HOUSEHOLDS_JSON] = serializeSavedHouseholds(updated)
+            }
         }
     }
 
     suspend fun removeHousehold(spreadsheetId: String) {
         val cleanId = spreadsheetId.trim()
         if (cleanId.isBlank()) return
-        dataStore.edit { prefs ->
-            val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
-            val stored = parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty())
-            val ensured = HogarOrigen.ensureActiveIncluded(stored, activeId)
-            val updated = HogarOrigen.remove(ensured, cleanId, activeId)
-            prefs[Keys.SAVED_HOUSEHOLDS_JSON] = serializeSavedHouseholds(updated)
-            if (cleanId != activeId && updated.size < ensured.size) {
-                removeScopedHouseholdData(prefs, cleanId)
+        withContext(defaultDispatcher) {
+            dataStore.edit { prefs ->
+                val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+                val stored = parseSavedHouseholds(prefs[Keys.SAVED_HOUSEHOLDS_JSON].orEmpty())
+                val ensured = HogarOrigen.ensureActiveIncluded(stored, activeId)
+                val updated = HogarOrigen.remove(ensured, cleanId, activeId)
+                prefs[Keys.SAVED_HOUSEHOLDS_JSON] = serializeSavedHouseholds(updated)
+                if (cleanId != activeId && updated.size < ensured.size) {
+                    removeScopedHouseholdData(prefs, cleanId)
+                }
             }
         }
     }
@@ -335,46 +344,50 @@ class PreferencesRepository @Inject constructor(
     }
 
     suspend fun saveExpenseTemplate(plantilla: GastoPlantilla) {
-        dataStore.edit { prefs ->
-            val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
-            if (activeId.isNotBlank()) {
-                migrateLegacyHouseholdDataIfNeeded(prefs, activeId)
+        withContext(defaultDispatcher) {
+            dataStore.edit { prefs ->
+                val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+                if (activeId.isNotBlank()) {
+                    migrateLegacyHouseholdDataIfNeeded(prefs, activeId)
+                }
+                val scopeKey = activeId.ifBlank { LOCAL_SCOPE_KEY }
+                val byHousehold = parseExpenseTemplatesByHousehold(
+                    prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON].orEmpty()
+                ).toMutableMap()
+                val current = byHousehold[scopeKey].orEmpty()
+                val filtered = current.filterNot {
+                    it.id == plantilla.id ||
+                        it.descripcion.equals(plantilla.descripcion, ignoreCase = true)
+                }
+                val updated = (listOf(plantilla) + filtered).take(MAX_EXPENSE_TEMPLATES)
+                byHousehold[scopeKey] = updated
+                prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON] =
+                    serializeExpenseTemplatesByHousehold(byHousehold)
             }
-            val scopeKey = activeId.ifBlank { LOCAL_SCOPE_KEY }
-            val byHousehold = parseExpenseTemplatesByHousehold(
-                prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON].orEmpty()
-            ).toMutableMap()
-            val current = byHousehold[scopeKey].orEmpty()
-            val filtered = current.filterNot {
-                it.id == plantilla.id ||
-                    it.descripcion.equals(plantilla.descripcion, ignoreCase = true)
-            }
-            val updated = (listOf(plantilla) + filtered).take(MAX_EXPENSE_TEMPLATES)
-            byHousehold[scopeKey] = updated
-            prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON] =
-                serializeExpenseTemplatesByHousehold(byHousehold)
         }
     }
 
     suspend fun deleteExpenseTemplate(templateId: String) {
-        dataStore.edit { prefs ->
-            val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
-            if (activeId.isNotBlank()) {
-                migrateLegacyHouseholdDataIfNeeded(prefs, activeId)
+        withContext(defaultDispatcher) {
+            dataStore.edit { prefs ->
+                val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+                if (activeId.isNotBlank()) {
+                    migrateLegacyHouseholdDataIfNeeded(prefs, activeId)
+                }
+                val scopeKey = activeId.ifBlank { LOCAL_SCOPE_KEY }
+                val byHousehold = parseExpenseTemplatesByHousehold(
+                    prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON].orEmpty()
+                ).toMutableMap()
+                val current = byHousehold[scopeKey].orEmpty()
+                val updated = current.filterNot { it.id == templateId }
+                if (updated.isEmpty()) {
+                    byHousehold.remove(scopeKey)
+                } else {
+                    byHousehold[scopeKey] = updated
+                }
+                prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON] =
+                    serializeExpenseTemplatesByHousehold(byHousehold)
             }
-            val scopeKey = activeId.ifBlank { LOCAL_SCOPE_KEY }
-            val byHousehold = parseExpenseTemplatesByHousehold(
-                prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON].orEmpty()
-            ).toMutableMap()
-            val current = byHousehold[scopeKey].orEmpty()
-            val updated = current.filterNot { it.id == templateId }
-            if (updated.isEmpty()) {
-                byHousehold.remove(scopeKey)
-            } else {
-                byHousehold[scopeKey] = updated
-            }
-            prefs[Keys.EXPENSE_TEMPLATES_BY_HOUSEHOLD_JSON] =
-                serializeExpenseTemplatesByHousehold(byHousehold)
         }
     }
 
@@ -382,30 +395,32 @@ class PreferencesRepository @Inject constructor(
         val key = CategoryHistoryMatcher.normalizeKey(description)
         val cleanCategory = category.trim()
         if (key.length < 3 || cleanCategory.isBlank()) return
-        dataStore.edit { prefs ->
-            val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
-            if (activeId.isNotBlank()) {
-                migrateLegacyHouseholdDataIfNeeded(prefs, activeId)
-            }
-            val scopeKey = activeId.ifBlank { LOCAL_SCOPE_KEY }
-            val byHousehold = parseCategoryHistoryByHousehold(
-                prefs[Keys.CATEGORY_HISTORY_BY_HOUSEHOLD_JSON].orEmpty()
-            ).toMutableMap()
-            val current = byHousehold[scopeKey].orEmpty()
-            val updated = LinkedHashMap<String, String>(current.size + 1)
-            for ((k, v) in current) {
-                if (k != key) {
-                    updated[k] = v
+        withContext(defaultDispatcher) {
+            dataStore.edit { prefs ->
+                val activeId = prefs[Keys.SPREADSHEET_ID]?.trim().orEmpty()
+                if (activeId.isNotBlank()) {
+                    migrateLegacyHouseholdDataIfNeeded(prefs, activeId)
                 }
+                val scopeKey = activeId.ifBlank { LOCAL_SCOPE_KEY }
+                val byHousehold = parseCategoryHistoryByHousehold(
+                    prefs[Keys.CATEGORY_HISTORY_BY_HOUSEHOLD_JSON].orEmpty()
+                ).toMutableMap()
+                val current = byHousehold[scopeKey].orEmpty()
+                val updated = LinkedHashMap<String, String>(current.size + 1)
+                for ((k, v) in current) {
+                    if (k != key) {
+                        updated[k] = v
+                    }
+                }
+                updated[key] = cleanCategory
+                while (updated.size > MAX_CATEGORY_HISTORY) {
+                    val oldestKey = updated.keys.firstOrNull() ?: break
+                    updated.remove(oldestKey)
+                }
+                byHousehold[scopeKey] = updated
+                prefs[Keys.CATEGORY_HISTORY_BY_HOUSEHOLD_JSON] =
+                    serializeCategoryHistoryByHousehold(byHousehold)
             }
-            updated[key] = cleanCategory
-            while (updated.size > MAX_CATEGORY_HISTORY) {
-                val oldestKey = updated.keys.firstOrNull() ?: break
-                updated.remove(oldestKey)
-            }
-            byHousehold[scopeKey] = updated
-            prefs[Keys.CATEGORY_HISTORY_BY_HOUSEHOLD_JSON] =
-                serializeCategoryHistoryByHousehold(byHousehold)
         }
     }
 
@@ -501,10 +516,10 @@ class PreferencesRepository @Inject constructor(
         }
     }
 
-    suspend fun getCachedMembers(): List<Integrante> {
+    suspend fun getCachedMembers(): List<Integrante> = withContext(defaultDispatcher) {
         val raw = safeData.first()[Keys.CACHED_MEMBERS_JSON].orEmpty()
-        if (raw.isBlank()) return emptyList()
-        return runCatching {
+        if (raw.isBlank()) return@withContext emptyList()
+        runCatching {
             val array = JsonParser.parseString(raw).asJsonArray
             array.mapNotNull { element ->
                 val obj = element.asJsonObject
@@ -522,17 +537,19 @@ class PreferencesRepository @Inject constructor(
             .filter { it.email.isNotBlank() }
             .distinctBy { it.email.trim().lowercase() }
         if (clean.isEmpty()) return
-        val array = JsonArray()
-        clean.forEach { member ->
-            array.add(
-                JsonObject().apply {
-                    addProperty("email", member.email.trim())
-                    addProperty("nombre", member.nombre.trim())
-                }
-            )
-        }
-        dataStore.edit { prefs ->
-            prefs[Keys.CACHED_MEMBERS_JSON] = array.toString()
+        withContext(defaultDispatcher) {
+            val array = JsonArray()
+            clean.forEach { member ->
+                array.add(
+                    JsonObject().apply {
+                        addProperty("email", member.email.trim())
+                        addProperty("nombre", member.nombre.trim())
+                    }
+                )
+            }
+            dataStore.edit { prefs ->
+                prefs[Keys.CACHED_MEMBERS_JSON] = array.toString()
+            }
         }
     }
 

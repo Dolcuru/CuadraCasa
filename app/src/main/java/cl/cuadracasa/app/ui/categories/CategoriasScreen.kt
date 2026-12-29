@@ -170,7 +170,7 @@ fun CategoriasScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    item {
+                    item(key = "categories_header", contentType = "header") {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = stringResource(R.string.categories_header_title),
@@ -189,7 +189,7 @@ fun CategoriasScreen(
                         }
                     }
 
-                    item {
+                    item(key = "categories_tipo_selector", contentType = "selector") {
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                             CategoriasTipoOptions.forEachIndexed { index, (tipo, labelRes) ->
                                 SegmentedButton(
@@ -212,7 +212,7 @@ fun CategoriasScreen(
                     }
 
                     if (uiState.isSaving) {
-                        item {
+                        item(key = "categories_saving", contentType = "progress") {
                             LinearProgressIndicator(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -224,11 +224,13 @@ fun CategoriasScreen(
                     }
 
                     uiState.errorMessage?.let { error ->
-                        item { ErrorBannerCard(message = error) }
+                        item(key = "categories_error", contentType = "error") {
+                            ErrorBannerCard(message = error)
+                        }
                     }
 
                     if (uiState.activeCategories.isEmpty() && !uiState.isLoading) {
-                        item {
+                        item(key = "categories_empty", contentType = "empty") {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = MaterialTheme.shapes.medium,
@@ -262,7 +264,7 @@ fun CategoriasScreen(
                     }
 
                     if (uiState.activeCategories.isNotEmpty()) {
-                        item {
+                        item(key = "categories_list_card", contentType = "card") {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = MaterialTheme.shapes.medium,
@@ -332,7 +334,7 @@ fun CategoriasScreen(
                     }
 
                     if (!uiState.canAddMore) {
-                        item {
+                        item(key = "categories_limit_hint", contentType = "hint") {
                             Text(
                                 text = stringResource(
                                     R.string.categories_limit_reached,

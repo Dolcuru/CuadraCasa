@@ -4,6 +4,7 @@ import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
+import cl.cuadracasa.app.data.auth.SilentAuthResult
 import cl.cuadracasa.app.data.auth.TokenRepository
 import cl.cuadracasa.app.data.auth.UserInfoResult
 import cl.cuadracasa.app.data.local.AppShortcutAction
@@ -16,6 +17,10 @@ import cl.cuadracasa.app.ui.budget.PresupuestoViewModel
 import cl.cuadracasa.app.ui.onboarding.AuthOnboardingUiState
 import cl.cuadracasa.app.ui.onboarding.AuthOnboardingViewModel
 import cl.cuadracasa.app.ui.onboarding.AuthResolutionQueue
+import cl.cuadracasa.app.ui.onboarding.SilentRestoreDecision
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Status
 import com.google.api.client.http.LowLevelHttpRequest
 import com.google.api.client.http.LowLevelHttpResponse
 import com.google.api.client.http.javanet.NetHttpTransport
@@ -318,6 +323,184 @@ class OAuthShortcutsAndBudgetTest {
         assertEquals("Supermercado", filter?.searchQuery)
         assertEquals("2026-12", filter?.month)
         assertNull(repo.consumeDatosFilter())
+    }
+
+    @Test
+    fun silentAuthHelpers_validateAccountHintUsabilityAndTransientErrors() {
+        val authManager = GoogleAuthManager(
+            httpTransport = NetHttpTransport(),
+            ioDispatcher = UnconfinedTestDispatcher()
+        )
+
+        assertEquals("ana@hogar.cl", GoogleAuthManager.normalizeAccountEmail("  ana@hogar.cl "))
+        assertNull(GoogleAuthManager.normalizeAccountEmail(""))
+        assertNull(GoogleAuthManager.normalizeAccountEmail("correo-invalido"))
+
+        assertTrue(
+            GoogleAuthManager.shouldRetryWithoutAccountHint(
+                error = ApiException(Status(CommonStatusCodes.INVALID_ACCOUNT)),
+                hadAccountHint = true
+            )
+        )
+        assertTrue(
+            GoogleAuthManager.shouldRetryWithoutAccountHint(
+                error = ApiException(Status(CommonStatusCodes.SIGN_IN_REQUIRED)),
+                hadAccountHint = true
+            )
+        )
+        assertFalse(
+            GoogleAuthManager.shouldRetryWithoutAccountHint(
+                error = ApiException(Status(CommonStatusCodes.INVALID_ACCOUNT)),
+                hadAccountHint = false
+            )
+        )
+        assertFalse(
+            GoogleAuthManager.shouldRetryWithoutAccountHint(
+                error = ApiException(Status(CommonStatusCodes.NETWORK_ERROR)),
+                hadAccountHint = true
+            )
+        )
+
+        assertTrue(
+            authManager.isSilentResultUsable(
+                hasResolution = false,
+                accessToken = "ya29.valid",
+                grantedScopes = listOf(Constants.SCOPE_DRIVE_FILE),
+                mode = AuthScopeMode.DRIVE_FILE
+            )
+        )
+        assertFalse(
+            authManager.isSilentResultUsable(
+                hasResolution = true,
+                accessToken = "ya29.valid",
+                grantedScopes = listOf(Constants.SCOPE_DRIVE_FILE),
+                mode = AuthScopeMode.DRIVE_FILE
+            )
+        )
+        assertFalse(
+            authManager.isSilentResultUsable(
+                hasResolution = false,
+                accessToken = "  ",
+                grantedScopes = listOf(Constants.SCOPE_DRIVE_FILE),
+                mode = AuthScopeMode.DRIVE_FILE
+            )
+        )
+        assertFalse(
+            authManager.isSilentResultUsable(
+                hasResolution = false,
+                accessToken = "ya29.valid",
+                grantedScopes = listOf("openid", "email", "profile"),
+                mode = AuthScopeMode.DRIVE_FILE
+            )
+        )
+
+        assertTrue(GoogleAuthManager.isTransientNetworkOrServiceError(IOException("offline")))
+        assertTrue(
+            GoogleAuthManager.isTransientNetworkOrServiceError(
+                ApiException(Status(CommonStatusCodes.NETWORK_ERROR))
+            )
+        )
+        assertTrue(
+            GoogleAuthManager.isTransientNetworkOrServiceError(
+                ApiException(Status(CommonStatusCodes.TIMEOUT))
+            )
+        )
+        assertFalse(
+            GoogleAuthManager.isTransientNetworkOrServiceError(
+                ApiException(Status(CommonStatusCodes.DEVELOPER_ERROR))
+            )
+        )
+    }
+
+    @Test
+    fun resolveSilentRestoreOutcome_routesOfflineAndInteractiveFallbackSafely() {
+        assertEquals(
+            SilentRestoreDecision.RequireInteractiveSignIn,
+            AuthOnboardingViewModel.resolveSilentRestoreOutcome(
+                outcome = SilentAuthResult.ResolutionRequired,
+                isOnline = true
+            )
+        )
+        assertEquals(
+            SilentRestoreDecision.EnterOfflineMain,
+            AuthOnboardingViewModel.resolveSilentRestoreOutcome(
+                outcome = SilentAuthResult.TransientError(
+                    ApiException(Status(CommonStatusCodes.NETWORK_ERROR))
+                ),
+                isOnline = true
+            )
+        )
+        assertEquals(
+            SilentRestoreDecision.EnterOfflineMain,
+            AuthOnboardingViewModel.resolveSilentRestoreOutcome(
+                outcome = SilentAuthResult.TransientError(IllegalStateException("sin red")),
+                isOnline = false
+            )
+        )
+        assertEquals(
+            SilentRestoreDecision.RequireInteractiveSignIn,
+            AuthOnboardingViewModel.resolveSilentRestoreOutcome(
+                outcome = SilentAuthResult.TransientError(
+                    ApiException(Status(CommonStatusCodes.DEVELOPER_ERROR))
+                ),
+                isOnline = true
+            )
+        )
+    }
+
+    @Test
+    fun formatAuthorizationError_redactsSensitiveUrlsEmailsAndTokens() {
+        val leakedUrl = GoogleAuthManager.formatAuthorizationError(
+            IllegalStateException("Failed https://accounts.google.com/o/oauth2/token"),
+            isDrivePicker = false
+        )
+        assertFalse(leakedUrl.contains("https://"))
+
+        val leakedEmail = GoogleAuthManager.formatAuthorizationError(
+            ApiException(Status(CommonStatusCodes.INTERNAL_ERROR, "user@example.com failed")),
+            isDrivePicker = false
+        )
+        assertFalse(leakedEmail.contains("user@example.com"))
+        assertTrue(leakedEmail.contains("INTERNAL_ERROR"))
+
+        val leakedBearer = GoogleAuthManager.formatAuthorizationError(
+            IllegalStateException("Bearer ya29.secret_token"),
+            isDrivePicker = true
+        )
+        assertFalse(leakedBearer.contains("ya29"))
+    }
+
+    @Test
+    fun normalizeAccountEmail_andFallbackCheck_workForSavedAccountHints() {
+        assertEquals("Ana@Hogar.cl", GoogleAuthManager.normalizeAccountEmail("  Ana@Hogar.cl "))
+        assertEquals(null, GoogleAuthManager.normalizeAccountEmail("no-es-correo"))
+        assertEquals(null, GoogleAuthManager.normalizeAccountEmail("   "))
+        assertEquals(null, GoogleAuthManager.normalizeAccountEmail(null))
+
+        assertTrue(
+            GoogleAuthManager.shouldRetryWithoutAccountHint(
+                ApiException(Status(CommonStatusCodes.INVALID_ACCOUNT)),
+                hadAccountHint = true
+            )
+        )
+        assertTrue(
+            GoogleAuthManager.shouldRetryWithoutAccountHint(
+                ApiException(Status(CommonStatusCodes.SIGN_IN_REQUIRED)),
+                hadAccountHint = true
+            )
+        )
+        assertFalse(
+            GoogleAuthManager.shouldRetryWithoutAccountHint(
+                ApiException(Status(CommonStatusCodes.INVALID_ACCOUNT)),
+                hadAccountHint = false
+            )
+        )
+        assertFalse(
+            GoogleAuthManager.shouldRetryWithoutAccountHint(
+                ApiException(Status(CommonStatusCodes.NETWORK_ERROR)),
+                hadAccountHint = true
+            )
+        )
     }
 
     private fun mockTransport(statusCode: Int, content: String): MockHttpTransport =

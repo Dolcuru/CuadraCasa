@@ -193,6 +193,11 @@ fun NuevoGastoScreen(
                     takePictureLauncher.launch(photoUri)
                 } catch (_: ActivityNotFoundException) {
                     pendingCameraUriString = null
+                    withContext(Dispatchers.IO) { deleteTempReceiptUri(context, photoUri) }
+                    currentOnShowSnackbar(cameraUnavailableMsg)
+                } catch (_: SecurityException) {
+                    pendingCameraUriString = null
+                    withContext(Dispatchers.IO) { deleteTempReceiptUri(context, photoUri) }
                     currentOnShowSnackbar(cameraUnavailableMsg)
                 }
             } else {
@@ -225,7 +230,7 @@ fun NuevoGastoScreen(
     val undoLabel = stringResource(R.string.common_undo)
     val currentUndoLabel by rememberUpdatedState(undoLabel)
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(viewModel) {
         viewModel.loadMembers(force = false)
         launch {
             viewModel.snackbarMessages.collect { message ->
@@ -261,6 +266,16 @@ fun NuevoGastoScreen(
                 }
             }
         }
+        launch {
+            viewModel.openReceiptScannerRequest.collect { shouldOpen ->
+                if (shouldOpen && viewModel.consumeOpenReceiptScannerRequest()) {
+                    if (currentTipoMovimiento != TipoMovimiento.GASTO) {
+                        viewModel.onTipoMovimientoSelected(TipoMovimiento.GASTO)
+                    }
+                    showReceiptSourceSheet = true
+                }
+            }
+        }
     }
 
     LaunchedEffect(viewModel, windowInfo) {
@@ -271,25 +286,15 @@ fun NuevoGastoScreen(
             shouldPaste && isFocused
         }.collect { readyToPaste ->
             if (readyToPaste && viewModel.consumeAutoPasteRequest()) {
-                val clip = clipboard.getClipEntry()
-                    ?.clipData
-                    ?.takeIf { it.itemCount > 0 }
-                    ?.getItemAt(0)
-                    ?.coerceToText(context)
-                    ?.toString()
-                    .orEmpty()
+                val clip = runCatching {
+                    clipboard.getClipEntry()
+                        ?.clipData
+                        ?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)
+                        ?.coerceToText(context)
+                        ?.toString()
+                }.getOrNull().orEmpty()
                 viewModel.importPurchaseText(clip)
-            }
-        }
-    }
-
-    LaunchedEffect(viewModel) {
-        viewModel.openReceiptScannerRequest.collect { shouldOpen ->
-            if (shouldOpen && viewModel.consumeOpenReceiptScannerRequest()) {
-                if (currentTipoMovimiento != TipoMovimiento.GASTO) {
-                    viewModel.onTipoMovimientoSelected(TipoMovimiento.GASTO)
-                }
-                showReceiptSourceSheet = true
             }
         }
     }
@@ -609,13 +614,14 @@ fun NuevoGastoScreen(
                         AssistChip(
                             onClick = {
                                 coroutineScope.launch {
-                                    val pasted = clipboard.getClipEntry()
-                                        ?.clipData
-                                        ?.takeIf { it.itemCount > 0 }
-                                        ?.getItemAt(0)
-                                        ?.coerceToText(context)
-                                        ?.toString()
-                                        .orEmpty()
+                                    val pasted = runCatching {
+                                        clipboard.getClipEntry()
+                                            ?.clipData
+                                            ?.takeIf { it.itemCount > 0 }
+                                            ?.getItemAt(0)
+                                            ?.coerceToText(context)
+                                            ?.toString()
+                                    }.getOrNull().orEmpty()
                                     viewModel.importPurchaseText(pasted)
                                 }
                             },

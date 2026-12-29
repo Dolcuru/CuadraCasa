@@ -270,6 +270,67 @@ class PersonalBalanceCalculatorTest {
         assertEquals(50_000L, result.categoriasGastoReal.first().gastadoClp)
     }
 
+    @Test
+    fun `gasto real en montos impares cuadra con liquidacion y con la suma de categorias`() {
+        val movimientos = listOf(
+            mov(
+                id = "odd-1",
+                fecha = "2026-04-01",
+                pagadoPor = "nico@x.cl",
+                categoria = "Supermercado",
+                montoClp = 1_001L,
+                modoReparto = ModoReparto.IGUALES,
+                detalle = """{"nico@x.cl":50.0,"dani@x.cl":50.0}""",
+                tipo = TipoMovimiento.GASTO
+            ),
+            mov(
+                id = "odd-2",
+                fecha = "2026-04-02",
+                pagadoPor = "dani@x.cl",
+                categoria = "Farmacia",
+                montoClp = 3_333L,
+                modoReparto = ModoReparto.IGUALES,
+                detalle = """{"nico@x.cl":50.0,"dani@x.cl":50.0}""",
+                tipo = TipoMovimiento.GASTO
+            ),
+            mov(
+                id = "odd-3",
+                fecha = "2026-04-03",
+                pagadoPor = "nico@x.cl",
+                categoria = "Restaurante",
+                montoClp = 9_999L,
+                modoReparto = ModoReparto.IGUALES,
+                detalle = """{"nico@x.cl":50.0,"dani@x.cl":50.0}""",
+                tipo = TipoMovimiento.GASTO
+            )
+        )
+
+        val nico = PersonalBalanceCalculator.calcular(
+            movimientos = movimientos,
+            integrantes = miembros,
+            personEmail = "nico@x.cl",
+            selectedYear = 2026,
+            wholeYear = true
+        )
+        val dani = PersonalBalanceCalculator.calcular(
+            movimientos = movimientos,
+            integrantes = miembros,
+            personEmail = "dani@x.cl",
+            selectedYear = 2026,
+            wholeYear = true
+        )
+        val liq = cl.cuadracasa.app.domain.logic.LiquidacionCalculator.calcular(
+            integrantes = miembros,
+            movimientos = movimientos
+        )
+
+        assertEquals(14_333L, nico.gastoRealTotalClp + dani.gastoRealTotalClp)
+        assertEquals(nico.gastoRealTotalClp, nico.categoriasGastoReal.sumOf { it.gastadoClp })
+        assertEquals(dani.gastoRealTotalClp, dani.categoriasGastoReal.sumOf { it.gastadoClp })
+        assertEquals(liq.saldos[0].correspondeClp, nico.gastoRealTotalClp)
+        assertEquals(liq.saldos[1].correspondeClp, dani.gastoRealTotalClp)
+    }
+
     private fun mov(
         id: String,
         fecha: String,

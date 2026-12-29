@@ -18,8 +18,10 @@ import cl.cuadracasa.app.data.remote.SheetAccessDeniedException
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.SyncScheduler
+import cl.cuadracasa.app.di.DefaultDispatcher
 import cl.cuadracasa.app.domain.logic.ArchivePlan
 import cl.cuadracasa.app.domain.logic.ArchiveProgressStep
+import cl.cuadracasa.app.domain.logic.LiquidacionCalculator
 import cl.cuadracasa.app.domain.model.AppLayoutConfig
 import cl.cuadracasa.app.domain.model.AppNavTab
 import cl.cuadracasa.app.domain.model.BalancePersonalSection
@@ -34,8 +36,9 @@ import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +48,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ArchiveHistoryUiState(
     val isOpen: Boolean = false,
@@ -89,7 +93,9 @@ class ConfiguracionViewModel @Inject constructor(
     private val topBarStateRepository: TopBarStateRepository,
     private val analyticsTracker: AnalyticsTracker,
     private val reauthCoordinator: ReauthCoordinator,
-    private val archiveHistoryCoordinator: ArchiveHistoryCoordinator
+    private val archiveHistoryCoordinator: ArchiveHistoryCoordinator,
+    @param:DefaultDispatcher
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ConfiguracionUiState())
@@ -757,7 +763,16 @@ class ConfiguracionViewModel @Inject constructor(
                         _snackbarMessages.trySend(pendingError)
                         return@launchWithReauthRetry
                     }
-                    val liquidacion = sheetsRepository.getLiquidacion(spreadsheetId)
+                    // Recalcular en vivo desde Movimientos para no depender de un saldo ±$1 obsoleto
+                    // persistido en Liquidacion desde versiones anteriores.
+                    val currentMembers = householdConfigRepository.getConfiguracion(spreadsheetId)
+                    val movimientos = sheetsRepository.getMovimientos(spreadsheetId)
+                    val liquidacion = withContext(defaultDispatcher) {
+                        LiquidacionCalculator.calcular(
+                            integrantes = currentMembers,
+                            movimientos = movimientos
+                        )
+                    }
                     val saldo = liquidacion.saldos.firstOrNull {
                         it.integrante.equals(cleanTarget, ignoreCase = true)
                     }
@@ -928,7 +943,7 @@ class ConfiguracionViewModel @Inject constructor(
                 return "Hay $pendingLabel por sincronizar. " +
                     "Sincroniza antes de quitar o cambiar el correo de $memberLabel."
             }
-            if (saldoNetoClp != null && abs(saldoNetoClp) > 1L) {
+            if (saldoNetoClp != null && saldoNetoClp != 0L) {
                 val formattedSaldo = ValidationUtils.formatClp(saldoNetoClp)
                 return "No se puede quitar ni cambiar el correo de $memberLabel " +
                     "porque tiene un saldo pendiente de $formattedSaldo."

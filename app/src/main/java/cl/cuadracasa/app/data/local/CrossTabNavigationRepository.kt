@@ -155,4 +155,14 @@ class CrossTabNavigationRepository @Inject constructor() {
         }
         return current
     }
+
+    fun clear() {
+        _datosFilterRequest.value = null
+        _personalBalanceMemberRequest.value = null
+        _duplicateMovimientoRequest.value = null
+        _billSplitPrefillRequest.value = null
+        _shortcutAction.value = null
+        _autoPasteRequest.value = false
+        _openReceiptScannerRequest.value = false
+    }
 }

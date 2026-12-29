@@ -3,6 +3,7 @@ package cl.cuadracasa.app
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.work.ListenableWorker
 import cl.cuadracasa.app.core.DateTimeUtils
+import cl.cuadracasa.app.data.auth.SilentAuthResult
 import cl.cuadracasa.app.data.auth.TokenRepository
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.db.CuadraCasaMigrations
@@ -14,11 +15,15 @@ import cl.cuadracasa.app.data.remote.SheetAccessDeniedException
 import cl.cuadracasa.app.data.remote.SheetsApiExecutor
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
+import cl.cuadracasa.app.data.sync.MissingTokenResolution
 import cl.cuadracasa.app.data.sync.SyncMovimientosWorker
 import cl.cuadracasa.app.data.sync.SyncStepOutcome
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.TipoMovimiento
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Status
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.sheets.v4.model.ValueRange
@@ -500,4 +505,92 @@ class SheetsAndSyncTest {
         assertEquals("Movimientos!A1:B2", decoded.range)
         assertEquals(listOf(listOf("2026-12-22", "Supermercado")), decoded.getValues())
     }
+
+    @Test
+    fun `SyncMovimientosWorker resolveMissingTokenOutcome distingue reintento y reautorizacion`() {
+        val retry = SyncMovimientosWorker.resolveMissingTokenOutcome(
+            outcome = SilentAuthResult.TransientError(IOException("sin red")),
+            runAttemptCount = 0
+        ) as MissingTokenResolution.Terminal
+        assertEquals(SyncStatus.INACTIVO, retry.syncStatus)
+        assertEquals(ListenableWorker.Result.retry(), retry.workerResult)
+
+        val exhausted = SyncMovimientosWorker.resolveMissingTokenOutcome(
+            outcome = SilentAuthResult.TransientError(IOException("sin red")),
+            runAttemptCount = SyncMovimientosWorker.MAX_RETRY_ATTEMPTS
+        ) as MissingTokenResolution.Terminal
+        assertEquals(SyncStatus.ERROR_REINTENTAR_MANUAL, exhausted.syncStatus)
+        assertEquals(ListenableWorker.Result.failure(), exhausted.workerResult)
+
+        val needsReauth = SyncMovimientosWorker.resolveMissingTokenOutcome(
+            outcome = SilentAuthResult.ResolutionRequired,
+            runAttemptCount = 0
+        ) as MissingTokenResolution.Terminal
+        assertEquals(SyncStatus.REQUIERE_REAUTORIZACION, needsReauth.syncStatus)
+        assertEquals(ListenableWorker.Result.failure(), needsReauth.workerResult)
+
+        val nonTransient = SyncMovimientosWorker.resolveMissingTokenOutcome(
+            outcome = SilentAuthResult.TransientError(
+                ApiException(Status(CommonStatusCodes.SIGN_IN_REQUIRED))
+            ),
+            runAttemptCount = 0
+        ) as MissingTokenResolution.Terminal
+        assertEquals(SyncStatus.REQUIERE_REAUTORIZACION, nonTransient.syncStatus)
+        assertEquals(ListenableWorker.Result.failure(), nonTransient.workerResult)
+    }
+
+    @Test
+    fun `SyncMovimientosWorker runSyncStep refresca token una vez ante 401 y evita bucles`() =
+        runBlocking {
+            val statuses = mutableListOf<SyncStatus>()
+            val noopLog: (String, Throwable) -> Unit = { _, _ -> }
+
+            // 1. Primer 401 -> onUnauthorized refresca y el reintento tiene éxito
+            var attempts = 0
+            var refreshCalls = 0
+            val recovered = SyncMovimientosWorker.runSyncStep(
+                stepName = "refresh-ok",
+                runAttemptCount = 0,
+                setStatus = { statuses.add(it) },
+                onUnauthorized = {
+                    refreshCalls++
+                    true
+                },
+                logWarn = noopLog,
+                logError = noopLog
+            ) {
+                attempts++
+                if (attempts == 1) throw UnauthorizedException("stale")
+                "ok"
+            }
+            assertEquals(2, attempts)
+            assertEquals(1, refreshCalls)
+            assertEquals("ok", (recovered as SyncStepOutcome.Success).value)
+            assertTrue(statuses.isEmpty())
+
+            // 2. Segundo 401 consecutivo -> no repite onUnauthorized, marca REQUIERE_REAUTORIZACION
+            var doubleAttempts = 0
+            var doubleRefreshes = 0
+            val failedTwice = SyncMovimientosWorker.runSyncStep<Unit>(
+                stepName = "refresh-still-401",
+                runAttemptCount = 0,
+                setStatus = { statuses.add(it) },
+                onUnauthorized = {
+                    doubleRefreshes++
+                    true
+                },
+                logWarn = noopLog,
+                logError = noopLog
+            ) {
+                doubleAttempts++
+                throw UnauthorizedException("revoked")
+            }
+            assertEquals(2, doubleAttempts)
+            assertEquals(1, doubleRefreshes)
+            assertEquals(SyncStatus.REQUIERE_REAUTORIZACION, statuses.last())
+            assertEquals(
+                ListenableWorker.Result.failure(),
+                (failedTwice as SyncStepOutcome.Terminal).result
+            )
+        }
 }

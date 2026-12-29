@@ -27,4 +27,8 @@ class SharedPurchaseImageRepository @Inject constructor() {
         _pendingImageUri.value = null
         return current
     }
+
+    fun clear() {
+        _pendingImageUri.value = null
+    }
 }

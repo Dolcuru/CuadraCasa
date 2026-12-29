@@ -233,7 +233,8 @@ internal fun TwelveMonthHistoryCard(
                     val barWidth = ((slotWidth - innerPadding * 2f - barGap) / 2f).coerceAtLeast(3f)
                     val baselineY = topPadding + usableHeight
 
-                    historial.forEachIndexed { index, month ->
+                    for (index in historial.indices) {
+                        val month = historial[index]
                         val slotLeft = index * slotWidth
                         if (!isWholeYear && month.mesAnio == selectedMonth) {
                             drawRoundRect(

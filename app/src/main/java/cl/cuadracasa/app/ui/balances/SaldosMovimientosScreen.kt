@@ -531,7 +531,7 @@ private fun LazyListScope.transferenciasSectionItems(
     onSettleAll: () -> Unit
 ) {
     // Sección 1: Transferencias sugeridas (quién le debe cuánto a quién)
-    item(key = "saldos_transferencias") {
+    item(key = "saldos_transferencias", contentType = "transfers_card") {
         Card(
             shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(
@@ -668,14 +668,14 @@ private fun LazyListScope.saldosIntegrantesSectionItems(
 ) {
     // Sección 2: Saldos por integrante agrupados en una sola superficie tonal
     if (uiState.liquidacion.saldos.isNotEmpty()) {
-        item(key = "saldos_integrantes_header") {
+        item(key = "saldos_integrantes_header", contentType = "members_header") {
             Text(
                 text = stringResource(R.string.saldos_by_member_heading),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() }
             )
         }
-        item(key = "saldos_integrantes_card") {
+        item(key = "saldos_integrantes_card", contentType = "members_card") {
             val semanticColors = MaterialTheme.semanticColors
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -694,8 +694,8 @@ private fun LazyListScope.saldosIntegrantesSectionItems(
                             )
                         }
                         val saldoColor = when {
-                            saldo.saldoNetoClp > 1L -> semanticColors.positive
-                            saldo.saldoNetoClp < -1L -> semanticColors.negative
+                            saldo.saldoNetoClp > 0L -> semanticColors.positive
+                            saldo.saldoNetoClp < 0L -> semanticColors.negative
                             else -> MaterialTheme.colorScheme.onSurface
                         }
                         val memberName = uiState.displayNameFor(saldo.integrante)

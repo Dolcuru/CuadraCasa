@@ -100,7 +100,7 @@ class ConfiguracionTest {
                 memberLabel = "ana@hogar.cl"
             )
         )
-        assertNull(
+        assertNotNull(
             ConfiguracionViewModel.validateMemberMutationAllowed(
                 pendingCount = 0,
                 saldoNetoClp = 1L,

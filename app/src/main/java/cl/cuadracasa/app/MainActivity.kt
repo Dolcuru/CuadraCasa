@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -22,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.app.ShareCompat
@@ -34,6 +36,7 @@ import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
 import cl.cuadracasa.app.data.local.AppShortcutAction
 import cl.cuadracasa.app.data.local.ThemeMode
+import cl.cuadracasa.app.data.remote.safeLogSummary
 import cl.cuadracasa.app.ui.navigation.CuadraCasaAppRoot
 import cl.cuadracasa.app.ui.onboarding.AuthOnboardingViewModel
 import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
@@ -78,6 +81,9 @@ class MainActivity : ComponentActivity() {
                     statusBarStyle = barStyle,
                     navigationBarStyle = barStyle
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
+                }
             }
 
             CuadraCasaTheme(darkTheme = darkTheme, themeOption = mainState.appTheme) {
@@ -106,9 +112,7 @@ class MainActivity : ComponentActivity() {
                         if (!diagnostic.isUserCancellation) {
                             Log.w(
                                 TAG,
-                                "OAuth resolution failed " +
-                                    "(resultCode=${activityResult.resultCode}): " +
-                                    diagnostic.message
+                                "OAuth resolution failed (resultCode=${activityResult.resultCode})"
                             )
                         }
                         snackbarChannel.trySend(diagnostic.message)
@@ -142,15 +146,17 @@ class MainActivity : ComponentActivity() {
                             error = e,
                             isDrivePicker = false
                         )
-                        Log.w(TAG, "OAuth result processing error: $message", e)
+                        Log.w(TAG, "OAuth result processing error (${e.safeLogSummary()})")
                         snackbarChannel.trySend(message)
                     }
                 }
 
                 val requestGoogleAuth: (
                     mode: AuthScopeMode,
+                    useSavedAccountHint: Boolean,
+                    clearStaleToken: Boolean,
                     onResult: (Boolean) -> Unit
-                ) -> Unit = auth@{ mode, onResult ->
+                ) -> Unit = auth@{ mode, useSavedAccountHint, clearStaleToken, onResult ->
                     if (!onboardingViewModel.beginAuthResolutionIfIdle(
                             mode = mode,
                             callback = onResult
@@ -160,9 +166,23 @@ class MainActivity : ComponentActivity() {
                     }
                     coroutineScope.launch {
                         try {
+                            if (clearStaleToken) {
+                                googleAuthManager.clearCachedToken(
+                                    context = this@MainActivity,
+                                    token = onboardingViewModel.currentAccessToken
+                                )
+                            }
+                            val accountEmail = if (useSavedAccountHint) {
+                                onboardingViewModel.uiState.value.userEmail.takeIf {
+                                    it.isNotBlank()
+                                }
+                            } else {
+                                null
+                            }
                             val result = googleAuthManager.requestAuthorization(
                                 context = this@MainActivity,
-                                mode = mode
+                                mode = mode,
+                                accountEmail = accountEmail
                             )
                             val pendingIntent = result.pendingIntent
                             if (result.hasResolution() && pendingIntent != null) {
@@ -196,22 +216,27 @@ class MainActivity : ComponentActivity() {
                                 error = e,
                                 isDrivePicker = false
                             )
-                            Log.w(TAG, "OAuth request error: $message", e)
+                            Log.w(TAG, "OAuth request error (${e.safeLogSummary()})")
                             snackbarChannel.trySend(message)
                         }
                     }
                 }
+                val currentRequestGoogleAuth by rememberUpdatedState(requestGoogleAuth)
 
-                LaunchedEffect(triggerFollowUpDriveAuth) {
+                SideEffect(triggerFollowUpDriveAuth) {
                     if (triggerFollowUpDriveAuth) {
                         triggerFollowUpDriveAuth = false
-                        requestGoogleAuth(AuthScopeMode.DRIVE_FILE) {}
+                        currentRequestGoogleAuth(AuthScopeMode.DRIVE_FILE, true, false) {}
                     }
                 }
 
                 LaunchedEffect(Unit) {
                     mainViewModel.reauthRequests.collect { request ->
-                        requestGoogleAuth(AuthScopeMode.DRIVE_FILE) { authorized ->
+                        currentRequestGoogleAuth(
+                            AuthScopeMode.DRIVE_FILE,
+                            true,
+                            true
+                        ) { authorized ->
                             request.complete(authorized)
                         }
                     }
@@ -232,8 +257,7 @@ class MainActivity : ComponentActivity() {
                             Log.w(
                                 TAG,
                                 "Drive picker resolution failed " +
-                                    "(resultCode=${activityResult.resultCode}): " +
-                                    diagnostic.message
+                                    "(resultCode=${activityResult.resultCode})"
                             )
                         }
                         snackbarChannel.trySend(diagnostic.message)
@@ -245,7 +269,10 @@ class MainActivity : ComponentActivity() {
                             this@MainActivity,
                             activityResult.data
                         )
-                        onboardingViewModel.applyDrivePickerToken(authResult.accessToken)
+                        onboardingViewModel.applyDrivePickerToken(
+                            accessToken = authResult.accessToken,
+                            grantedScopes = authResult.grantedScopes
+                        )
                         val pickedId = googleAuthManager.extractPickedFileId(authResult)
                         if (pickedId != null) {
                             onboardingViewModel.deliverDrivePickerResult(pickedId)
@@ -261,7 +288,7 @@ class MainActivity : ComponentActivity() {
                             error = e,
                             isDrivePicker = true
                         )
-                        Log.w(TAG, "Drive picker result error: $message", e)
+                        Log.w(TAG, "Drive picker result error (${e.safeLogSummary()})")
                         snackbarChannel.trySend(message)
                     }
                 }
@@ -272,9 +299,12 @@ class MainActivity : ComponentActivity() {
                             ?: return@picker null
                         coroutineScope.launch {
                             try {
+                                val accountEmail = onboardingViewModel.uiState.value.userEmail
+                                    .takeIf { it.isNotBlank() }
                                 val result = googleAuthManager.requestDriveFilePicker(
                                     context = this@MainActivity,
-                                    preselectedFileId = preselectedFileId
+                                    preselectedFileId = preselectedFileId,
+                                    accountEmail = accountEmail
                                 )
                                 val pendingIntent = result.pendingIntent
                                 if (result.hasResolution() && pendingIntent != null) {
@@ -289,7 +319,8 @@ class MainActivity : ComponentActivity() {
                                     }
                                 } else {
                                     onboardingViewModel.applyDrivePickerToken(
-                                        result.accessToken
+                                        accessToken = result.accessToken,
+                                        grantedScopes = result.grantedScopes
                                     )
                                     val pickedId = googleAuthManager.extractPickedFileId(result)
                                     if (pickedId != null) {
@@ -310,7 +341,7 @@ class MainActivity : ComponentActivity() {
                                     error = e,
                                     isDrivePicker = true
                                 )
-                                Log.w(TAG, "Drive picker request error: $message", e)
+                                Log.w(TAG, "Drive picker request error (${e.safeLogSummary()})")
                                 snackbarChannel.trySend(message)
                             }
                         }
@@ -324,12 +355,29 @@ class MainActivity : ComponentActivity() {
                     sharedPurchaseTextFlow = mainViewModel.sharedPurchaseTextFlow,
                     sharedPurchaseImageFlow = mainViewModel.sharedPurchaseImageFlow,
                     onRequestBasicSignIn = { onAuthorized ->
-                        requestGoogleAuth(AuthScopeMode.BASIC_SIGN_IN) { granted ->
+                        requestGoogleAuth(AuthScopeMode.BASIC_SIGN_IN, false, false) { granted ->
                             if (granted) onAuthorized()
                         }
                     },
                     onRequestGoogleAuth = { onAuthorized ->
-                        requestGoogleAuth(AuthScopeMode.DRIVE_FILE) { granted ->
+                        val state = onboardingViewModel.uiState.value
+                        val useSavedHint = state.userEmail.isNotBlank()
+                        val clearStale = !state.isAuthorized
+                        requestGoogleAuth(
+                            AuthScopeMode.DRIVE_FILE,
+                            useSavedHint,
+                            clearStale
+                        ) { granted ->
+                            if (granted) onAuthorized()
+                        }
+                    },
+                    onRequireReauth = { onAuthorized ->
+                        val useSavedHint = onboardingViewModel.uiState.value.userEmail.isNotBlank()
+                        requestGoogleAuth(
+                            AuthScopeMode.DRIVE_FILE,
+                            useSavedHint,
+                            true
+                        ) { granted ->
                             if (granted) onAuthorized()
                         }
                     },
@@ -353,11 +401,17 @@ class MainActivity : ComponentActivity() {
                         val canonicalUrl = ValidationUtils.canonicalSpreadsheetUrl(
                             spreadsheetId
                         )
-                        ShareCompat.IntentBuilder(this@MainActivity)
-                            .setType("text/plain")
-                            .setSubject("CuadraCasa - Gastos del hogar")
-                            .setText(canonicalUrl)
-                            .startChooser()
+                        runCatching {
+                            ShareCompat.IntentBuilder(this@MainActivity)
+                                .setType("text/plain")
+                                .setSubject("CuadraCasa - Gastos del hogar")
+                                .setText(canonicalUrl)
+                                .startChooser()
+                        }.onFailure {
+                            snackbarChannel.trySend(
+                                "No se pudo abrir el menú para compartir el enlace."
+                            )
+                        }
                     },
                     onboardingViewModel = onboardingViewModel
                 )

@@ -157,64 +157,73 @@ class CuadraCasaWidgetUpdater @Inject constructor(
 ) {
     private val dispatcher = WidgetSnapshotDispatcher()
     private val updateMutex = Mutex()
+    private var lastCachedSnapshot: CuadraCasaWidgetSnapshot? = null
 
     suspend fun updateSnapshot(snapshot: CuadraCasaWidgetSnapshot) = updateMutex.withLock {
-        dispatcher.dispatchIfChanged(snapshot) { target ->
-            withContext(ioDispatcher) {
-                CuadraCasaWidgetCache.save(context, target)
+        withContext(ioDispatcher) {
+            if (snapshot != lastCachedSnapshot) {
+                runCatchingNonFatal {
+                    CuadraCasaWidgetCache.save(context, snapshot)
+                    lastCachedSnapshot = snapshot
+                }
             }
             val manager = GlanceAppWidgetManager(context)
-            val glanceIds = manager.getGlanceIds(CuadraCasaWidget::class.java)
-            if (glanceIds.isEmpty()) return@dispatchIfChanged
-            val widget = CuadraCasaWidget()
-            glanceIds.forEach { glanceId ->
-                updateAppWidgetState(
-                    context = context,
-                    definition = PreferencesGlanceStateDefinition,
-                    glanceId = glanceId
-                ) { prefs ->
-                    prefs.toMutablePreferences().apply {
-                        this[CuadraCasaWidgetPrefsKeys.HAS_DATA] = true
-                        this[CuadraCasaWidgetPrefsKeys.HAS_BALANCE] =
-                            target.userBalanceClp != null
-                        this[CuadraCasaWidgetPrefsKeys.USER_BALANCE_CLP] =
-                            target.userBalanceClp ?: 0L
-                        this[CuadraCasaWidgetPrefsKeys.HAS_MONTHLY_EXPENSE] =
-                            target.monthlyExpenseClp != null
-                        this[CuadraCasaWidgetPrefsKeys.MONTHLY_EXPENSE_CLP] =
-                            target.monthlyExpenseClp ?: 0L
-                        this[CuadraCasaWidgetPrefsKeys.MONTH_LABEL] = target.monthLabel
-                        this[CuadraCasaWidgetPrefsKeys.HOUSEHOLD_NAME] = target.householdName
+            val glanceIds = runCatchingNonFatal {
+                manager.getGlanceIds(CuadraCasaWidget::class.java)
+            }.orEmpty()
+            if (glanceIds.isEmpty()) return@withContext
+            dispatcher.dispatchIfChanged(snapshot) { target ->
+                val widget = CuadraCasaWidget()
+                glanceIds.forEach { glanceId ->
+                    updateAppWidgetState(
+                        context = context,
+                        definition = PreferencesGlanceStateDefinition,
+                        glanceId = glanceId
+                    ) { prefs ->
+                        prefs.toMutablePreferences().apply {
+                            this[CuadraCasaWidgetPrefsKeys.HAS_DATA] = true
+                            this[CuadraCasaWidgetPrefsKeys.HAS_BALANCE] =
+                                target.userBalanceClp != null
+                            this[CuadraCasaWidgetPrefsKeys.USER_BALANCE_CLP] =
+                                target.userBalanceClp ?: 0L
+                            this[CuadraCasaWidgetPrefsKeys.HAS_MONTHLY_EXPENSE] =
+                                target.monthlyExpenseClp != null
+                            this[CuadraCasaWidgetPrefsKeys.MONTHLY_EXPENSE_CLP] =
+                                target.monthlyExpenseClp ?: 0L
+                            this[CuadraCasaWidgetPrefsKeys.MONTH_LABEL] = target.monthLabel
+                            this[CuadraCasaWidgetPrefsKeys.HOUSEHOLD_NAME] = target.householdName
+                        }
                     }
+                    widget.update(context, glanceId)
                 }
-                widget.update(context, glanceId)
             }
         }
     }
 
     suspend fun clearSnapshot() = updateMutex.withLock {
         dispatcher.reset()
+        lastCachedSnapshot = null
         runCatchingNonFatal {
             withContext(ioDispatcher) {
                 CuadraCasaWidgetCache.clear(context)
-            }
-            val manager = GlanceAppWidgetManager(context)
-            val glanceIds = manager.getGlanceIds(CuadraCasaWidget::class.java)
-            if (glanceIds.isEmpty()) return@runCatchingNonFatal
-            val widget = CuadraCasaWidget()
-            glanceIds.forEach { glanceId ->
-                updateAppWidgetState(
-                    context = context,
-                    definition = PreferencesGlanceStateDefinition,
-                    glanceId = glanceId
-                ) { prefs ->
-                    prefs.toMutablePreferences().apply {
-                        clear()
-                        // Marca borrado explícito para no caer en cachedFallback durante sesión activa
-                        this[CuadraCasaWidgetPrefsKeys.HAS_DATA] = false
+                val manager = GlanceAppWidgetManager(context)
+                val glanceIds = manager.getGlanceIds(CuadraCasaWidget::class.java)
+                if (glanceIds.isEmpty()) return@withContext
+                val widget = CuadraCasaWidget()
+                glanceIds.forEach { glanceId ->
+                    updateAppWidgetState(
+                        context = context,
+                        definition = PreferencesGlanceStateDefinition,
+                        glanceId = glanceId
+                    ) { prefs ->
+                        prefs.toMutablePreferences().apply {
+                            clear()
+                            // Marca borrado explícito para no caer en cachedFallback durante sesión activa
+                            this[CuadraCasaWidgetPrefsKeys.HAS_DATA] = false
+                        }
                     }
+                    widget.update(context, glanceId)
                 }
-                widget.update(context, glanceId)
             }
         }
     }

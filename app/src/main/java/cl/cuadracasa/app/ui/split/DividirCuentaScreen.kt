@@ -155,6 +155,11 @@ fun DividirCuentaScreen(
                     takePictureLauncher.launch(photoUri)
                 } catch (_: ActivityNotFoundException) {
                     pendingCameraUriString = null
+                    withContext(Dispatchers.IO) { deleteTempReceiptUri(context, photoUri) }
+                    currentOnShowSnackbar(cameraUnavailableMsg)
+                } catch (_: SecurityException) {
+                    pendingCameraUriString = null
+                    withContext(Dispatchers.IO) { deleteTempReceiptUri(context, photoUri) }
                     currentOnShowSnackbar(cameraUnavailableMsg)
                 }
             } else {
@@ -330,25 +335,34 @@ fun DividirCuentaScreen(
                 ?.takeIf { uiState.attachReceiptImage }
                 ?.toUri()
             coroutineScope.launch {
-                val imageUri = if (candidateUri != null) {
+                val imageAttachment = if (candidateUri != null) {
                     withContext(Dispatchers.IO) {
-                        candidateUri.takeIf { uri ->
-                            runCatching {
-                                context.contentResolver.openAssetFileDescriptor(uri, "r")
-                                    ?.use { true }
-                                    ?: false
-                            }.getOrDefault(false)
+                        val readable = runCatching {
+                            context.contentResolver.openAssetFileDescriptor(candidateUri, "r")
+                                ?.use { true }
+                                ?: false
+                        }.getOrDefault(false)
+                        if (readable) {
+                            val clipData = runCatching {
+                                ClipData.newUri(context.contentResolver, "Boleta", candidateUri)
+                            }.getOrNull()
+                            candidateUri to clipData
+                        } else {
+                            null
                         }
                     }
                 } else {
                     null
                 }
-                val intent = if (imageUri != null) {
+                val intent = if (imageAttachment != null) {
+                    val (imageUri, imageClipData) = imageAttachment
                     Intent(Intent.ACTION_SEND).apply {
                         type = "image/jpeg"
                         putExtra(Intent.EXTRA_STREAM, imageUri)
                         putExtra(Intent.EXTRA_TEXT, text)
-                        clipData = ClipData.newUri(context.contentResolver, "Boleta", imageUri)
+                        if (imageClipData != null) {
+                            clipData = imageClipData
+                        }
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                 } else {
@@ -358,7 +372,7 @@ fun DividirCuentaScreen(
                     }
                 }
                 val chooser = Intent.createChooser(intent, shareChooserTitle).apply {
-                    if (imageUri != null) {
+                    if (imageAttachment != null) {
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                 }
@@ -370,11 +384,15 @@ fun DividirCuentaScreen(
         onCopy = {
             val text = viewModel.buildShareText()
             coroutineScope.launch {
-                clipboard.setClipEntry(
-                    ClipEntry(ClipData.newPlainText("CuadraCasa", text))
-                )
-                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                currentOnShowSnackbar(copiedMsg)
+                val copied = runCatching {
+                    clipboard.setClipEntry(
+                        ClipEntry(ClipData.newPlainText("CuadraCasa", text))
+                    )
+                }.isSuccess
+                if (copied) {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    currentOnShowSnackbar(copiedMsg)
+                }
             }
         },
         onLoadInRegistrar = viewModel::onRequestLoadInRegistrar

@@ -27,4 +27,8 @@ class SharedPurchaseTextRepository @Inject constructor() {
         _pendingText.value = null
         return current
     }
+
+    fun clear() {
+        _pendingText.value = null
+    }
 }

@@ -89,7 +89,7 @@ fun ResumenScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 if (data.availableYears.isNotEmpty()) {
-                    item(key = "resumen_period_chips") {
+                    item(key = "resumen_period_chips", contentType = "period_chips") {
                         LazyRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -129,11 +129,13 @@ fun ResumenScreen(
                 }
 
                 uiState.errorMessage?.let { error ->
-                    item { ErrorBannerCard(message = error) }
+                    item(key = "resumen_error", contentType = "error") {
+                        ErrorBannerCard(message = error)
+                    }
                 }
 
                 if (data.totalMovimientosCount == 0 && !uiState.isLoading) {
-                    item {
+                    item(key = "resumen_empty", contentType = "empty") {
                         EmptyResumenCard(onNavigateToRegistrar = onNavigateToRegistrar)
                     }
                 } else {
@@ -170,18 +172,24 @@ fun ResumenScreen(
 
                     val visibleSections = sectionLayout.visibleSections
                     if (isExpanded && visibleSections.firstOrNull() == ResumenSection.KPI_MES) {
-                        item(key = "resumen_KPI_MES") {
+                        item(key = "resumen_KPI_MES", contentType = "section_kpi") {
                             renderSection(ResumenSection.KPI_MES)
                         }
                         val remaining = visibleSections.drop(1)
                         if (remaining.size == 1) {
-                            item(key = "resumen_${remaining.first().name}") {
+                            item(
+                                key = "resumen_${remaining.first().name}",
+                                contentType = "section_${remaining.first().name}"
+                            ) {
                                 renderSection(remaining.first())
                             }
                         } else if (remaining.size >= 2) {
                             val left = remaining.filterIndexed { index, _ -> index % 2 == 0 }
                             val right = remaining.filterIndexed { index, _ -> index % 2 == 1 }
-                            item(key = "resumen_expanded_columns") {
+                            item(
+                                key = "resumen_expanded_columns",
+                                contentType = "expanded_columns"
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -204,14 +212,19 @@ fun ResumenScreen(
                         }
                     } else {
                         visibleSections.forEach { section ->
-                            item(key = "resumen_${section.name}") {
+                            item(
+                                key = "resumen_${section.name}",
+                                contentType = "section_${section.name}"
+                            ) {
                                 renderSection(section)
                             }
                         }
                     }
                 }
 
-                item { Spacer(modifier = Modifier.height(16.dp)) }
+                item(key = "resumen_bottom_spacer", contentType = "spacer") {
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
             }
         }
     }

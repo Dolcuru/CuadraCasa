@@ -11,6 +11,8 @@
     <string name="shortcut_boleta_long">Escanear boleta</string>
     <string name="widget_description">Tu saldo, gasto del mes y accesos rápidos para registrar o escanear boletas.</string>
     <string name="widget_fallback_message">Toca para abrir CuadraCasa</string>
+    <string name="widget_preview_balance">Al día · $0</string>
+    <string name="widget_preview_subtitle">Tu saldo y gasto del mes</string>
 
     <!-- Comunes -->
     <string name="common_cancel">Cancelar</string>
@@ -64,6 +66,7 @@
 
     <!-- Barra superior y navegación -->
     <string name="nav_loading_preferences">Cargando preferencias</string>
+    <string name="nav_restoring_session">Restaurando sesión</string>
     <string name="nav_syncing_snackbar">Sincronizando movimientos con Google Sheets…</string>
     <string name="top_bar_title_resumen">Resumen</string>
     <string name="top_bar_title_registrar">Registrar</string>

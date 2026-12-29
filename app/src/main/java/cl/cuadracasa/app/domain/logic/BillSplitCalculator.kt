@@ -12,19 +12,25 @@ import cl.cuadracasa.app.domain.model.ExtraDistributionMode
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.ParticipantShare
+import java.math.BigInteger
 import java.util.UUID
 import kotlin.math.abs
-import kotlin.math.roundToLong
 
 object BillSplitCalculator {
 
     private const val MAX_ITEM_UNITS = 30
+    private val HUNDRED = BigInteger.valueOf(100L)
+    private val FIFTY = BigInteger.valueOf(50L)
 
     fun resolveTipClp(baseSubtotalClp: Long, tipPercent: Int?, customTipClp: Long): Long {
         val safeBase = baseSubtotalClp.coerceAtLeast(0L)
         return if (tipPercent != null) {
             val safePct = tipPercent.coerceIn(0, 100)
-            (safeBase * safePct / 100.0).roundToLong()
+            BigInteger.valueOf(safeBase)
+                .multiply(BigInteger.valueOf(safePct.toLong()))
+                .add(FIFTY)
+                .divide(HUNDRED)
+                .longValueExact()
         } else {
             customTipClp.coerceAtLeast(0L)
         }
@@ -75,7 +81,8 @@ object BillSplitCalculator {
                 BillSplitMode.IGUALES -> {
                     val equalBases = distributeAmount(
                         total = baseTotalClp,
-                        weights = List(participants.size) { 1L }
+                        weights = List(participants.size) { 1L },
+                        seed = RepartoCalculator.stableSeed("${draft.id}:base")
                     )
                     for (i in participants.indices) {
                         baseByParticipant[i] = equalBases[i]
@@ -96,7 +103,8 @@ object BillSplitCalculator {
                         } else {
                             val itemShares = distributeAmount(
                                 total = price,
-                                weights = List(activeAssignees.size) { 1L }
+                                weights = List(activeAssignees.size) { 1L },
+                                seed = RepartoCalculator.stableSeed("${draft.id}:item:${item.id}")
                             )
                             activeAssignees.forEachIndexed { pos, participantIdx ->
                                 val share = itemShares[pos]
@@ -132,7 +140,11 @@ object BillSplitCalculator {
         val tipShares = if (participants.isEmpty()) {
             emptyList()
         } else {
-            distributeAmount(tipClp, extraWeights)
+            distributeAmount(
+                total = tipClp,
+                weights = extraWeights,
+                seed = RepartoCalculator.stableSeed("${draft.id}:tip")
+            )
         }
 
         val adjustmentShares = if (participants.isEmpty()) {
@@ -145,10 +157,15 @@ object BillSplitCalculator {
             distributeDiscountWithinCapacity(
                 discountAbs = -effectiveAdjustment,
                 preferredWeights = extraWeights,
-                capacities = capacities
+                capacities = capacities,
+                seed = RepartoCalculator.stableSeed("${draft.id}:adjustment")
             ).map { -it }
         } else {
-            distributeAmount(effectiveAdjustment, extraWeights)
+            distributeAmount(
+                total = effectiveAdjustment,
+                weights = extraWeights,
+                seed = RepartoCalculator.stableSeed("${draft.id}:adjustment")
+            )
         }
 
         val shares = participants.mapIndexed { idx, participant ->
@@ -331,51 +348,21 @@ object BillSplitCalculator {
 
     /**
      * Distribuye un monto entero [total] (positivo o negativo) proporcionalmente a [weights]
-     * usando el método de resto mayor (Hamilton) para que la suma sea exactamente [total].
+     * usando aritmética entera exacta (resto mayor / Hamilton) para que la suma sea exactamente
+     * [total]. Cuando [seed] es no nulo, los empates de resto se asignan en forma aleatoria
+     * reproducible.
      */
-    internal fun distributeAmount(total: Long, weights: List<Long>): List<Long> {
-        if (weights.isEmpty()) return emptyList()
-        if (total == 0L) return List(weights.size) { 0L }
-        if (total < 0L) {
-            val safeMagnitude = total.coerceAtLeast(-Long.MAX_VALUE)
-            return distributeAmount(-safeMagnitude, weights).map { -it }
-        }
-        val cleanWeights = weights.map { it.coerceAtLeast(0L) }
-        val weightSum = cleanWeights.sum()
-        val effectiveWeights = if (weightSum > 0L) cleanWeights else List(weights.size) { 1L }
-        val effectiveSum = effectiveWeights.sum().toDouble()
-
-        val floors = LongArray(effectiveWeights.size)
-        val remainders = DoubleArray(effectiveWeights.size)
-        var allocated = 0L
-
-        for (i in effectiveWeights.indices) {
-            val exact = total.toDouble() * effectiveWeights[i].toDouble() / effectiveSum
-            val floored = exact.toLong()
-            floors[i] = floored
-            remainders[i] = exact - floored
-            allocated += floored
-        }
-
-        val left = (total - allocated).toInt()
-        if (left > 0) {
-            val order = effectiveWeights.indices
-                .sortedWith(
-                    compareByDescending<Int> { remainders[it] }
-                        .thenByDescending { effectiveWeights[it] }
-                        .thenBy { it }
-                )
-            for (k in 0 until left) {
-                floors[order[k]] += 1L
-            }
-        }
-        return floors.toList()
-    }
+    internal fun distributeAmount(
+        total: Long,
+        weights: List<Long>,
+        seed: Long? = null
+    ): List<Long> = RepartoCalculator.distribuirMontoEntero(total, weights, seed)
 
     private fun distributeDiscountWithinCapacity(
         discountAbs: Long,
         preferredWeights: List<Long>,
-        capacities: List<Long>
+        capacities: List<Long>,
+        seed: Long? = null
     ): List<Long> {
         val totalCap = capacities.sum()
         if (totalCap <= 0L || discountAbs <= 0L) return List(capacities.size) { 0L }
@@ -383,13 +370,15 @@ object BillSplitCalculator {
         val allocated = LongArray(capacities.size)
         var remaining = cappedDiscount
         val active = capacities.indices.filter { capacities[it] > 0L }.toMutableList()
+        var step = 0
 
         while (remaining > 0L && active.isNotEmpty()) {
             val stepWeights = active.map { idx ->
                 val pref = preferredWeights.getOrElse(idx) { 1L }.coerceAtLeast(0L)
                 if (pref > 0L) pref else 1L
             }
-            val proposal = distributeAmount(remaining, stepWeights)
+            val stepSeed = seed?.let { it xor (step.toLong() * -7046029254386353131L) }
+            val proposal = distributeAmount(remaining, stepWeights, stepSeed)
             var overflow = 0L
             val nextActive = mutableListOf<Int>()
             active.forEachIndexed { pos, idx ->
@@ -407,6 +396,7 @@ object BillSplitCalculator {
             remaining = overflow
             active.clear()
             active.addAll(nextActive)
+            step++
         }
         return allocated.toList()
     }
