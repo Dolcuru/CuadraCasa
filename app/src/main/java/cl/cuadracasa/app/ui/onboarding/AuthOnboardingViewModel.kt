@@ -33,6 +33,7 @@ import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.HouseholdFullException
 import cl.cuadracasa.app.data.remote.MissingEmailException
 import cl.cuadracasa.app.data.remote.SheetAccessDeniedException
+import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.SyncScheduler
 import cl.cuadracasa.app.domain.model.AppNavTab
@@ -104,6 +105,7 @@ class AuthOnboardingViewModel @Inject constructor(
     private val tokenRepository: TokenRepository,
     private val preferencesRepository: PreferencesRepository,
     private val householdConfigRepository: HouseholdConfigRepository,
+    private val sheetsRepository: SheetsRepository,
     private val database: CuadraCasaDatabase,
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val bankSuggestionDao: BankSuggestionDao,
@@ -673,6 +675,7 @@ class AuthOnboardingViewModel @Inject constructor(
         tokenRepository.clearToken()
         syncScheduler.cancelSync()
         topBarStateRepository.clear()
+        sheetsRepository.notifyDataSourceChanged()
         sharedPurchaseTextRepository.clear()
         sharedPurchaseImageRepository.clear()
         crossTabNavigationRepository.clear()

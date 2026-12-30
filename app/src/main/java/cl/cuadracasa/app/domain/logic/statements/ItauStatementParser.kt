@@ -3,6 +3,7 @@ package cl.cuadracasa.app.domain.logic.statements
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import java.time.LocalDate
+import java.util.Locale
 
 /**
  * Parser para Banco Itaú Chile:
@@ -33,8 +34,8 @@ object ItauStatementParser : BankStatementParser {
 
     override fun supports(fileName: String, text: String): Boolean {
         if (StatementCategorizer.isTextTableFileName(fileName)) return false
-        val upperFile = fileName.uppercase()
-        val upper = text.uppercase()
+        val upperFile = fileName.uppercase(Locale.ROOT)
+        val upper = text.uppercase(Locale.ROOT)
         val mentionsItau = "ITAU" in upper || "ITAÚ" in upper || "ITAU" in upperFile
         val looksLikeBci = "800 201 090" in upper ||
             "PERSONAS.BCI.CL" in upper ||
@@ -76,7 +77,7 @@ object ItauStatementParser : BankStatementParser {
         availableExpenseCategories: List<String>,
         availableIncomeCategories: List<String>
     ): StatementParseResult {
-        val upper = text.uppercase()
+        val upper = text.uppercase(Locale.ROOT)
         val isCartola = "CARTOLA HISTÓRICA" in upper ||
             "CARTOLA HISTORICA" in upper ||
             "ESTADO DE CUENTA PERSONAL" in upper ||
@@ -125,8 +126,8 @@ object ItauStatementParser : BankStatementParser {
         val lines = checkingText.lines()
         val holderTokens = StatementCategorizer.extractHolderTokens(extractHolderName(lines))
 
-        val isHist = "CARTOLA HISTÓRICA" in checkingText.uppercase() ||
-            "CARTOLA HISTORICA" in checkingText.uppercase()
+        val isHist = "CARTOLA HISTÓRICA" in checkingText.uppercase(Locale.ROOT) ||
+            "CARTOLA HISTORICA" in checkingText.uppercase(Locale.ROOT)
 
         val movements = mutableListOf<ParsedStatementMovement>()
         val skipped = mutableListOf<SkippedStatementLine>()

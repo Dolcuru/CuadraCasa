@@ -64,7 +64,9 @@ class BankNotificationListenerService : NotificationListenerService() {
 
         if (preferencesLoaded) {
             val bank = SupportedBank.findEnabledForPackage(packageName, enabledBankIds) ?: return
-            processNotification(bank, notification, sbn.postTime)
+            serviceScope.launch {
+                processNotification(bank, notification, sbn.postTime)
+            }
         } else {
             serviceScope.launch {
                 val ids = preferencesRepository.getEnabledBankNotificationIds()
@@ -76,16 +78,18 @@ class BankNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private fun processNotification(
+    private suspend fun processNotification(
         bank: SupportedBank,
         notification: Notification,
         postTimeMillis: Long
     ) {
-        val extras = notification.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
-        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
-        val shortText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-        val text = bigText?.takeIf { it.isNotBlank() } ?: shortText
+        val (title, text) = runCatching {
+            val extras = notification.extras ?: return
+            val extractedTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+            val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+            val shortText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+            extractedTitle to (bigText?.takeIf { it.isNotBlank() } ?: shortText)
+        }.getOrNull() ?: return
 
         val parsed = BankNotificationParser.parse(
             bank = bank,
@@ -105,11 +109,9 @@ class BankNotificationListenerService : NotificationListenerService() {
             dedupKey = parsed.dedupKey,
             detectedAt = now
         )
-        serviceScope.launch {
-            runCatchingCancellable {
-                bankSuggestionDao.insertIgnore(entity)
-                bankSuggestionDao.deleteOlderThan(now - RETENTION_MILLIS)
-            }
+        runCatchingCancellable {
+            bankSuggestionDao.insertIgnore(entity)
+            bankSuggestionDao.deleteOlderThan(now - RETENTION_MILLIS)
         }
     }
 

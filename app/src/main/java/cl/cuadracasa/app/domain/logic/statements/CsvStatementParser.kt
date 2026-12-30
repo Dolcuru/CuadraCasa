@@ -3,6 +3,7 @@ package cl.cuadracasa.app.domain.logic.statements
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -20,7 +21,7 @@ object CsvStatementParser : BankStatementParser {
     private val DMY_DATE_REGEX = Regex("^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{2,4})")
 
     override fun supports(fileName: String, text: String): Boolean {
-        val lower = fileName.lowercase()
+        val lower = fileName.lowercase(Locale.ROOT)
         if (lower.endsWith(".csv") || lower.endsWith(".tsv") || lower.endsWith(".txt")) {
             return true
         }
@@ -47,7 +48,7 @@ object CsvStatementParser : BankStatementParser {
 
         val delimiter = detectDelimiter(rawLines)
         val rows = rawLines.map { splitCsvLine(it, delimiter) }
-        val header = rows.first().map { it.trim().lowercase() }
+        val header = rows.first().map { it.trim().lowercase(Locale.ROOT) }
 
         return if (isCuadraCasaHeader(header)) {
             parseCuadraCasaCsv(
@@ -134,7 +135,7 @@ object CsvStatementParser : BankStatementParser {
         incomeCategories: List<String>
     ): StatementParseResult {
         val headerIdx = rows.indexOfFirst { cols ->
-            val joined = cols.joinToString(" ") { it.lowercase() }
+            val joined = cols.joinToString(" ") { it.lowercase(Locale.ROOT) }
             "fecha" in joined && (
                 "descrip" in joined ||
                     "detalle" in joined ||
@@ -156,7 +157,7 @@ object CsvStatementParser : BankStatementParser {
             )
         }
 
-        val headers = rows[headerIdx].map { it.trim().lowercase() }
+        val headers = rows[headerIdx].map { it.trim().lowercase(Locale.ROOT) }
         val usedCols = HashSet<Int>()
         val dateCol = headers.indexOfFirst { "fecha" in it }.also { if (it >= 0) usedCols.add(it) }
         val descCol = headers.indices.firstOrNull { i ->

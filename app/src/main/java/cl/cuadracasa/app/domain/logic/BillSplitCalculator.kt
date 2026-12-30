@@ -13,6 +13,7 @@ import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.ParticipantShare
 import java.math.BigInteger
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 
@@ -247,7 +248,7 @@ object BillSplitCalculator {
         val householdEmails = householdMembers
             .map { it.email.trim() }
             .filter { it.isNotBlank() }
-            .distinctBy { it.lowercase() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
 
         val payerHouseholdEmail = calculation.shares
             .firstOrNull { it.participant.id == draft.payerId }

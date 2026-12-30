@@ -118,7 +118,7 @@ fun ConfiguracionScreen(
             BankNotificationAccessHelper.isListenerServiceRegistered(appContext)
         }
     }
-    var hasNotificationAccess by remember { mutableStateOf(false) }
+    var hasNotificationAccess by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(isBankNotificationsAvailable, appContext) {
         hasNotificationAccess = if (isBankNotificationsAvailable) {
             withContext(Dispatchers.IO) {

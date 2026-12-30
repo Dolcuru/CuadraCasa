@@ -28,6 +28,7 @@ import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -239,7 +240,7 @@ class ImportarCartolaViewModel @Inject constructor(
                             sourceKinds.add("${result.bankName} (${result.sourceKind.label})")
                         }
                         result.movements.forEach { mov ->
-                            parsedByUuid.putIfAbsent(mov.idUuid.lowercase(), mov)
+                            parsedByUuid.putIfAbsent(mov.idUuid.lowercase(Locale.ROOT), mov)
                         }
                         allSkipped.addAll(result.skipped)
                         allWarnings.addAll(result.warnings)
@@ -412,11 +413,14 @@ class ImportarCartolaViewModel @Inject constructor(
                 }
                 val existingMovimientos = sheetsRepository.getMovimientos(spreadsheetId)
                 val existingUuids = existingMovimientos
-                    .map { it.idUuid.trim().lowercase() }
+                    .map { it.idUuid.trim().lowercase(Locale.ROOT) }
                     .filter { it.isNotBlank() }
                     .toHashSet()
 
-                val uniqueNew = toImport.filterNot { it.idUuid.trim().lowercase() in existingUuids }
+                val uniqueNew = toImport.filterNot {
+                    it.idUuid.trim().lowercase(Locale.ROOT) in
+                        existingUuids
+                }
                 val duplicateCount = toImport.size - uniqueNew.size
 
                 val integrantes = householdConfigRepository.getConfiguracion(spreadsheetId)
@@ -487,7 +491,7 @@ class ImportarCartolaViewModel @Inject constructor(
                 }
 
                 val uploadedIds = (
-                    existingUuids + newMovimientos.map { it.idUuid.trim().lowercase() }
+                    existingUuids + newMovimientos.map { it.idUuid.trim().lowercase(Locale.ROOT) }
                     ).toSet()
                 val houseLabel = snapshot.activeHouseName.ifBlank { "la planilla activa" }
                 val summary = when {
@@ -509,7 +513,7 @@ class ImportarCartolaViewModel @Inject constructor(
                         importProgressText = null,
                         lastImportSummary = summary,
                         items = state.items.map { item ->
-                            if (item.idUuid.trim().lowercase() in uploadedIds) {
+                            if (item.idUuid.trim().lowercase(Locale.ROOT) in uploadedIds) {
                                 item.copy(alreadyInSheet = true, selected = false)
                             } else {
                                 item

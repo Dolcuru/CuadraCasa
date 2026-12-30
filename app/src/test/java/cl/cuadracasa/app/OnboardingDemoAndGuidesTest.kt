@@ -62,7 +62,7 @@ class OnboardingDemoAndGuidesTest {
     }
 
     @Test
-    fun `catalogo de notificaciones cubre los 9 bancos y fintech chilenos`() {
+    fun `catalogo de notificaciones cubre los bancos, fintech y Billetera de Google`() {
         val expectedNames = setOf(
             "Itaú",
             "BCI",
@@ -72,7 +72,8 @@ class OnboardingDemoAndGuidesTest {
             "Falabella",
             "Scotiabank",
             "MACH",
-            "Tenpo"
+            "Tenpo",
+            "Billetera de Google"
         )
         assertEquals(expectedNames, SupportedBank.entries.map { it.displayName }.toSet())
     }

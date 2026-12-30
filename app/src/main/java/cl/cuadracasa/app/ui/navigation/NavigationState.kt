@@ -79,8 +79,5 @@ fun NavigationState.toEntries(entryProvider: (NavKey) -> NavEntry<NavKey>): List
         )
     }
 
-    val activeStacks = stacksInUse
-    return remember(decoratedEntries, activeStacks) {
-        activeStacks.flatMap { decoratedEntries[it].orEmpty() }
-    }
+    return stacksInUse.flatMap { decoratedEntries[it].orEmpty() }
 }

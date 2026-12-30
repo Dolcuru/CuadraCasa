@@ -28,6 +28,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.IOException
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
@@ -528,14 +529,14 @@ class PreferencesRepository @Inject constructor(
                 val nombre = obj.get("nombre")?.takeIf { !it.isJsonNull }?.asString?.trim()
                     .orEmpty()
                 Integrante(email = email, nombre = nombre)
-            }.distinctBy { it.email.lowercase() }
+            }.distinctBy { it.email.lowercase(Locale.ROOT) }
         }.getOrDefault(emptyList())
     }
 
     suspend fun saveCachedMembers(integrantes: List<Integrante>) {
         val clean = integrantes
             .filter { it.email.isNotBlank() }
-            .distinctBy { it.email.trim().lowercase() }
+            .distinctBy { it.email.trim().lowercase(Locale.ROOT) }
         if (clean.isEmpty()) return
         withContext(defaultDispatcher) {
             val array = JsonArray()

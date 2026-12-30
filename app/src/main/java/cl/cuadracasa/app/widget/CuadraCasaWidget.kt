@@ -325,7 +325,7 @@ private fun WidgetActionPill(
     ) {
         Image(
             provider = ImageProvider(iconRes),
-            contentDescription = label,
+            contentDescription = null,
             modifier = GlanceModifier.size(16.dp),
             colorFilter = ColorFilter.tint(fgColor)
         )

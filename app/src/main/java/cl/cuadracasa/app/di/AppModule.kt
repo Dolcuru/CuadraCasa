@@ -86,5 +86,5 @@ object AppModule {
     @Provides
     @Singleton
     fun provideAnalyticsTracker(backend: AnalyticsBackend): AnalyticsTracker =
-        AnalyticsTracker(backend)
+        AnalyticsTracker(backend = backend, initialCollectionEnabled = false)
 }

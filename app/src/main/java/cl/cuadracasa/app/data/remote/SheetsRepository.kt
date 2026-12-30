@@ -17,6 +17,7 @@ import com.google.api.services.sheets.v4.Sheets
 import com.google.api.services.sheets.v4.model.BatchUpdateValuesRequest
 import com.google.api.services.sheets.v4.model.ValueRange
 import java.util.Collections
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -56,6 +57,7 @@ class SheetsRepository @Inject constructor(
 
     /** Invalida las cachés de las pestañas operativas al cambiar o reiniciar la planilla activa. */
     fun notifyDataSourceChanged() {
+        upgradedPresupuestoSheets.clear()
         spreadsheetArgSeparators.clear()
         bumpDataVersion()
     }
@@ -209,7 +211,7 @@ class SheetsRepository @Inject constructor(
                 val item = parsePresupuestoRow(sheetRow, rows[index]) ?: continue
                 val month = item.mesReferencia.trim()
                 if (month.isBlank()) continue
-                val key = item.categoria.trim().lowercase()
+                val key = item.categoria.trim().lowercase(Locale.ROOT)
                 val monthMap = byMonth.getOrPut(month) { LinkedHashMap() }
                 val existing = monthMap[key]
                 val shouldReplace = existing == null ||
@@ -345,7 +347,7 @@ class SheetsRepository @Inject constructor(
             val sheetRow = index + 1
             val item = parsePresupuestoRow(sheetRow, allRows[index]) ?: continue
             if (item.mesReferencia != targetMonth) continue
-            val key = item.categoria.trim().lowercase()
+            val key = item.categoria.trim().lowercase(Locale.ROOT)
             rowsByCategory.getOrPut(key) { mutableListOf() }
                 .add(sheetRow to item.presupuestoMensualClp)
         }
@@ -379,12 +381,14 @@ class SheetsRepository @Inject constructor(
         currentItems: List<PresupuestoItem>,
         previousItems: List<PresupuestoItem>
     ) {
-        val prevByCategory = previousItems.associateBy { it.categoria.trim().lowercase() }
+        val prevByCategory = previousItems.associateBy {
+            it.categoria.trim().lowercase(Locale.ROOT)
+        }
         val nowUtc = DateTimeUtils.nowUtcIso()
         val updates = mutableListOf<ValueRange>()
 
         for (item in currentItems) {
-            val prev = prevByCategory[item.categoria.trim().lowercase()] ?: continue
+            val prev = prevByCategory[item.categoria.trim().lowercase(Locale.ROOT)] ?: continue
             if (prev.presupuestoMensualClp > 0L) {
                 updates.add(
                     ValueRange()
@@ -524,7 +528,7 @@ class SheetsRepository @Inject constructor(
     ): Int {
         if (detalleJsonByUuid.isEmpty()) return 0
         val normalizedTargets = detalleJsonByUuid.entries.associate { (uuid, json) ->
-            uuid.trim().lowercase() to json
+            uuid.trim().lowercase(Locale.ROOT) to json
         }
         val sheets = apiExecutor.sheets()
         val updatedCount = apiExecutor.executeApi {
@@ -534,7 +538,7 @@ class SheetsRepository @Inject constructor(
             val rows = response.getValues().orEmpty()
             val updates = mutableListOf<ValueRange>()
             rows.forEachIndexed { index, row ->
-                val uuid = row.getOrNull(0)?.toString()?.trim()?.lowercase().orEmpty()
+                val uuid = row.getOrNull(0)?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
                 val json = normalizedTargets[uuid] ?: return@forEachIndexed
                 val rowNumber = index + 2
                 updates.add(
@@ -584,7 +588,7 @@ class SheetsRepository @Inject constructor(
         .getValues()
         .orEmpty()
         .mapNotNull { row ->
-            row.getOrNull(0)?.toString()?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+            row.getOrNull(0)?.toString()?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
         }
         .toSet()
 
@@ -612,7 +616,7 @@ class SheetsRepository @Inject constructor(
 
         val targetUuidsNormalized = withContext(defaultDispatcher) {
             movimientosToArchive
-                .map { it.idUuid.trim().lowercase() }
+                .map { it.idUuid.trim().lowercase(Locale.ROOT) }
                 .toSet()
         }
         val sheets = apiExecutor.sheets(Constants.HTTP_SHEETS_ARCHIVE_READ_TIMEOUT_MS)

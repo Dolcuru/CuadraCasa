@@ -56,6 +56,7 @@ import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.ManualEmailDialog
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import java.util.Locale
 
 @Composable
 fun CreateSpreadsheetScreen(
@@ -80,8 +81,8 @@ fun CreateSpreadsheetScreen(
         )
     }
 
-    val creatorEmailNormalized = uiState.userEmail.trim().lowercase()
-    val additionalNormalized = uiState.additionalEmails.map { it.trim().lowercase() }
+    val creatorEmailNormalized = uiState.userEmail.trim().lowercase(Locale.ROOT)
+    val additionalNormalized = uiState.additionalEmails.map { it.trim().lowercase(Locale.ROOT) }
     val emailCounts = additionalNormalized.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
     val hasDuplicates = additionalNormalized.any { normalized ->
         normalized.isNotBlank() &&
@@ -233,7 +234,7 @@ fun CreateSpreadsheetScreen(
 
                 uiState.additionalEmails.forEachIndexed { index, email ->
                     val trimmed = email.trim()
-                    val normalized = trimmed.lowercase()
+                    val normalized = trimmed.lowercase(Locale.ROOT)
                     val invalidFormat =
                         trimmed.isNotBlank() && !ValidationUtils.isValidEmail(trimmed)
                     val isDuplicate = normalized.isNotBlank() &&

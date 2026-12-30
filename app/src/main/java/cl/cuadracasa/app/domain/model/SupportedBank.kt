@@ -1,9 +1,9 @@
 package cl.cuadracasa.app.domain.model
 
 /**
- * Catálogo cerrado de aplicaciones bancarias chilenas soportadas para lectura local de
- * notificaciones de compras y giros. Ninguna app fuera de las habilitadas por el usuario
- * se procesa.
+ * Catálogo cerrado de aplicaciones bancarias chilenas y billeteras digitales soportadas para
+ * lectura local de notificaciones de compras y giros. Ninguna app fuera de las habilitadas por
+ * el usuario se procesa.
  */
 enum class SupportedBank(val id: String, val displayName: String, val packageNames: Set<String>) {
     ITAU(
@@ -50,6 +50,11 @@ enum class SupportedBank(val id: String, val displayName: String, val packageNam
         id = "tenpo",
         displayName = "Tenpo",
         packageNames = setOf("com.krealo.tenpo")
+    ),
+    GOOGLE_WALLET(
+        id = "google_wallet",
+        displayName = "Billetera de Google",
+        packageNames = setOf("com.google.android.apps.walletnfcrel")
     );
 
     companion object {

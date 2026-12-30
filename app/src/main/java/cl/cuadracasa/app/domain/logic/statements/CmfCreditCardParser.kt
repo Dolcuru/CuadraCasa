@@ -2,6 +2,7 @@ package cl.cuadracasa.app.domain.logic.statements
 
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -63,7 +64,7 @@ internal object CmfCreditCardParser {
         for (rawLine in lines) {
             val line = rawLine.trim()
             if (line.isBlank()) continue
-            val upper = line.uppercase()
+            val upper = line.uppercase(Locale.ROOT)
 
             if (SECTION_4_REGEX.containsMatchIn(upper)) {
                 inSection4 = true
@@ -110,7 +111,7 @@ internal object CmfCreditCardParser {
                     ?: (m1.toDouble() / cuotaDen.toDouble()).roundToLong()
             }
 
-            if ("MONTO CANCELADO" in descClean.uppercase()) {
+            if ("MONTO CANCELADO" in descClean.uppercase(Locale.ROOT)) {
                 skipped.add(
                     SkippedStatementLine(
                         fileName = fileName,

@@ -17,6 +17,7 @@ import com.google.api.services.sheets.v4.model.SheetProperties
 import com.google.api.services.sheets.v4.model.Spreadsheet
 import com.google.api.services.sheets.v4.model.SpreadsheetProperties
 import com.google.api.services.sheets.v4.model.ValueRange
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -80,7 +81,7 @@ class HouseholdConfigRepository @Inject constructor(
         val cleanAdditional = additionalEmails
             .map { it.trim() }
             .filter { it.isNotBlank() && !it.equals(cleanCreatorEmail, ignoreCase = true) }
-            .distinctBy { it.lowercase() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
             .take(Constants.MAX_ADDITIONAL_MEMBERS)
 
         val sheets = apiExecutor.sheets()
@@ -233,7 +234,7 @@ class HouseholdConfigRepository @Inject constructor(
                     if (cellEmail.isBlank()) return@mapNotNull null
                     val cellName = rowValues.getOrNull(1)?.toString()?.trim().orEmpty()
                     Integrante(email = cellEmail, nombre = cellName)
-                }.distinctBy { it.email.lowercase() }
+                }.distinctBy { it.email.lowercase(Locale.ROOT) }
 
             repeat(2) { attempt ->
                 val allRows = sheets.spreadsheets().values().get(spreadsheetId, range)
@@ -311,7 +312,7 @@ class HouseholdConfigRepository @Inject constructor(
                 if (email.isBlank()) return@mapNotNull null
                 val nombre = row.getOrNull(1)?.toString()?.trim().orEmpty()
                 Integrante(email = email, nombre = nombre)
-            }.distinctBy { it.email.lowercase() }
+            }.distinctBy { it.email.lowercase(Locale.ROOT) }
         }
         if (members.isNotEmpty()) {
             preferencesRepository.saveCachedMembers(members)
@@ -404,10 +405,10 @@ class HouseholdConfigRepository @Inject constructor(
             val rows = response.getValues().orEmpty()
             val gastos = rows.mapNotNull { row ->
                 row.getOrNull(0)?.toString()?.trim()?.takeIf { it.isNotBlank() }
-            }.distinctBy { it.lowercase() }
+            }.distinctBy { it.lowercase(Locale.ROOT) }
             val ingresos = rows.mapNotNull { row ->
                 row.getOrNull(1)?.toString()?.trim()?.takeIf { it.isNotBlank() }
-            }.distinctBy { it.lowercase() }
+            }.distinctBy { it.lowercase(Locale.ROOT) }
 
             CategoriesConfig(
                 gastos = gastos.ifEmpty { Constants.DEFAULT_CATEGORIES },
@@ -551,7 +552,7 @@ class HouseholdConfigRepository @Inject constructor(
         val uniqueEmails = emails
             .map { it.trim() }
             .filter { it.isNotBlank() }
-            .distinctBy { it.lowercase() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
 
         for (email in uniqueEmails) {
             try {
@@ -593,7 +594,7 @@ class HouseholdConfigRepository @Inject constructor(
                         .ifBlank { ValidationUtils.localPartOfEmail(cleanEmail) }
                     Integrante(email = cleanEmail, nombre = cleanName)
                 }
-                .distinctBy { it.email.lowercase() }
+                .distinctBy { it.email.lowercase(Locale.ROOT) }
                 .take(Constants.MAX_HOUSEHOLD_MEMBERS)
 
             require(cleaned.isNotEmpty()) {
@@ -620,12 +621,12 @@ class HouseholdConfigRepository @Inject constructor(
             val cleanGastos = gastos
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
-                .distinctBy { it.lowercase() }
+                .distinctBy { it.lowercase(Locale.ROOT) }
                 .take(Constants.MAX_CATEGORIES_PER_TYPE)
             val cleanIngresos = ingresos
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
-                .distinctBy { it.lowercase() }
+                .distinctBy { it.lowercase(Locale.ROOT) }
                 .take(Constants.MAX_CATEGORIES_PER_TYPE)
 
             require(cleanGastos.isNotEmpty()) {

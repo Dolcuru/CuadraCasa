@@ -355,4 +355,168 @@ class BankNotificationParserTest {
         assertEquals(Moneda.USD, usdCommaDecimal!!.moneda)
         assertEquals(14.99, usdCommaDecimal.montoOriginal, 0.001)
     }
+
+    @Test
+    fun parsesGoogleWalletClpAndUsdTapToPayNotifications() {
+        val clpCases = listOf(
+            Triple(
+                "CAFE CENTRAL SPA",
+                "CLP 13,680 con Mastercard Legend ••1234",
+                13_680.0
+            ),
+            Triple(
+                "RESTAURANTE DEL SUR",
+                "CLP 70,070 con Mastercard Legend ••1234",
+                70_070.0
+            ),
+            Triple(
+                "ESTACION NORTE",
+                "CLP 2,450 con Visa Débito ••4321",
+                2_450.0
+            ),
+            Triple(
+                "TIENDA DEPORTES",
+                "CLP 116,000 con Mastercard ••1234",
+                116_000.0
+            ),
+            Triple(
+                "METRO URBANO",
+                "CLP 840 con Visa ••4321",
+                840.0
+            ),
+            Triple(
+                "PANADERIA BARRIO",
+                "\$13.680 con Banco en Linea ••9876",
+                13_680.0
+            )
+        )
+
+        clpCases.forEach { (title, body, expectedAmount) ->
+            val parsed = BankNotificationParser.parse(
+                bank = SupportedBank.GOOGLE_WALLET,
+                title = title,
+                text = body,
+                postTimeMillis = fallbackTimeMillis
+            )
+            assertNotNull("Expected Google Wallet result for: $title / $body", parsed)
+            parsed!!
+            assertEquals("google_wallet", parsed.bankId)
+            assertEquals("Billetera de Google", parsed.bankName)
+            assertEquals(Moneda.CLP, parsed.moneda)
+            assertEquals(expectedAmount, parsed.montoOriginal, 0.001)
+            assertEquals(title, parsed.descripcion)
+            assertEquals("2026-12-05", parsed.fechaIso)
+        }
+
+        val usdEnglish = BankNotificationParser.parse(
+            bank = SupportedBank.GOOGLE_WALLET,
+            title = "CORNER COFFEE",
+            text = "USD 14.99 with Visa ••4321",
+            postTimeMillis = fallbackTimeMillis
+        )
+        assertNotNull(usdEnglish)
+        usdEnglish!!
+        assertEquals(Moneda.USD, usdEnglish.moneda)
+        assertEquals(14.99, usdEnglish.montoOriginal, 0.001)
+        assertEquals("CORNER COFFEE", usdEnglish.descripcion)
+
+        val genericTitleFallback = BankNotificationParser.parse(
+            bank = SupportedBank.GOOGLE_WALLET,
+            title = "Billetera de Google",
+            text = "CLP 5,980 con Mastercard ••1234",
+            postTimeMillis = fallbackTimeMillis
+        )
+        assertNotNull(genericTitleFallback)
+        assertEquals("Compra Billetera de Google", genericTitleFallback!!.descripcion)
+    }
+
+    @Test
+    fun ignoresNonPurchaseGoogleWalletNotificationsAndValidatesAllowlist() {
+        val ignoredSamples = listOf(
+            "Vuelo LA123" to "Embarque en puerta 14 · 16:30",
+            "Club Puntos" to "Saldo disponible: \$5.000",
+            "Billetera de Google" to "Ahorra \$5.000 con Mastercard este fin de semana",
+            "CAFE CENTRAL" to "Pago rechazado · CLP 13,680 con Mastercard ••1234",
+            "CORNER COFFEE" to "Payment declined · USD 14.99 with Visa ••4321",
+            "TIENDA EJEMPLO" to "Reembolso de CLP 13,680 con Mastercard ••1234",
+            "TIENDA EJEMPLO" to "Refund of USD 14.99 with Visa ••4321",
+            "Billetera de Google" to "Código de verificación 123456"
+        )
+
+        ignoredSamples.forEach { (title, body) ->
+            assertNull(
+                "Should ignore Google Wallet notification: $title / $body",
+                BankNotificationParser.parse(
+                    bank = SupportedBank.GOOGLE_WALLET,
+                    title = title,
+                    text = body,
+                    postTimeMillis = fallbackTimeMillis
+                )
+            )
+        }
+
+        assertTrue(SupportedBank.isKnownBankPackage("com.google.android.apps.walletnfcrel"))
+        assertNull(
+            SupportedBank.findEnabledForPackage(
+                packageName = "com.google.android.apps.walletnfcrel",
+                enabledBankIds = setOf(SupportedBank.ITAU.id)
+            )
+        )
+        assertEquals(
+            SupportedBank.GOOGLE_WALLET,
+            SupportedBank.findEnabledForPackage(
+                packageName = "com.google.android.apps.walletnfcrel",
+                enabledBankIds = setOf(SupportedBank.GOOGLE_WALLET.id)
+            )
+        )
+
+        val first = BankNotificationParser.parse(
+            bank = SupportedBank.GOOGLE_WALLET,
+            title = "CAFE CENTRAL",
+            text = "CLP 4,500 con Mastercard ••1234",
+            postTimeMillis = fallbackTimeMillis
+        )!!
+        val repeatedSameMinute = BankNotificationParser.parse(
+            bank = SupportedBank.GOOGLE_WALLET,
+            title = "CAFE CENTRAL",
+            text = "CLP 4,500 con Mastercard ••1234",
+            postTimeMillis = fallbackTimeMillis + 15_000L
+        )!!
+        val laterPurchase = BankNotificationParser.parse(
+            bank = SupportedBank.GOOGLE_WALLET,
+            title = "CAFE CENTRAL",
+            text = "CLP 4,500 con Mastercard ••1234",
+            postTimeMillis = fallbackTimeMillis + 180_000L
+        )!!
+        assertEquals(first.dedupKey, repeatedSameMinute.dedupKey)
+        assertNotEquals(first.dedupKey, laterPurchase.dedupKey)
+
+        val clDollarPrefix = BankNotificationParser.parse(
+            bank = SupportedBank.GOOGLE_WALLET,
+            title = "SUPERMERCADO CENTRAL",
+            text = "CL\$12.500 con Visa ••4321",
+            postTimeMillis = fallbackTimeMillis
+        )
+        assertNotNull(clDollarPrefix)
+        assertEquals(Moneda.CLP, clDollarPrefix!!.moneda)
+        assertEquals(12_500.0, clDollarPrefix.montoOriginal, 0.001)
+        assertEquals("SUPERMERCADO CENTRAL", clDollarPrefix.descripcion)
+
+        listOf(
+            "CORNER COFFEE" to "Payment failed · USD 14.99 with Visa ••4321",
+            "CORNER COFFEE" to "Canceled · CLP 5,000 con Mastercard ••1234",
+            "CORNER COFFEE" to "Cancelled · USD 9.99 with Visa ••4321",
+            "CORNER COFFEE" to "Reversed · CLP 10,000 con Mastercard ••1234"
+        ).forEach { (title, body) ->
+            assertNull(
+                "Should reject English failed/canceled/reversed wallet notification: $body",
+                BankNotificationParser.parse(
+                    bank = SupportedBank.GOOGLE_WALLET,
+                    title = title,
+                    text = body,
+                    postTimeMillis = fallbackTimeMillis
+                )
+            )
+        }
+    }
 }

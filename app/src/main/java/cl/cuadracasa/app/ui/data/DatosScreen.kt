@@ -89,6 +89,7 @@ import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.rememberReducedMotionEnabled
 import cl.cuadracasa.app.ui.theme.semanticColors
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 private data class EditingRecord(val movimiento: Movimiento, val isPending: Boolean)
@@ -869,7 +870,7 @@ private fun DatosFilterControls(
                                 }
                                 items(
                                     items = uiState.availablePayers,
-                                    key = { (email, _) -> "payer_${email.lowercase()}" },
+                                    key = { (email, _) -> "payer_${email.lowercase(Locale.ROOT)}" },
                                     contentType = { "filter_chip" }
                                 ) { (email, displayName) ->
                                     FilterChip(

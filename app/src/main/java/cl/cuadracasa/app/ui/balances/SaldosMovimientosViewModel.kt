@@ -31,6 +31,7 @@ import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import cl.cuadracasa.app.ui.components.buildStableMovimientoKeys
 import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -62,7 +63,7 @@ enum class MovimientoFilter(val label: String) {
 }
 
 internal fun settlementKey(deudor: String, acreedor: String, montoClp: Long): String =
-    "${deudor.trim().lowercase()}->${acreedor.trim().lowercase()}:$montoClp"
+    "${deudor.trim().lowercase(Locale.ROOT)}->${acreedor.trim().lowercase(Locale.ROOT)}:$montoClp"
 
 private data class SaldosRemoteState(
     val isLoading: Boolean = false,
@@ -99,7 +100,7 @@ data class SaldosMovimientosUiState(
             pendingSettlementKeys
 
     fun displayNameFor(emailOrLabel: String): String {
-        val key = emailOrLabel.trim().lowercase()
+        val key = emailOrLabel.trim().lowercase(Locale.ROOT)
         return memberNamesByEmail[key]?.takeIf { it.isNotBlank() } ?: emailOrLabel
     }
 
@@ -114,7 +115,7 @@ private fun displayNameFromMap(
     memberNamesByEmail: Map<String, String>,
     emailOrLabel: String
 ): String {
-    val key = emailOrLabel.trim().lowercase()
+    val key = emailOrLabel.trim().lowercase(Locale.ROOT)
     return memberNamesByEmail[key]?.takeIf { it.isNotBlank() } ?: emailOrLabel
 }
 
@@ -350,7 +351,7 @@ class SaldosMovimientosViewModel @Inject constructor(
                     ?: preferencesRepository.getCachedMembers()
                 val activeMembersCount = resolvedIntegrantes.count { it.email.isNotBlank() }
                 val namesMap = resolvedIntegrantes.associate {
-                    it.email.trim().lowercase() to it.displayName
+                    it.email.trim().lowercase(Locale.ROOT) to it.displayName
                 }
                 val effectiveNames = namesMap.ifEmpty { remoteState.value.memberNamesByEmail }
                 val (missingEqualSplit, liquidacion, liquidacionRows, recipientsMap) =
@@ -503,7 +504,7 @@ class SaldosMovimientosViewModel @Inject constructor(
                 )
 
                 val namesMap = resolvedIntegrantes.associate {
-                    it.email.trim().lowercase() to it.displayName
+                    it.email.trim().lowercase(Locale.ROOT) to it.displayName
                 }
                 val effectiveNames = namesMap.ifEmpty { remoteState.value.memberNamesByEmail }
                 val (updatedMovimientos, liquidacion, liquidacionRows, recipientsMap, remaining) =

@@ -58,10 +58,13 @@ class FirebaseAnalyticsBackend(context: Context) : AnalyticsBackend {
  * Respeta el interruptor de opt-out del usuario en Ajustes y restringe los parámetros
  * a valores cerrados (enums) para impedir cualquier fuga accidental de datos sensibles.
  */
-class AnalyticsTracker(private val backend: AnalyticsBackend) {
+class AnalyticsTracker(
+    private val backend: AnalyticsBackend,
+    initialCollectionEnabled: Boolean = true
+) {
 
     @Volatile
-    var isCollectionEnabled: Boolean = true
+    var isCollectionEnabled: Boolean = initialCollectionEnabled
         private set
 
     fun setCollectionEnabled(enabled: Boolean) {

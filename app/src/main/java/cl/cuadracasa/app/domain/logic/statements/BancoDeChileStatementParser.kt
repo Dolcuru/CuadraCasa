@@ -3,6 +3,7 @@ package cl.cuadracasa.app.domain.logic.statements
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import java.time.LocalDate
+import java.util.Locale
 
 /**
  * Parser para Banco de Chile (y Banco Edwards, que comparte el mismo formato):
@@ -65,8 +66,8 @@ object BancoDeChileStatementParser : BankStatementParser {
 
     override fun supports(fileName: String, text: String): Boolean {
         if (StatementCategorizer.isTextTableFileName(fileName)) return false
-        val upperFile = fileName.uppercase()
-        val upper = text.uppercase()
+        val upperFile = fileName.uppercase(Locale.ROOT)
+        val upper = text.uppercase(Locale.ROOT)
         val isExplicitItau = "BANCO ITAU" in upper ||
             "BANCO ITAÚ" in upper ||
             "686 0888" in upper ||
@@ -88,7 +89,7 @@ object BancoDeChileStatementParser : BankStatementParser {
         availableExpenseCategories: List<String>,
         availableIncomeCategories: List<String>
     ): StatementParseResult {
-        val upper = text.uppercase()
+        val upper = text.uppercase(Locale.ROOT)
         val isCartola = "DETALLE DE TRANSACCION" in upper ||
             "DETALLE DE TRANSACCIÓN" in upper ||
             ("CUENTA CORRIENTE" in upper && "SALDO INICIAL" in upper)
@@ -223,7 +224,7 @@ object BancoDeChileStatementParser : BankStatementParser {
             val match = ROW_DATE_START_REGEX.matchEntire(line) ?: continue
             val dayMonth = match.groupValues[1]
             val rest = match.groupValues[2].trim()
-            val restUpper = rest.uppercase()
+            val restUpper = rest.uppercase(Locale.ROOT)
 
             if (restUpper.startsWith("SALDO INICIAL")) {
                 val initial = TRAILING_AMOUNT_REGEX.find(rest)
@@ -247,7 +248,9 @@ object BancoDeChileStatementParser : BankStatementParser {
             val nextDayMonth = tableRows.getOrNull(i + 1)
                 ?.let { nextLine ->
                     val nextMatch = ROW_DATE_START_REGEX.matchEntire(nextLine)
-                    val nextRest = nextMatch?.groupValues?.getOrNull(2)?.trim()?.uppercase()
+                    val nextRest = nextMatch?.groupValues?.getOrNull(
+                        2
+                    )?.trim()?.uppercase(Locale.ROOT)
                     if (nextMatch != null && nextRest?.startsWith("SALDO ") != true) {
                         nextMatch.groupValues[1]
                     } else {
@@ -338,7 +341,7 @@ object BancoDeChileStatementParser : BankStatementParser {
         var i = 0
         while (i < lines.size) {
             val line = lines[i]
-            val upper = line.uppercase()
+            val upper = line.uppercase(Locale.ROOT)
             if (isTableStartLine(upper)) {
                 inTable = true
                 i++
@@ -364,7 +367,7 @@ object BancoDeChileStatementParser : BankStatementParser {
                     !TRAILING_AMOUNT_REGEX.containsMatchIn(builder.toString())
                 ) {
                     val next = lines[j]
-                    val nextUpper = next.uppercase()
+                    val nextUpper = next.uppercase(Locale.ROOT)
                     if (
                         next.isBlank() ||
                         ROW_DATE_START_REGEX.matches(next) ||
@@ -472,7 +475,7 @@ object BancoDeChileStatementParser : BankStatementParser {
     }
 
     private fun guessSignFromDescription(desc: String): SignGuess {
-        val u = desc.uppercase()
+        val u = desc.uppercase(Locale.ROOT)
         val isIncome = "TRASPASO DE:" in u ||
             "TRASPASO DE " in u ||
             "TRANSFERENCIA DE " in u ||
@@ -567,7 +570,7 @@ object BancoDeChileStatementParser : BankStatementParser {
     private fun extractHolderName(lines: List<String>): String? {
         for (i in lines.indices) {
             val line = lines[i]
-            val upper = line.uppercase()
+            val upper = line.uppercase(Locale.ROOT)
             if (!upper.startsWith("SR(A)(ES)") && !upper.startsWith("SR(A)")) continue
 
             val sameLineRemainder = line
@@ -631,7 +634,7 @@ object BancoDeChileStatementParser : BankStatementParser {
             val rawOffice = match.groupValues[1]
                 .replace(OFFICE_SERVICE_SUFFIX_REGEX, "")
                 .trim()
-                .uppercase()
+                .uppercase(Locale.ROOT)
             if (rawOffice.length >= 3) {
                 suffixes.add(rawOffice)
                 if (rawOffice.startsWith("OFICINA ")) {
@@ -654,7 +657,7 @@ object BancoDeChileStatementParser : BankStatementParser {
 
     private fun cleanCartolaDescription(rawBody: String, branchSuffixes: List<String>): String {
         var text = rawBody.trim()
-        val upper = text.uppercase()
+        val upper = text.uppercase(Locale.ROOT)
         var stripped = false
         for (suffix in branchSuffixes) {
             if (upper.endsWith(" $suffix") && text.length > suffix.length + 1) {

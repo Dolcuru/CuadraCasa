@@ -31,6 +31,7 @@ import cl.cuadracasa.app.ui.common.observeSyncCompletion
 import cl.cuadracasa.app.ui.components.buildStableMovimientoKeys
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
+import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -203,7 +204,7 @@ data class DatosUiState(
     val filteredTransferenciasClp: Long = 0L
 ) {
     fun displayNameFor(emailOrLabel: String): String {
-        val key = emailOrLabel.trim().lowercase()
+        val key = emailOrLabel.trim().lowercase(Locale.ROOT)
         return memberNamesByEmail[key]?.takeIf { it.isNotBlank() } ?: emailOrLabel
     }
 
@@ -253,19 +254,19 @@ private fun prepareDatosBase(
     pendingMovimientos: List<Movimiento>
 ): PreparedDatosBase {
     val memberNamesByEmail = remote.integrantes.associate {
-        it.email.trim().lowercase() to it.displayName
+        it.email.trim().lowercase(Locale.ROOT) to it.displayName
     }
     fun displayNameFor(emailOrLabel: String): String {
-        val key = emailOrLabel.trim().lowercase()
+        val key = emailOrLabel.trim().lowercase(Locale.ROOT)
         return memberNamesByEmail[key]?.takeIf { it.isNotBlank() } ?: emailOrLabel
     }
     val syncedUuidSet = HashSet<String>(remote.syncedMovimientos.size)
     remote.syncedMovimientos.forEach { mov ->
-        val key = mov.idUuid.trim().lowercase()
+        val key = mov.idUuid.trim().lowercase(Locale.ROOT)
         if (key.isNotBlank()) syncedUuidSet.add(key)
     }
     val dedupedPending = pendingMovimientos.filterNot { mov ->
-        val key = mov.idUuid.trim().lowercase()
+        val key = mov.idUuid.trim().lowercase(Locale.ROOT)
         key.isNotBlank() && key in syncedUuidSet
     }
     val transferRecipientsByKey = buildTransferRecipientNamesMap(
@@ -274,14 +275,14 @@ private fun prepareDatosBase(
     )
     val payersByKey = LinkedHashMap<String, Pair<String, String>>()
     remote.integrantes.forEach { member ->
-        val key = member.email.trim().lowercase()
+        val key = member.email.trim().lowercase(Locale.ROOT)
         if (key.isNotBlank() && !payersByKey.containsKey(key)) {
             payersByKey[key] = member.email.trim() to member.displayName
         }
     }
     val registerPayer: (Movimiento) -> Unit = { mov ->
         val email = mov.pagadoPor.trim()
-        val key = email.lowercase()
+        val key = email.lowercase(Locale.ROOT)
         if (key.isNotBlank() && !payersByKey.containsKey(key)) {
             payersByKey[key] = email to displayNameFor(email)
         }
@@ -396,14 +397,14 @@ private fun applyDatosFilters(
         MovimientoFilter.INGRESOS -> TipoMovimiento.INGRESO
         MovimientoFilter.TRANSFERENCIAS -> TipoMovimiento.TRANSFERENCIA
     }
-    val query = filter.searchQuery.trim().lowercase()
+    val query = filter.searchQuery.trim().lowercase(Locale.ROOT)
     val filtered = source.filter { m ->
         if (yearPrefix != null && !m.mesAnio.startsWith(yearPrefix)) return@filter false
         if (month != null && m.mesAnio != month) return@filter false
         if (payer != null && !m.pagadoPor.equals(payer, ignoreCase = true)) return@filter false
         if (requiredTipo != null && m.tipoMovimiento != requiredTipo) return@filter false
         if (query.isNotEmpty()) {
-            val payerKey = m.pagadoPor.trim().lowercase()
+            val payerKey = m.pagadoPor.trim().lowercase(Locale.ROOT)
             val payerName = memberNamesByEmail[payerKey]?.takeIf { it.isNotBlank() } ?: m.pagadoPor
             val recipientName = if (m.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
                 val key = m.idUuid.ifBlank { m.detalleRepartoJson }
@@ -411,12 +412,12 @@ private fun applyDatosFilters(
             } else {
                 ""
             }
-            val matches = m.descripcion.lowercase().contains(query) ||
-                m.categoria.lowercase().contains(query) ||
-                m.fecha.lowercase().contains(query) ||
+            val matches = m.descripcion.lowercase(Locale.ROOT).contains(query) ||
+                m.categoria.lowercase(Locale.ROOT).contains(query) ||
+                m.fecha.lowercase(Locale.ROOT).contains(query) ||
                 payerKey.contains(query) ||
-                payerName.lowercase().contains(query) ||
-                recipientName.lowercase().contains(query)
+                payerName.lowercase(Locale.ROOT).contains(query) ||
+                recipientName.lowercase(Locale.ROOT).contains(query)
             if (!matches) return@filter false
         }
         true

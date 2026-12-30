@@ -88,8 +88,11 @@ interface PendingMovimientoDao {
         tipoMovimiento: String
     ): Int
 
+    @Query("SELECT idUuid FROM pending_movimientos WHERE idUuid IN (:uuids)")
+    suspend fun getExistingUuids(uuids: List<String>): List<String>
+
     @Query("DELETE FROM pending_movimientos WHERE idUuid IN (:uuids)")
-    suspend fun deleteByUuids(uuids: List<String>)
+    suspend fun deleteByUuids(uuids: List<String>): Int
 
     @Query("SELECT COUNT(*) FROM pending_movimientos")
     suspend fun countPending(): Int

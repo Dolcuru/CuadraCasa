@@ -9,6 +9,7 @@ import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToLong
 
@@ -82,7 +83,7 @@ object RecurringExpensePlanner {
             compareBy<EvaluatedRecurringExpense>(
                 { statusSortOrder(it.status) },
                 { it.dueDate },
-                { it.entity.descripcion.lowercase() }
+                { it.entity.descripcion.lowercase(Locale.ROOT) }
             )
         )
 

@@ -96,9 +96,10 @@ class ResumenViewModel @Inject constructor(
     private val pendingMovimientosState: StateFlow<List<Movimiento>> = pendingMovimientoDao
         .observePending()
         .map { entities -> entities.map(PendingMovimientoEntity::toDomain) }
+        .flowOn(defaultDispatcher)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
+            started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = emptyList()
         )
 

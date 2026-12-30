@@ -242,14 +242,14 @@ object ArchiveHistoryPlanner {
             }
             val uuidCounts = HashMap<String, Int>(allMovimientos.size)
             for (mov in allMovimientos) {
-                val normalized = mov.idUuid.trim().lowercase()
+                val normalized = mov.idUuid.trim().lowercase(Locale.ROOT)
                 if (normalized.isNotBlank()) {
                     uuidCounts[normalized] = (uuidCounts[normalized] ?: 0) + 1
                 }
             }
             val duplicateArchiveUuids = movimientosToArchive
                 .asSequence()
-                .map { it.idUuid.trim().lowercase() }
+                .map { it.idUuid.trim().lowercase(Locale.ROOT) }
                 .filter { it.isNotBlank() && (uuidCounts[it] ?: 0) > 1 }
                 .distinct()
                 .count()

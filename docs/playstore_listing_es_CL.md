@@ -42,8 +42,8 @@ Prueba la app con un modo de ejemplo local (sin iniciar sesión ni tocar tu Driv
 • Escaneo local de boletas (foto y PDF)
 Toma una foto, elige una imagen o comparte un PDF hacia CuadraCasa. Se analiza 100% en tu teléfono (IA local con Gemini Nano + OCR) para prellenar comercio, monto y fecha en segundos.
 
-• Alertas locales de 9 bancos y fintech chilenos (opcional)
-Actívalo solo si quieres en Ajustes: captura avisos de compra de Itaú, BCI, Banco de Chile, Santander, BancoEstado, Falabella, Scotiabank, MACH y Tenpo para sugerirte rellenar el gasto. Apagado por defecto, 100% local y sin entregar claves bancarias.
+• Alertas locales de bancos chilenos y Billetera de Google (opcional)
+Actívalo solo si quieres en Ajustes: captura avisos de compra de Itaú, BCI, Banco de Chile, Santander, BancoEstado, Falabella, Scotiabank, MACH, Tenpo y Billetera de Google para sugerirte rellenar el gasto. Apagado por defecto, 100% local y sin entregar claves bancarias.
 
 • Importación de cartolas (PDF Itaú/BCI y CSV otros bancos)
 Sube cartolas en PDF nativo de Banco Itaú o Banco BCI (Tarjeta de Crédito y Cuenta Corriente), o archivos CSV de Santander, Banco de Chile, BancoEstado, Falabella, Scotiabank y más (con guía paso a paso integrada). El soporte de PDF nativo para otros bancos está en desarrollo y se incluirá en futuras actualizaciones. Omite pagos de tarjeta, traspasos propios y duplicados.

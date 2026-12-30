@@ -336,15 +336,15 @@ object ResumenCalculator {
         // Aportes / Ingresos por integrante activo de Configuracion durante el período enfocado
         val activeMembers = integrantes
             .filter { it.email.isNotBlank() }
-            .distinctBy { it.email.trim().lowercase() }
+            .distinctBy { it.email.trim().lowercase(Locale.ROOT) }
         val incomeByEmailLower = focusMovs
             .filter { it.tipoMovimiento == TipoMovimiento.INGRESO }
-            .groupBy { it.pagadoPor.trim().lowercase() }
+            .groupBy { it.pagadoPor.trim().lowercase(Locale.ROOT) }
             .mapValues { (_, list) -> list.sumOf { it.montoClp } }
 
-        val knownEmailsLower = activeMembers.map { it.email.trim().lowercase() }.toSet()
+        val knownEmailsLower = activeMembers.map { it.email.trim().lowercase(Locale.ROOT) }.toSet()
         val memberAportes = activeMembers.map { member ->
-            val key = member.email.trim().lowercase()
+            val key = member.email.trim().lowercase(Locale.ROOT)
             AporteIntegranteResumen(
                 email = member.email.trim(),
                 displayName = member.displayName,

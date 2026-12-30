@@ -159,7 +159,7 @@
     <string name="onboarding_carousel_summary_body">Visualiza ingresos, gastos, evolución anual, presupuestos y quién le debe a quién en menos de 3 segundos.</string>
     <string name="onboarding_carousel_capture_title">Boletas y alertas 100% locales</string>
     <string name="onboarding_carousel_capture_receipt_item">Boleta foto o PDF → comercio, monto y fecha</string>
-    <string name="onboarding_carousel_capture_alerts_item">Alertas opcionales de 9 bancos chilenos</string>
+    <string name="onboarding_carousel_capture_alerts_item">Alertas opcionales de bancos chilenos y Billetera de Google</string>
     <string name="onboarding_carousel_capture_body">Escanea boletas en tu teléfono (IA local + OCR) y activa alertas bancarias opcionales cuando quieras, sin entregar claves.</string>
     <string name="onboarding_carousel_sheets_title">Tus datos viven en tu Google Sheets</string>
     <string name="onboarding_carousel_sheets_body">Sin servidores propios ni suscripciones ocultas. Comparte la misma planilla con tu hogar (incluso si alguien usa iPhone o computador).</string>
@@ -663,7 +663,7 @@
     <string name="settings_remove_action">Quitar</string>
     <string name="settings_notif_disclosure_title">Acceso opcional a notificaciones bancarias</string>
     <string name="settings_notif_disclosure_bullet_local">• 100% local en tu teléfono, sin servidores propios ni claves bancarias.</string>
-    <string name="settings_notif_disclosure_bullet_banks">• Solo lee alertas de los bancos que tú marques (%1$s). Cualquier otra notificación (mensajes, correos o claves OTP) se descarta al instante.</string>
+    <string name="settings_notif_disclosure_bullet_banks">• Solo lee alertas de los bancos y billeteras que tú marques (%1$s). Cualquier otra notificación (mensajes, correos o claves OTP) se descarta al instante.</string>
     <string name="settings_notif_disclosure_bullet_off">• Apagado por defecto; puedes desactivarlo cuando quieras desde aquí o en los ajustes de Android.</string>
     <string name="settings_notif_disclosure_retention">Las sugerencias se eliminan automáticamente a los 14 días y nada se guarda en tu Google Sheets sin tu confirmación.</string>
     <string name="settings_notif_disclosure_privacy">Ver Política de Privacidad</string>
@@ -682,15 +682,15 @@
     <string name="settings_theme_tag_dynamic">Dinámico</string>
     <string name="settings_theme_tag_dynamic_fallback">Android 12+ · usa Neo-Bank</string>
     <string name="settings_theme_tag_classic">Clásica</string>
-    <string name="settings_bank_notif_subtitle">Opcional y apagado por defecto. 100% local en tu teléfono, sin servidores propios ni claves bancarias: solo lee alertas de los bancos que tú marques para sugerirte rellenar un gasto.</string>
+    <string name="settings_bank_notif_subtitle">Opcional y apagado por defecto. 100% local en tu teléfono, sin servidores propios ni claves bancarias: solo lee alertas de los bancos o billeteras que tú marques para sugerirte rellenar un gasto.</string>
     <string name="settings_bank_notif_permission_label">Permiso de notificaciones</string>
     <string name="settings_bank_notif_status_active">Activo</string>
     <string name="settings_bank_notif_status_disabled">Desactivado</string>
     <string name="settings_bank_notif_manage">Administrar permiso en Android</string>
     <string name="settings_bank_notif_enable">Activar acceso a notificaciones</string>
-    <string name="settings_bank_notif_banks_label">Bancos a escuchar</string>
+    <string name="settings_bank_notif_banks_label">Bancos y billeteras a escuchar</string>
     <string name="settings_bank_notif_hint_permission">Activa el permiso arriba para empezar a detectar compras.</string>
-    <string name="settings_bank_notif_hint_banks">Selecciona al menos un banco arriba para empezar a detectar compras.</string>
+    <string name="settings_bank_notif_hint_banks">Selecciona al menos un banco o billetera arriba para empezar a detectar compras.</string>
     <string name="settings_members_title">Integrantes del hogar</string>
     <string name="settings_members_count">%1$d de %2$d integrantes activos</string>
     <string name="settings_saving_config_a11y">Guardando configuración</string>

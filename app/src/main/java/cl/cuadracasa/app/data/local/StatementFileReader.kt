@@ -15,6 +15,7 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -38,22 +39,27 @@ class StatementFileReader @Inject constructor(
 
     suspend fun read(uri: Uri): ReadStatementFileResult = withContext(ioDispatcher) {
         val fileName = resolveFileName(uri)
-        val mimeType = context.contentResolver.getType(uri).orEmpty().lowercase()
-        val isPdf = fileName.lowercase().endsWith(".pdf") || "pdf" in mimeType
+        val mimeType = runCatching { context.contentResolver.getType(uri) }
+            .getOrNull()
+            .orEmpty()
+            .lowercase(Locale.ROOT)
+        val bytes = readBoundedBytes(uri)
+        val isPdf = fileName.lowercase(Locale.ROOT).endsWith(".pdf") ||
+            "pdf" in mimeType ||
+            hasPdfMagicHeader(bytes)
 
         val text = if (isPdf) {
-            extractPdfText(uri)
+            extractPdfText(bytes)
         } else {
-            extractPlainText(uri)
+            decodeUtf8OrWindows1252(bytes)
         }
         ReadStatementFileResult(fileName = fileName, text = text)
     }
 
-    private fun extractPdfText(uri: Uri): String {
+    private fun extractPdfText(bytes: ByteArray): String {
         if (pdfBoxInitialized.compareAndSet(false, true)) {
             PDFBoxResourceLoader.init(context.applicationContext)
         }
-        val bytes = readBoundedBytes(uri)
         return try {
             PDDocument.load(bytes).use { doc ->
                 val stripper = PDFTextStripper().apply {
@@ -65,11 +71,6 @@ class StatementFileReader @Inject constructor(
         } catch (_: InvalidPasswordException) {
             throw IllegalStateException(ENCRYPTED_PDF_MESSAGE)
         }
-    }
-
-    private fun extractPlainText(uri: Uri): String {
-        val bytes = readBoundedBytes(uri)
-        return decodeUtf8OrWindows1252(bytes)
     }
 
     private fun readBoundedBytes(uri: Uri): ByteArray {
@@ -97,8 +98,15 @@ class StatementFileReader @Inject constructor(
     companion object {
         private const val MAX_STATEMENT_FILE_BYTES = 25 * 1024 * 1024
         private const val MAX_PDF_PAGES = 100
+        private const val PDF_MAGIC_HEADER = "%PDF-"
         private const val ENCRYPTED_PDF_MESSAGE =
             "El PDF está protegido con contraseña. Quita la clave o expórtalo como CSV."
+
+        internal fun hasPdfMagicHeader(bytes: ByteArray): Boolean {
+            if (bytes.size < PDF_MAGIC_HEADER.length) return false
+            return bytes.copyOfRange(0, PDF_MAGIC_HEADER.length)
+                .toString(StandardCharsets.US_ASCII) == PDF_MAGIC_HEADER
+        }
 
         internal fun decodeUtf8OrWindows1252(bytes: ByteArray): String = try {
             StandardCharsets.UTF_8.newDecoder()
@@ -112,18 +120,20 @@ class StatementFileReader @Inject constructor(
     }
 
     private fun resolveFileName(uri: Uri): String {
-        context.contentResolver.query(
-            uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME),
-            null,
-            null,
-            null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) {
-                    val name = cursor.getString(idx)?.trim().orEmpty()
-                    if (name.isNotBlank()) return name
+        runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val name = cursor.getString(idx)?.trim().orEmpty()
+                        if (name.isNotBlank()) return name
+                    }
                 }
             }
         }

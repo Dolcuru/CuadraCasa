@@ -25,6 +25,7 @@ import cl.cuadracasa.app.domain.logic.LiquidacionCalculator
 import cl.cuadracasa.app.domain.model.Movimiento
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -105,7 +106,7 @@ class SyncMovimientosWorker @AssistedInject constructor(
 
             val existingByUuid = LinkedHashMap<String, Movimiento>(allMovimientos.size)
             for (mov in allMovimientos) {
-                val key = mov.idUuid.trim().lowercase()
+                val key = mov.idUuid.trim().lowercase(Locale.ROOT)
                 if (key.isNotBlank()) {
                     existingByUuid[key] = mov
                 }
@@ -145,7 +146,7 @@ class SyncMovimientosWorker @AssistedInject constructor(
                     }
 
                     toSendDomain.forEach { mov ->
-                        val key = mov.idUuid.trim().lowercase()
+                        val key = mov.idUuid.trim().lowercase(Locale.ROOT)
                         if (key.isNotBlank()) {
                             existingByUuid[key] = mov
                         }
@@ -228,7 +229,7 @@ class SyncMovimientosWorker @AssistedInject constructor(
             }
         ) {
             is SyncStepOutcome.Success -> {
-                val key = latestDomain.idUuid.trim().lowercase()
+                val key = latestDomain.idUuid.trim().lowercase(Locale.ROOT)
                 if (key.isNotBlank()) {
                     existingByUuid[key] = latestDomain
                 }
@@ -329,13 +330,13 @@ class SyncMovimientosWorker @AssistedInject constructor(
             existingUuids: Set<String>
         ): PendingBatchPlan {
             val normalizedExisting = existingUuids
-                .map { it.trim().lowercase() }
+                .map { it.trim().lowercase(Locale.ROOT) }
                 .filter { it.isNotBlank() }
                 .toHashSet()
             val alreadyInSheet = mutableListOf<String>()
             val toSend = mutableListOf<PendingMovimientoEntity>()
             for (entity in batch) {
-                if (entity.idUuid.trim().lowercase() in normalizedExisting) {
+                if (entity.idUuid.trim().lowercase(Locale.ROOT) in normalizedExisting) {
                     alreadyInSheet.add(entity.idUuid)
                 } else {
                     toSend.add(entity)
@@ -355,7 +356,7 @@ class SyncMovimientosWorker @AssistedInject constructor(
             val modifiedInSheet = mutableListOf<PendingMovimientoEntity>()
             val toSend = mutableListOf<PendingMovimientoEntity>()
             for (entity in batch) {
-                val remote = existingByUuid[entity.idUuid.trim().lowercase()]
+                val remote = existingByUuid[entity.idUuid.trim().lowercase(Locale.ROOT)]
                 when {
                     remote == null -> toSend.add(entity)
                     matchesRemotePayload(entity, remote) -> unchangedInSheet.add(entity)

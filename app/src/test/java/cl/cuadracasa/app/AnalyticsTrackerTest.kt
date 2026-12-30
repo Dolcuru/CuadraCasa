@@ -85,6 +85,25 @@ class AnalyticsTrackerTest {
     }
 
     @Test
+    fun `inicia fail-closed cuando initialCollectionEnabled es false hasta habilitarse`() {
+        val backend = FakeAnalyticsBackend()
+        val tracker = AnalyticsTracker(backend = backend, initialCollectionEnabled = false)
+
+        assertFalse(tracker.isCollectionEnabled)
+        tracker.logDemoModeStarted()
+        assertTrue(backend.loggedEvents.isEmpty())
+
+        tracker.setCollectionEnabled(true)
+        assertTrue(tracker.isCollectionEnabled)
+        assertTrue(backend.enabledState)
+        tracker.logDemoModeStarted()
+        assertEquals(
+            listOf("demo_mode_started" to emptyMap<String, String>()),
+            backend.loggedEvents
+        )
+    }
+
+    @Test
     fun `ningun evento usa prefijos reservados de Firebase ni excede 40 caracteres`() {
         val reservedPrefixes = listOf("firebase_", "google_", "ga_")
         val validPattern = Regex("^[a-zA-Z][a-zA-Z0-9_]{0,39}$")

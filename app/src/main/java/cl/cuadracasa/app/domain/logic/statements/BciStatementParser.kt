@@ -1,6 +1,7 @@
 package cl.cuadracasa.app.domain.logic.statements
 
 import cl.cuadracasa.app.domain.model.TipoMovimiento
+import java.util.Locale
 
 /**
  * Parser para Banco BCI Chile:
@@ -49,8 +50,8 @@ object BciStatementParser : BankStatementParser {
 
     override fun supports(fileName: String, text: String): Boolean {
         if (StatementCategorizer.isTextTableFileName(fileName)) return false
-        val upperFile = fileName.uppercase()
-        val upper = text.uppercase()
+        val upperFile = fileName.uppercase(Locale.ROOT)
+        val upper = text.uppercase(Locale.ROOT)
         val mentionsItau = "ITAU" in upper || "ITAÚ" in upper || "686 0888" in upper
         if (mentionsItau) return false
 
@@ -81,7 +82,7 @@ object BciStatementParser : BankStatementParser {
         availableExpenseCategories: List<String>,
         availableIncomeCategories: List<String>
     ): StatementParseResult {
-        val upper = text.uppercase()
+        val upper = text.uppercase(Locale.ROOT)
         val isCartola = "CARTOLA DE CUENTA CORRIENTE" in upper
         val isCreditCard = !isCartola && (
             "ESTADO DE CUENTA NACIONAL" in upper ||
@@ -200,7 +201,7 @@ object BciStatementParser : BankStatementParser {
         var i = 0
         while (i < lines.size) {
             val line = lines[i]
-            val upper = line.uppercase()
+            val upper = line.uppercase(Locale.ROOT)
             if (isTableHeaderLine(upper)) {
                 inTable = true
                 i++
@@ -220,7 +221,7 @@ object BciStatementParser : BankStatementParser {
                 var j = i + 1
                 while (j < lines.size) {
                     val next = lines[j]
-                    val nextUpper = next.uppercase()
+                    val nextUpper = next.uppercase(Locale.ROOT)
                     if (
                         next.isBlank() ||
                         DATE_START_REGEX.matches(next) ||
@@ -277,7 +278,7 @@ object BciStatementParser : BankStatementParser {
         val prefixes = LinkedHashSet<String>()
         for (line in lines) {
             val match = OFFICE_REGEX.matchEntire(line) ?: continue
-            val office = match.groupValues[1].trim().uppercase()
+            val office = match.groupValues[1].trim().uppercase(Locale.ROOT)
             if (office.length >= 3) {
                 prefixes.add(office)
                 // La columna SUCURSAL de BCI trunca el nombre de la oficina a 9 caracteres
@@ -305,7 +306,7 @@ object BciStatementParser : BankStatementParser {
         branchPrefixes: List<String>
     ): String {
         var text = rawBody.trim()
-        val upper = text.uppercase()
+        val upper = text.uppercase(Locale.ROOT)
         for (prefix in branchPrefixes) {
             if (upper.startsWith("$prefix ")) {
                 text = text.substring(prefix.length).trim()

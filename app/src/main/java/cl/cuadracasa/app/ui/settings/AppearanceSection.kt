@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -170,63 +170,62 @@ internal fun AppearanceAndThemeCard(
                 }
 
                 val fontScale = LocalDensity.current.fontScale
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val columns = when {
-                        fontScale >= 1.5f || maxWidth < 290.dp -> 1
-                        maxWidth >= 580.dp -> 3
-                        else -> 2
-                    }
-                    val rows = remember(columns) { AppThemeOption.entries.chunked(columns) }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rows.forEach { rowOptions ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                rowOptions.forEach { option ->
-                                    val swatch = resolvePreviewSwatch(
-                                        option = option,
-                                        darkTheme = effectiveDark,
-                                        dynamicColorScheme = if (
-                                            option == AppThemeOption.MATERIAL_YOU
-                                        ) {
-                                            dynamicScheme
+                val containerWidthDp = LocalWindowInfo.current.containerDpSize.width
+                val columns = when {
+                    fontScale >= 1.5f || containerWidthDp < 360.dp -> 1
+                    containerWidthDp >= 680.dp -> 3
+                    else -> 2
+                }
+                val rows = remember(columns) { AppThemeOption.entries.chunked(columns) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rows.forEach { rowOptions ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowOptions.forEach { option ->
+                                val swatch = resolvePreviewSwatch(
+                                    option = option,
+                                    darkTheme = effectiveDark,
+                                    dynamicColorScheme = if (
+                                        option == AppThemeOption.MATERIAL_YOU
+                                    ) {
+                                        dynamicScheme
+                                    } else {
+                                        null
+                                    }
+                                )
+                                val subtitle = when (option) {
+                                    AppThemeOption.MATERIAL_YOU -> stringResource(
+                                        if (supportsDynamicColor) {
+                                            R.string.settings_theme_tag_dynamic
                                         } else {
-                                            null
+                                            R.string.settings_theme_tag_dynamic_fallback
                                         }
                                     )
-                                    val subtitle = when (option) {
-                                        AppThemeOption.MATERIAL_YOU -> stringResource(
-                                            if (supportsDynamicColor) {
-                                                R.string.settings_theme_tag_dynamic
-                                            } else {
-                                                R.string.settings_theme_tag_dynamic_fallback
-                                            }
-                                        )
 
-                                        AppThemeOption.FINTECH_NEOBANK -> stringResource(
-                                            R.string.settings_theme_tag_classic
-                                        )
-
-                                        else -> null
-                                    }
-                                    ThemePaletteCard(
-                                        option = option,
-                                        subtitle = subtitle,
-                                        swatch = swatch,
-                                        selected = selectedTheme == option,
-                                        onClick = { onThemeSelected(option) },
-                                        modifier = Modifier.weight(1f)
+                                    AppThemeOption.FINTECH_NEOBANK -> stringResource(
+                                        R.string.settings_theme_tag_classic
                                     )
+
+                                    else -> null
                                 }
-                                repeat(columns - rowOptions.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
+                                ThemePaletteCard(
+                                    option = option,
+                                    subtitle = subtitle,
+                                    swatch = swatch,
+                                    selected = selectedTheme == option,
+                                    onClick = { onThemeSelected(option) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(columns - rowOptions.size) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }

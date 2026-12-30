@@ -52,7 +52,7 @@ La deduplicación de movimientos en `SyncMovimientosWorker` se realiza leyendo `
 
 A partir de `1.5.0`, la detección automática de compras bancarias está **activa exclusivamente en el flavor `play`** (Google Play Store) y permanece **excluida del flavor `direct`** (APK de GitHub Releases) para evitar advertencias de Google Play Protect fuera de la tienda.
 
-- **Qué hace:** escucha localmente notificaciones únicamente de las apps bancarias chilenas que el usuario habilite en **Ajustes** (`SupportedBank`), extrae comercio, monto, moneda (CLP/USD) y fecha en el dispositivo y crea sugerencias temporales (retención de 14 días en Room) para prellenar un movimiento en **Registrar**.
+- **Qué hace:** escucha localmente notificaciones únicamente de las apps bancarias chilenas y billeteras digitales (`Billetera de Google`) que el usuario habilite en **Ajustes** (`SupportedBank`), extrae comercio, monto, moneda (CLP/USD) y fecha en el dispositivo y crea sugerencias temporales (retención de 14 días en Room) para prellenar un movimiento en **Registrar**.
 - **Privacidad y consentimiento:**
   - El `<service>` con `android.permission.BIND_NOTIFICATION_LISTENER_SERVICE` se declara solo en `app/src/play/AndroidManifest.xml` (ausente en `main` y `direct`).
   - Es 100% opt-in: `ConfiguracionScreen.kt` muestra un diálogo de **Divulgación Destacada** con enlace a la Política de Privacidad antes de abrir los ajustes de acceso a notificaciones de Android.

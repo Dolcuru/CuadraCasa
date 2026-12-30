@@ -20,8 +20,8 @@ data class ParsedBankNotification(
 )
 
 /**
- * Parser 100% local para notificaciones de compras y giros de bancos chilenos.
- * Descarta claves dinámicas (OTP), rechazos, promociones y abonos.
+ * Parser 100% local para notificaciones de compras y giros de bancos chilenos y
+ * Billetera de Google. Descarta claves dinámicas (OTP), rechazos, promociones, reembolsos y abonos.
  */
 object BankNotificationParser {
 
@@ -58,12 +58,39 @@ object BankNotificationParser {
         "depósito",
         "deposito",
         "devolución",
-        "devolucion"
+        "devolucion",
+        "reembols",
+        "declined",
+        "refund",
+        "failed",
+        "canceled",
+        "cancelled",
+        "reversed"
     )
 
     private val purchaseTriggerRegex = Regex(
         """\b(compra|compraste|giro|giraste|retiro|cargo|pagaste|pago|consumo)\b""",
         RegexOption.IGNORE_CASE
+    )
+
+    // Formato Billetera de Google: "<monto> con/with <tarjeta>" (sin palabra "compra" en el cuerpo)
+    private val walletPaymentRegex = Regex(
+        """^\s*(?:(?:pagaste|paid)\s+)?""" +
+            """(?:(?:CLP\s*\$?|CL\$|US\$|USD\$?|\$)\s*[0-9][0-9.,]*""" +
+            """|[0-9][0-9.,]*\s*(?:CLP|USD))""" +
+            """\s+(?:con|with)\s+\S+""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val genericWalletTitles = setOf(
+        "billetera de google",
+        "google wallet",
+        "google pay",
+        "notificaciones",
+        "pago realizado",
+        "compra aprobada",
+        "payment",
+        "tap to pay"
     )
 
     private val withdrawalTriggerRegex = Regex(
@@ -80,7 +107,7 @@ object BankNotificationParser {
         RegexOption.IGNORE_CASE
     )
     private val clpPrefixRegex = Regex(
-        """(?:CLP\s*\$?|\$)\s*([0-9][0-9.,]*)""",
+        """(?:CLP\s*\$?|CL\$|\$)\s*([0-9][0-9.,]*)""",
         RegexOption.IGNORE_CASE
     )
     private val clpSuffixRegex = Regex(
@@ -117,7 +144,8 @@ object BankNotificationParser {
         title = title,
         text = text,
         postTimeMillis = postTimeMillis,
-        requireTrigger = true
+        requireTrigger = true,
+        preferTitleAsMerchant = bank == SupportedBank.GOOGLE_WALLET
     )
 
     /**
@@ -162,6 +190,8 @@ object BankNotificationParser {
             "falabella" in lower || "cmr" in lower -> SupportedBank.BANCO_FALABELLA
             "scotia" in lower -> SupportedBank.SCOTIABANK
             "tenpo" in lower -> SupportedBank.TENPO
+            "billetera de google" in lower -> SupportedBank.GOOGLE_WALLET
+            "google wallet" in lower || "google pay" in lower -> SupportedBank.GOOGLE_WALLET
             else -> null
         }
     }
@@ -172,7 +202,8 @@ object BankNotificationParser {
         title: String?,
         text: String?,
         postTimeMillis: Long,
-        requireTrigger: Boolean
+        requireTrigger: Boolean,
+        preferTitleAsMerchant: Boolean = false
     ): ParsedBankNotification? {
         val cleanText = text?.trim().orEmpty()
         val cleanTitle = title?.trim().orEmpty()
@@ -184,7 +215,15 @@ object BankNotificationParser {
         val combinedLower = "$cleanTitle $body".lowercase(Locale.ROOT)
 
         if (excludedKeywords.any { combinedLower.contains(it) }) return null
-        if (requireTrigger && !purchaseTriggerRegex.containsMatchIn(combinedLower)) return null
+        val isWalletPayment = preferTitleAsMerchant &&
+            cleanText.isNotBlank() &&
+            walletPaymentRegex.containsMatchIn(body)
+        if (requireTrigger &&
+            !purchaseTriggerRegex.containsMatchIn(combinedLower) &&
+            !isWalletPayment
+        ) {
+            return null
+        }
 
         val bodyAmountMatch = extractAmount(body)
         val amountMatch = bodyAmountMatch ?: extractAmount("$cleanTitle $body") ?: return null
@@ -193,7 +232,12 @@ object BankNotificationParser {
 
         val fechaIso = extractDateIso(body) ?: fallbackDateIso(postTimeMillis)
         val merchantSearchOffset = if (bodyAmountMatch != null) rawMatchEndIndex else 0
-        val merchant = extractMerchant(body, merchantSearchOffset)
+        val merchant = if (isWalletPayment) {
+            extractWalletTitleMerchant(cleanTitle) ?: extractMerchant(body, merchantSearchOffset)
+        } else {
+            extractMerchant(body, merchantSearchOffset)
+                ?: if (preferTitleAsMerchant) extractWalletTitleMerchant(cleanTitle) else null
+        }
         val descripcion = merchant ?: if (withdrawalTriggerRegex.containsMatchIn(combinedLower)) {
             "Giro $bankName"
         } else {
@@ -316,6 +360,14 @@ object BankNotificationParser {
             if (cleaned != null) return cleaned
         }
         return null
+    }
+
+    private fun extractWalletTitleMerchant(title: String): String? {
+        if (title.isBlank()) return null
+        val normalized = title.replace(multiSpaceRegex, " ").trim()
+        if (normalized.lowercase(Locale.ROOT) in genericWalletTitles) return null
+        if (extractAmount(normalized) != null) return null
+        return cleanMerchant(normalized)
     }
 
     private fun cleanMerchant(raw: String): String? {

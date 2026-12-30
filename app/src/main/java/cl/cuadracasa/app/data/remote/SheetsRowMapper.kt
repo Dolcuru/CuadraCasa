@@ -327,7 +327,7 @@ internal object SheetsRowMapper {
     ): List<Int> {
         if (targetUuidsNormalized.isEmpty()) return emptyList()
         return columnARows.mapIndexedNotNull { index, row ->
-            val uuid = row.getOrNull(0)?.toString()?.trim()?.lowercase().orEmpty()
+            val uuid = row.getOrNull(0)?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
             if (uuid.isNotBlank() && uuid in targetUuidsNormalized) index + 2 else null
         }
     }
@@ -338,7 +338,7 @@ internal object SheetsRowMapper {
     ): List<Movimiento> {
         val seen = HashSet<String>(existingArchiveUuidsNormalized)
         return movimientos.filter { movimiento ->
-            val normalized = movimiento.idUuid.trim().lowercase()
+            val normalized = movimiento.idUuid.trim().lowercase(Locale.ROOT)
             normalized.isNotBlank() && seen.add(normalized)
         }
     }

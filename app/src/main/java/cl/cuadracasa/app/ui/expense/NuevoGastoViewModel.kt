@@ -3,21 +3,26 @@ package cl.cuadracasa.app.ui.expense
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.core.runCatchingNonFatal
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
+import cl.cuadracasa.app.data.local.BankSuggestionRepository
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.RecurringExpenseRepository
 import cl.cuadracasa.app.data.local.RegisterAllDueOutcome
+import cl.cuadracasa.app.data.local.RegisterBankSuggestionsBatchOutcome
 import cl.cuadracasa.app.data.local.RegisterRecurringOutcome
+import cl.cuadracasa.app.data.local.RegisteredSuggestionEntry
 import cl.cuadracasa.app.data.local.SaveRecurringOutcome
 import cl.cuadracasa.app.data.local.SharedPurchaseImageRepository
 import cl.cuadracasa.app.data.local.SharedPurchaseTextRepository
-import cl.cuadracasa.app.data.local.db.BankSuggestionDao
+import cl.cuadracasa.app.data.local.UndoBankSuggestionsBatchOutcome
 import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
+import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
 import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
@@ -30,7 +35,6 @@ import cl.cuadracasa.app.domain.logic.BankNotificationParser
 import cl.cuadracasa.app.domain.logic.CategoryHistoryMatcher
 import cl.cuadracasa.app.domain.logic.EvaluatedRecurringExpense
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
-import cl.cuadracasa.app.domain.logic.statements.StatementCategorizer
 import cl.cuadracasa.app.domain.model.BillSplitExpensePrefill
 import cl.cuadracasa.app.domain.model.GastoPlantilla
 import cl.cuadracasa.app.domain.model.Integrante
@@ -43,6 +47,7 @@ import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.YearMonth
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.roundToLong
@@ -80,17 +85,17 @@ sealed interface RecurringUndoAction {
 
 data class BankSuggestionsBatchUndo(
     val message: String,
-    val insertedUuids: List<String>,
-    val suggestions: List<BankSuggestionEntity>
+    val entries: List<RegisteredSuggestionEntry>
 )
 
 @HiltViewModel
 class NuevoGastoViewModel @Inject constructor(
+    private val database: CuadraCasaDatabase,
     private val householdConfigRepository: HouseholdConfigRepository,
     private val preferencesRepository: PreferencesRepository,
     private val mindicadorClient: MindicadorClient,
     private val pendingMovimientoDao: PendingMovimientoDao,
-    private val bankSuggestionDao: BankSuggestionDao,
+    private val bankSuggestionRepository: BankSuggestionRepository,
     private val recurringExpenseRepository: RecurringExpenseRepository,
     private val sharedPurchaseTextRepository: SharedPurchaseTextRepository,
     private val sharedPurchaseImageRepository: SharedPurchaseImageRepository,
@@ -274,7 +279,7 @@ class NuevoGastoViewModel @Inject constructor(
                 }
         }
         viewModelScope.launch {
-            bankSuggestionDao.observeAll().collect { suggestions ->
+            bankSuggestionRepository.observeAll().collect { suggestions ->
                 _uiState.update { state ->
                     val keptAppliedId = state.appliedSuggestionId?.takeIf { id ->
                         suggestions.any { it.id == id }
@@ -672,7 +677,7 @@ class NuevoGastoViewModel @Inject constructor(
 
     fun dismissBankSuggestion(suggestionId: Long) {
         viewModelScope.launch {
-            bankSuggestionDao.deleteById(suggestionId)
+            bankSuggestionRepository.dismiss(suggestionId)
             _uiState.update { state ->
                 if (state.appliedSuggestionId == suggestionId) {
                     state.copy(appliedSuggestionId = null)
@@ -685,7 +690,7 @@ class NuevoGastoViewModel @Inject constructor(
 
     fun restoreBankSuggestion(suggestion: BankSuggestionEntity) {
         viewModelScope.launch {
-            bankSuggestionDao.insertIgnore(suggestion.copy(id = 0L))
+            bankSuggestionRepository.restore(suggestion)
         }
     }
 
@@ -763,7 +768,7 @@ class NuevoGastoViewModel @Inject constructor(
                     return@launch
                 }
 
-                val entities = buildBatchSuggestionEntities(
+                val outcome = bankSuggestionRepository.registerAll(
                     suggestions = suggestionsSnapshot,
                     pagadoPor = pagadoPor,
                     registradoPor = state.userEmail.trim(),
@@ -773,32 +778,30 @@ class NuevoGastoViewModel @Inject constructor(
                     categoryHistory = categoryHistory,
                     expenseCategories = state.expenseCategories
                 )
-                if (entities.isEmpty()) {
-                    _uiState.update { it.copy(isSaving = false) }
-                    return@launch
-                }
+                when (outcome) {
+                    RegisterBankSuggestionsBatchOutcome.Empty -> {
+                        _uiState.update { it.copy(isSaving = false) }
+                        return@launch
+                    }
 
-                pendingMovimientoDao.insertAll(entities)
-                for (suggestion in suggestionsSnapshot) {
-                    bankSuggestionDao.deleteById(suggestion.id)
+                    is RegisterBankSuggestionsBatchOutcome.Registered -> {
+                        _uiState.update { current ->
+                            current.copy(
+                                isSaving = false,
+                                appliedSuggestionId = null,
+                                validationError = null
+                            )
+                        }
+                        _saveCompletedEvents.trySend(Unit)
+                        _bankSuggestionsUndoEvents.trySend(
+                            BankSuggestionsBatchUndo(
+                                message = "${outcome.entries.size} compras registradas. " +
+                                    "Sincronización encolada.",
+                                entries = outcome.entries
+                            )
+                        )
+                    }
                 }
-                syncScheduler.enqueueSync()
-
-                _uiState.update { current ->
-                    current.copy(
-                        isSaving = false,
-                        appliedSuggestionId = null,
-                        validationError = null
-                    )
-                }
-                _saveCompletedEvents.trySend(Unit)
-                _bankSuggestionsUndoEvents.trySend(
-                    BankSuggestionsBatchUndo(
-                        message = "${entities.size} compras registradas. Sincronización encolada.",
-                        insertedUuids = entities.map { it.idUuid },
-                        suggestions = suggestionsSnapshot
-                    )
-                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -814,11 +817,21 @@ class NuevoGastoViewModel @Inject constructor(
 
     fun undoRegisterAllBankSuggestions(action: BankSuggestionsBatchUndo) {
         viewModelScope.launch {
-            pendingMovimientoDao.deleteByUuids(action.insertedUuids)
-            for (suggestion in action.suggestions) {
-                bankSuggestionDao.insertIgnore(suggestion.copy(id = 0L))
+            when (val outcome = bankSuggestionRepository.undoRegisterAll(action.entries)) {
+                UndoBankSuggestionsBatchOutcome.AlreadySynced -> {
+                    emitSnackbar("Los movimientos ya se sincronizaron en Google Sheets.")
+                }
+
+                is UndoBankSuggestionsBatchOutcome.Undone -> {
+                    val message = if (outcome.alreadySyncedCount > 0) {
+                        "Se deshicieron ${outcome.restoredCount} pendientes " +
+                            "(${outcome.alreadySyncedCount} ya sincronizados en Sheets)."
+                    } else {
+                        "Registro masivo deshecho."
+                    }
+                    emitSnackbar(message)
+                }
             }
-            emitSnackbar("Registro masivo deshecho.")
         }
     }
 
@@ -1588,7 +1601,18 @@ class NuevoGastoViewModel @Inject constructor(
                     }
                 }
 
-                pendingMovimientoDao.insert(entity)
+                database.withTransaction {
+                    pendingMovimientoDao.insert(entity)
+                    if (appliedSuggestionId != null) {
+                        bankSuggestionRepository.dismiss(appliedSuggestionId)
+                    }
+                    if (appliedRecurringExpenseId != null) {
+                        recurringExpenseRepository.markApplied(
+                            id = appliedRecurringExpenseId,
+                            mesAnio = YearMonth.from(DateTimeUtils.todaySantiago()).toString()
+                        )
+                    }
+                }
                 recentSavedFingerprints.add(fingerprint)
                 if (recentSavedFingerprints.size > MAX_RECENT_FINGERPRINTS) {
                     recentSavedFingerprints.iterator().let { iter ->
@@ -1602,15 +1626,6 @@ class NuevoGastoViewModel @Inject constructor(
                     description = entity.descripcion,
                     category = entity.categoria
                 )
-                if (appliedSuggestionId != null) {
-                    bankSuggestionDao.deleteById(appliedSuggestionId)
-                }
-                if (appliedRecurringExpenseId != null) {
-                    recurringExpenseRepository.markApplied(
-                        id = appliedRecurringExpenseId,
-                        mesAnio = YearMonth.from(DateTimeUtils.todaySantiago()).toString()
-                    )
-                }
                 syncScheduler.enqueueSync()
                 userSelectedCategoryManually = false
                 _uiState.update {
@@ -1653,8 +1668,8 @@ class NuevoGastoViewModel @Inject constructor(
         montoClp: Long,
         descripcion: String,
         tipoMovimiento: String
-    ): String =
-        "${fecha.trim()}|$montoClp|${descripcion.trim().lowercase()}|${tipoMovimiento.uppercase()}"
+    ): String = "${fecha.trim()}|$montoClp|${descripcion.trim().lowercase(Locale.ROOT)}|" +
+        tipoMovimiento.uppercase(Locale.ROOT)
 
     private fun guardarTransferencia(state: NuevoGastoUiState) {
         if (state.userEmail.isBlank()) {
@@ -2035,47 +2050,16 @@ class NuevoGastoViewModel @Inject constructor(
             usdRate: Double,
             categoryHistory: Map<String, String>,
             expenseCategories: List<String>
-        ): List<PendingMovimientoEntity> {
-            return suggestions.mapNotNull { suggestion ->
-                val moneda = Moneda.fromCode(suggestion.moneda)
-                val montoOriginal = suggestion.montoOriginal
-                if (!montoOriginal.isFinite() || montoOriginal <= 0.0) return@mapNotNull null
-                val tipoCambio = if (moneda == Moneda.USD) usdRate else 1.0
-                val montoClp = if (moneda == Moneda.USD) {
-                    (montoOriginal * tipoCambio).roundToLong()
-                } else {
-                    montoOriginal.roundToLong()
-                }
-                if (montoClp <= 0L) return@mapNotNull null
-                val cleanDesc = suggestion.descripcion.trim().ifBlank { suggestion.bankName }
-                val categoria = CategoryHistoryMatcher.suggestCategory(
-                    description = cleanDesc,
-                    history = categoryHistory,
-                    availableCategories = expenseCategories
-                ) ?: StatementCategorizer.categorize(
-                    description = cleanDesc,
-                    tipo = TipoMovimiento.GASTO,
-                    availableExpenseCategories = expenseCategories
-                )
-                val fechaIso = suggestion.fechaIso.ifBlank { DateTimeUtils.todayIsoSantiago() }
-                PendingMovimientoEntity(
-                    idUuid = UUID.randomUUID().toString(),
-                    fecha = fechaIso,
-                    mesAnio = DateTimeUtils.deriveMesAnio(fechaIso),
-                    pagadoPor = pagadoPor,
-                    categoria = categoria,
-                    descripcion = cleanDesc,
-                    moneda = moneda.code,
-                    montoOriginal = montoOriginal,
-                    tipoCambio = tipoCambio,
-                    montoClp = montoClp,
-                    modoReparto = modoReparto.sheetValue,
-                    detalleRepartoJson = detalleRepartoJson,
-                    registradoPor = registradoPor,
-                    tipoMovimiento = TipoMovimiento.GASTO.sheetValue
-                )
-            }
-        }
+        ): List<PendingMovimientoEntity> = BankSuggestionRepository.buildBatchSuggestionPairs(
+            suggestions = suggestions,
+            pagadoPor = pagadoPor,
+            registradoPor = registradoPor,
+            modoReparto = modoReparto,
+            detalleRepartoJson = detalleRepartoJson,
+            usdRate = usdRate,
+            categoryHistory = categoryHistory,
+            expenseCategories = expenseCategories
+        ).map { it.first }
         private const val MAX_RECENT_FINGERPRINTS = 20
 
         internal fun resolveUsdTipoCambioInput(fetchedRate: Double?, currentInput: String): String {

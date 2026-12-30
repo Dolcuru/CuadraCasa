@@ -70,6 +70,7 @@ import cl.cuadracasa.app.ui.components.ManualEmailDialog
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.rememberReducedMotionEnabled
 import cl.cuadracasa.app.ui.theme.semanticColors
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 @Composable
@@ -786,7 +787,7 @@ internal fun MissingScopesDialog(
 
 @StringRes
 internal fun googleScopeDescriptionRes(scope: String): Int? {
-    val clean = scope.trim().lowercase()
+    val clean = scope.trim().lowercase(Locale.ROOT)
     return when {
         clean.contains("drive.file") -> R.string.onboarding_scope_drive_file
 

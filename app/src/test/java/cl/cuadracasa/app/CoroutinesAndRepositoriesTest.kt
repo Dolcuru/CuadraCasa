@@ -6,18 +6,25 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
+import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.runCatchingCancellable
 import cl.cuadracasa.app.core.runCatchingNonFatal
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
+import cl.cuadracasa.app.data.local.BankSuggestionRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.RecurringExpenseRepository
 import cl.cuadracasa.app.data.local.RegisterAllDueOutcome
+import cl.cuadracasa.app.data.local.RegisterBankSuggestionsBatchOutcome
 import cl.cuadracasa.app.data.local.RegisterRecurringOutcome
 import cl.cuadracasa.app.data.local.SaveRecurringOutcome
+import cl.cuadracasa.app.data.local.StatementFileReader
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.ThemeMode
+import cl.cuadracasa.app.data.local.UndoBankSuggestionsBatchOutcome
+import cl.cuadracasa.app.data.local.db.BankSuggestionDao
+import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
 import cl.cuadracasa.app.data.local.db.RecurringExpenseDao
@@ -691,9 +698,16 @@ class CoroutinesAndRepositoriesTest {
             return before - itemsFlow.value.size
         }
 
-        override suspend fun deleteByUuids(uuids: List<String>) {
+        override suspend fun getExistingUuids(uuids: List<String>): List<String> {
+            val lookup = uuids.toSet()
+            return itemsFlow.value.map { it.idUuid }.filter { it in lookup }
+        }
+
+        override suspend fun deleteByUuids(uuids: List<String>): Int {
+            val before = itemsFlow.value.size
             val toDelete = uuids.toSet()
             itemsFlow.value = itemsFlow.value.filterNot { it.idUuid in toDelete }
+            return before - itemsFlow.value.size
         }
 
         override suspend fun countPending(): Int = itemsFlow.value.size
@@ -724,5 +738,123 @@ class CoroutinesAndRepositoriesTest {
         override suspend fun deleteAll() {
             itemsFlow.value = emptyList()
         }
+    }
+
+    private class FakeBankSuggestionDao : BankSuggestionDao {
+        private var nextId = 1L
+        private val itemsFlow = MutableStateFlow<List<BankSuggestionEntity>>(emptyList())
+
+        override suspend fun insertIgnore(entity: BankSuggestionEntity): Long {
+            if (itemsFlow.value.any { it.dedupKey == entity.dedupKey }) return -1L
+            val assignedId = if (entity.id > 0L) entity.id else nextId++
+            itemsFlow.value = itemsFlow.value + entity.copy(id = assignedId)
+            return assignedId
+        }
+
+        override suspend fun insertAllIgnore(entities: List<BankSuggestionEntity>) {
+            entities.forEach { insertIgnore(it) }
+        }
+
+        override fun observeAll(): Flow<List<BankSuggestionEntity>> = itemsFlow
+
+        override suspend fun deleteById(id: Long) {
+            itemsFlow.value = itemsFlow.value.filterNot { it.id == id }
+        }
+
+        override suspend fun deleteByIds(ids: List<Long>) {
+            val target = ids.toSet()
+            itemsFlow.value = itemsFlow.value.filterNot { it.id in target }
+        }
+
+        override suspend fun deleteOlderThan(cutoffMillis: Long) {
+            itemsFlow.value = itemsFlow.value.filter { it.detectedAt >= cutoffMillis }
+        }
+
+        override suspend fun deleteAll() {
+            itemsFlow.value = emptyList()
+        }
+    }
+
+    @Test
+    fun bankSuggestionRepository_registersBatchAndUndoesOnlyUnsyncedItems() = runTest {
+        val suggestionDao = FakeBankSuggestionDao()
+        val pendingDao = FakePendingMovimientoDao()
+        var syncCalls = 0
+        val repo = BankSuggestionRepository(
+            bankSuggestionDao = suggestionDao,
+            pendingMovimientoDao = pendingDao,
+            onEnqueueSync = { syncCalls++ }
+        )
+
+        val s1Id = suggestionDao.insertIgnore(
+            BankSuggestionEntity(
+                bankId = "google_wallet",
+                bankName = "Billetera de Google",
+                descripcion = "CAFE CENTRAL",
+                moneda = "CLP",
+                montoOriginal = 5_980.0,
+                fechaIso = "2026-12-28",
+                dedupKey = "gw|1",
+                detectedAt = 100L
+            )
+        )
+        val s2Id = suggestionDao.insertIgnore(
+            BankSuggestionEntity(
+                bankId = "itau",
+                bankName = "Itaú",
+                descripcion = "JUMBO",
+                moneda = "CLP",
+                montoOriginal = 22_400.0,
+                fechaIso = "2026-12-28",
+                dedupKey = "itau|2",
+                detectedAt = 200L
+            )
+        )
+        val initialSuggestions = repo.observeAll().first()
+        assertEquals(listOf(s1Id, s2Id), initialSuggestions.map { it.id })
+
+        val outcome = repo.registerAll(
+            suggestions = initialSuggestions,
+            pagadoPor = "ana@example.com",
+            registradoPor = "ana@example.com",
+            modoReparto = ModoReparto.IGUALES,
+            detalleRepartoJson = """{"ana@example.com":50.0,"luis@example.com":50.0}""",
+            usdRate = 950.0,
+            categoryHistory = emptyMap(),
+            expenseCategories = Constants.DEFAULT_CATEGORIES
+        )
+        assertTrue(outcome is RegisterBankSuggestionsBatchOutcome.Registered)
+        val registered = outcome as RegisterBankSuggestionsBatchOutcome.Registered
+        assertEquals(2, registered.entries.size)
+        assertEquals(1, syncCalls)
+        assertEquals(2, pendingDao.countPending())
+        assertTrue(repo.observeAll().first().isEmpty())
+
+        // Simular que el primer movimiento ya se sincronizó en Google Sheets
+        pendingDao.deleteByUuid(registered.entries.first().pendingUuid)
+        assertEquals(1, pendingDao.countPending())
+
+        // Deshacer solo debe revertir el movimiento aún pendiente y restaurar únicamente esa sugerencia
+        val undoPartial = repo.undoRegisterAll(registered.entries)
+        assertEquals(
+            UndoBankSuggestionsBatchOutcome.Undone(restoredCount = 1, alreadySyncedCount = 1),
+            undoPartial
+        )
+        assertEquals(0, pendingDao.countPending())
+        val restored = repo.observeAll().first()
+        assertEquals(1, restored.size)
+        assertEquals("JUMBO", restored.single().descripcion)
+
+        // Si ya no queda ningún movimiento pendiente, deshacer no duplica sugerencias
+        val undoAlreadySynced = repo.undoRegisterAll(registered.entries)
+        assertEquals(UndoBankSuggestionsBatchOutcome.AlreadySynced, undoAlreadySynced)
+        assertEquals(1, repo.observeAll().first().size)
+    }
+
+    @Test
+    fun statementFileReader_detectsPdfMagicHeaderEvenWithoutExtension() {
+        assertTrue(StatementFileReader.hasPdfMagicHeader("%PDF-1.7\n...".toByteArray()))
+        assertFalse(StatementFileReader.hasPdfMagicHeader("Fecha;Monto\n".toByteArray()))
+        assertFalse(StatementFileReader.hasPdfMagicHeader("%PDF".toByteArray()))
     }
 }
