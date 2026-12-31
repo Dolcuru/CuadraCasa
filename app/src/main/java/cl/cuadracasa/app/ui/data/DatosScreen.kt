@@ -602,7 +602,7 @@ fun DatosScreen(
                     } else if (uiState.sortOrder == DatosSortOrder.RECIENTES) {
                         uiState.groupedSyncedByDay.forEachIndexed { groupIndex, group ->
                             item(
-                                key = "day_header_${group.fechaIso}_$groupIndex",
+                                key = "day_header_${group.fechaIso}",
                                 contentType = "day_header"
                             ) {
                                 DailyGroupHeader(
@@ -978,7 +978,9 @@ private fun DatosFilteredSubtotalStrip(uiState: DatosUiState, onClearFilters: ()
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics(mergeDescendants = true) {},
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(

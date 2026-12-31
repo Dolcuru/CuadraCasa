@@ -13,7 +13,8 @@ import org.junit.Test
 class AnalyticsTrackerTest {
 
     private class FakeAnalyticsBackend : AnalyticsBackend {
-        var enabledState: Boolean = true
+        var enabledState: Boolean = false
+        var resetCount: Int = 0
         val loggedEvents = mutableListOf<Pair<String, Map<String, String>>>()
 
         override fun setCollectionEnabled(enabled: Boolean) {
@@ -23,12 +24,17 @@ class AnalyticsTrackerTest {
         override fun logEvent(name: String, params: Map<String, String>) {
             loggedEvents += name to params
         }
+
+        override fun resetAnalyticsData() {
+            resetCount += 1
+        }
     }
 
     @Test
     fun `emite exactamente los 7 eventos anonimos permitidos con parametros cerrados`() {
         val backend = FakeAnalyticsBackend()
         val tracker = AnalyticsTracker(backend)
+        tracker.setCollectionEnabled(true)
 
         tracker.logOnboardingCarouselCompleted()
         tracker.logDemoModeStarted()
@@ -58,13 +64,23 @@ class AnalyticsTrackerTest {
     }
 
     @Test
-    fun `respeta opt-out y no emite ningun evento cuando esta desactivado`() {
+    fun `respeta opt-in y purga datos locales solo al pasar de activo a desactivado`() {
         val backend = FakeAnalyticsBackend()
         val tracker = AnalyticsTracker(backend)
+
+        assertFalse(tracker.isCollectionEnabled)
+        tracker.setCollectionEnabled(false)
+        assertEquals(0, backend.resetCount)
+
+        tracker.setCollectionEnabled(true)
+        assertTrue(tracker.isCollectionEnabled)
+        assertTrue(backend.enabledState)
+        assertEquals(0, backend.resetCount)
 
         tracker.setCollectionEnabled(false)
         assertFalse(tracker.isCollectionEnabled)
         assertFalse(backend.enabledState)
+        assertEquals(1, backend.resetCount)
 
         tracker.logOnboardingCarouselCompleted()
         tracker.logDemoModeStarted()
@@ -85,13 +101,14 @@ class AnalyticsTrackerTest {
     }
 
     @Test
-    fun `inicia fail-closed cuando initialCollectionEnabled es false hasta habilitarse`() {
+    fun `inicia fail-closed por defecto hasta habilitarse explicitamente`() {
         val backend = FakeAnalyticsBackend()
-        val tracker = AnalyticsTracker(backend = backend, initialCollectionEnabled = false)
+        val tracker = AnalyticsTracker(backend = backend)
 
         assertFalse(tracker.isCollectionEnabled)
         tracker.logDemoModeStarted()
         assertTrue(backend.loggedEvents.isEmpty())
+        assertEquals(0, backend.resetCount)
 
         tracker.setCollectionEnabled(true)
         assertTrue(tracker.isCollectionEnabled)

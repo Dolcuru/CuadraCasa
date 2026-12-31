@@ -5,18 +5,21 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import cl.cuadracasa.app.di.IoDispatcher
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
@@ -35,7 +38,8 @@ class StatementFileReader @Inject constructor(
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
-    private val pdfBoxInitialized = AtomicBoolean(false)
+    @Volatile
+    private var pdfBoxInitialized = false
 
     suspend fun read(uri: Uri): ReadStatementFileResult = withContext(ioDispatcher) {
         val fileName = resolveFileName(uri)
@@ -43,25 +47,66 @@ class StatementFileReader @Inject constructor(
             .getOrNull()
             .orEmpty()
             .lowercase(Locale.ROOT)
-        val bytes = readBoundedBytes(uri)
-        val isPdf = fileName.lowercase(Locale.ROOT).endsWith(".pdf") ||
-            "pdf" in mimeType ||
-            hasPdfMagicHeader(bytes)
+        val isPdfHint = fileName.lowercase(Locale.ROOT).endsWith(".pdf") || "pdf" in mimeType
+        val input = try {
+            context.contentResolver.openInputStream(uri)
+        } catch (e: SecurityException) {
+            throw IllegalStateException(
+                "El permiso para leer el archivo expiró. Selecciónalo nuevamente.",
+                e
+            )
+        } ?: throw IllegalStateException("No se pudo abrir el archivo seleccionado.")
 
-        val text = if (isPdf) {
-            extractPdfText(bytes)
-        } else {
-            decodeUtf8OrWindows1252(bytes)
+        val text = input.use { stream ->
+            val headerBytes = ByteArray(PDF_MAGIC_HEADER.length)
+            var headerLen = 0
+            while (headerLen < headerBytes.size) {
+                val read = stream.read(headerBytes, headerLen, headerBytes.size - headerLen)
+                if (read < 0) break
+                headerLen += read
+            }
+            val header = headerBytes.copyOf(headerLen)
+            val isPdf = isPdfHint || hasPdfMagicHeader(header)
+
+            if (isPdf) {
+                val statementsDir = File(context.cacheDir, STATEMENTS_CACHE_DIR).apply { mkdirs() }
+                cleanupStaleTempFiles(statementsDir)
+                val tempFile = File.createTempFile("statement_", ".pdf", statementsDir)
+                try {
+                    tempFile.outputStream().buffered().use { out ->
+                        copyBounded(
+                            input = stream,
+                            prefix = header,
+                            output = out,
+                            maxBytes = MAX_STATEMENT_FILE_BYTES,
+                            tooLargeMessage = FILE_TOO_LARGE_MESSAGE
+                        )
+                    }
+                    extractPdfText(tempFile, statementsDir)
+                } finally {
+                    tempFile.delete()
+                }
+            } else {
+                val out = ByteArrayOutputStream()
+                copyBounded(
+                    input = stream,
+                    prefix = header,
+                    output = out,
+                    maxBytes = MAX_TEXT_STATEMENT_BYTES,
+                    tooLargeMessage = TEXT_FILE_TOO_LARGE_MESSAGE
+                )
+                decodeUtf8OrWindows1252(out.toByteArray())
+            }
         }
         ReadStatementFileResult(fileName = fileName, text = text)
     }
 
-    private fun extractPdfText(bytes: ByteArray): String {
-        if (pdfBoxInitialized.compareAndSet(false, true)) {
-            PDFBoxResourceLoader.init(context.applicationContext)
-        }
+    private fun extractPdfText(pdfFile: File, scratchDir: File): String {
+        ensurePdfBoxInitialized()
         return try {
-            PDDocument.load(bytes).use { doc ->
+            val memoryUsage = MemoryUsageSetting.setupTempFileOnly()
+                .setTempDir(scratchDir)
+            PDDocument.load(pdfFile, memoryUsage).use { doc ->
                 val stripper = PDFTextStripper().apply {
                     sortByPosition = true
                     endPage = minOf(doc.numberOfPages, MAX_PDF_PAGES)
@@ -73,34 +118,73 @@ class StatementFileReader @Inject constructor(
         }
     }
 
-    private fun readBoundedBytes(uri: Uri): ByteArray {
-        val input = context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("No se pudo abrir el archivo seleccionado.")
-        return input.use { stream ->
-            val out = ByteArrayOutputStream()
-            val buffer = ByteArray(8_192)
-            var total = 0
-            while (true) {
-                val read = stream.read(buffer)
-                if (read < 0) break
-                total += read
-                if (total > MAX_STATEMENT_FILE_BYTES) {
-                    throw IllegalStateException(
-                        "El archivo supera el límite de 25 MB para importar."
-                    )
-                }
-                out.write(buffer, 0, read)
+    private fun ensurePdfBoxInitialized() {
+        if (pdfBoxInitialized) return
+        synchronized(this) {
+            if (!pdfBoxInitialized) {
+                PDFBoxResourceLoader.init(context.applicationContext)
+                pdfBoxInitialized = true
             }
-            out.toByteArray()
+        }
+    }
+
+    private fun copyBounded(
+        input: InputStream,
+        prefix: ByteArray,
+        output: OutputStream,
+        maxBytes: Long,
+        tooLargeMessage: String
+    ) {
+        var total = 0L
+        if (prefix.isNotEmpty()) {
+            total += prefix.size
+            if (total > maxBytes) {
+                throw IllegalStateException(tooLargeMessage)
+            }
+            output.write(prefix)
+        }
+        val buffer = ByteArray(STREAM_BUFFER_BYTES)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalStateException(tooLargeMessage)
+            }
+            output.write(buffer, 0, read)
         }
     }
 
     companion object {
-        private const val MAX_STATEMENT_FILE_BYTES = 25 * 1024 * 1024
+        internal const val STATEMENTS_CACHE_DIR = "statements"
+        internal const val MAX_STATEMENT_FILE_BYTES = 25L * 1024L * 1024L
+        internal const val MAX_TEXT_STATEMENT_BYTES = 5L * 1024L * 1024L
+        private const val STREAM_BUFFER_BYTES = 8_192
         private const val MAX_PDF_PAGES = 100
+        private const val STALE_TEMP_FILE_TTL_MS = 60L * 60L * 1000L
         private const val PDF_MAGIC_HEADER = "%PDF-"
+        private const val FILE_TOO_LARGE_MESSAGE =
+            "El archivo supera el límite de 25 MB para importar."
+        private const val TEXT_FILE_TOO_LARGE_MESSAGE =
+            "El archivo de texto/CSV supera el límite de 5 MB para importar."
         private const val ENCRYPTED_PDF_MESSAGE =
             "El PDF está protegido con contraseña. Quita la clave o expórtalo como CSV."
+
+        fun clearStatementsCache(context: Context) {
+            val dir = File(context.cacheDir, STATEMENTS_CACHE_DIR)
+            dir.listFiles()?.forEach { file ->
+                runCatching { file.delete() }
+            }
+        }
+
+        private fun cleanupStaleTempFiles(dir: File) {
+            val cutoff = System.currentTimeMillis() - STALE_TEMP_FILE_TTL_MS
+            dir.listFiles()?.forEach { file ->
+                if (file.lastModified() < cutoff) {
+                    runCatching { file.delete() }
+                }
+            }
+        }
 
         internal fun hasPdfMagicHeader(bytes: ByteArray): Boolean {
             if (bytes.size < PDF_MAGIC_HEADER.length) return false

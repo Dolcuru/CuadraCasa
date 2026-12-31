@@ -1,6 +1,7 @@
 package cl.cuadracasa.app.ui.theme
 
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -14,11 +15,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import cl.cuadracasa.app.data.local.AppThemeOption
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Tokens semánticos financieros desacoplados del color de acento de marca.
@@ -943,7 +948,24 @@ fun CuadraCasaTheme(
         palette.lightFinancialColors
     }
 
-    CompositionLocalProvider(LocalFinancialColors provides financialColors) {
+    val appContext = LocalContext.current.applicationContext
+    val reducedMotionEnabled by produceState(initialValue = false, key1 = appContext) {
+        value = withContext(Dispatchers.IO) {
+            val scale = runCatching {
+                Settings.Global.getFloat(
+                    appContext.contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f
+                )
+            }.getOrDefault(1f)
+            scale == 0f
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalFinancialColors provides financialColors,
+        LocalReducedMotionEnabled provides reducedMotionEnabled
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = CuadraCasaTypography,

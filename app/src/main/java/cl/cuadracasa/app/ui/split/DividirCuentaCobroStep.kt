@@ -151,72 +151,96 @@ internal fun CobroStepContent(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = share.participant.nombre,
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        val statusLabel = when {
-                            isPayer -> stringResource(R.string.split_summary_payer_badge)
+                val stackRow = LocalDensity.current.fontScale >= 1.35f
+                val participantInfoRow: @Composable (Modifier) -> Unit = { mod ->
+                    Row(
+                        modifier = mod,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = share.participant.nombre,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            val statusLabel = when {
+                                isPayer -> stringResource(R.string.split_summary_payer_badge)
 
-                            share.participant.isPagado ->
-                                stringResource(R.string.split_summary_paid_badge)
+                                share.participant.isPagado ->
+                                    stringResource(R.string.split_summary_paid_badge)
 
-                            else -> stringResource(R.string.split_summary_pending_badge)
+                                else -> stringResource(R.string.split_summary_pending_badge)
+                            }
+                            val statusColor = when {
+                                isPayer -> MaterialTheme.colorScheme.primary
+                                share.participant.isPagado -> semantic.positive
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = statusColor
+                            )
                         }
-                        val statusColor = when {
-                            isPayer -> MaterialTheme.colorScheme.primary
-                            share.participant.isPagado -> semantic.positive
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+
                         Text(
-                            text = statusLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = statusColor
+                            text = ValidationUtils.formatClp(share.totalClp),
+                            style = MaterialTheme.typography.titleMedium
                         )
                     }
-
-                    Text(
-                        text = ValidationUtils.formatClp(share.totalClp),
-                        style = MaterialTheme.typography.titleMedium
+                }
+                val paidChip: @Composable () -> Unit = {
+                    val paid = share.participant.isPagado
+                    val togglePaidA11y = stringResource(
+                        if (paid) {
+                            R.string.split_summary_mark_unpaid_a11y
+                        } else {
+                            R.string.split_summary_mark_paid_a11y
+                        },
+                        share.participant.nombre
                     )
-
-                    if (!isPayer && share.totalClp > 0L) {
-                        val paid = share.participant.isPagado
-                        val togglePaidA11y = stringResource(
-                            if (paid) {
-                                R.string.split_summary_mark_unpaid_a11y
-                            } else {
-                                R.string.split_summary_mark_paid_a11y
-                            },
-                            share.participant.nombre
-                        )
-                        FilterChip(
-                            selected = paid,
-                            onClick = { onTogglePaid(share.participant.id) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (paid) {
-                                        Icons.Default.Check
-                                    } else {
-                                        CuadraCasaIcons.RadioButtonUnchecked
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = {
-                                Text(stringResource(R.string.split_summary_paid_badge))
-                            },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .semantics { onClick(label = togglePaidA11y, action = null) }
-                        )
+                    FilterChip(
+                        selected = paid,
+                        onClick = { onTogglePaid(share.participant.id) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (paid) {
+                                    Icons.Default.Check
+                                } else {
+                                    CuadraCasaIcons.RadioButtonUnchecked
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(stringResource(R.string.split_summary_paid_badge))
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics { onClick(label = togglePaidA11y, action = null) }
+                    )
+                }
+                if (stackRow) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        participantInfoRow(Modifier.fillMaxWidth())
+                        if (!isPayer && share.totalClp > 0L) {
+                            paidChip()
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        participantInfoRow(Modifier.weight(1f))
+                        if (!isPayer && share.totalClp > 0L) {
+                            paidChip()
+                        }
                     }
                 }
 

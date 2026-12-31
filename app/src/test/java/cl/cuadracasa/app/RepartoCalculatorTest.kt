@@ -110,4 +110,14 @@ class RepartoCalculatorTest {
         )
         assertEquals(mapOf("ana@x.cl" to 60.0, "ok@x.cl" to 40.0), parsed)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `porcentaje manual rechaza valores extremos mayores a 100 sin desbordar Int`() {
+        RepartoCalculator.calcularDetalleReparto(
+            modo = ModoReparto.PORCENTAJE,
+            integrantes = listOf(Integrante("ana@x.cl", "Ana"), Integrante("beto@x.cl", "Beto")),
+            pagadoPorEmail = "ana@x.cl",
+            porcentajesManuales = mapOf("ana@x.cl" to 1e9, "beto@x.cl" to 1e9)
+        )
+    }
 }

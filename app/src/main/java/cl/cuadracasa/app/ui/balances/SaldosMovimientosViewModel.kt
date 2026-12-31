@@ -99,10 +99,8 @@ data class SaldosMovimientosUiState(
         settlementKey(transferencia.deudor, transferencia.acreedor, transferencia.montoClp) in
             pendingSettlementKeys
 
-    fun displayNameFor(emailOrLabel: String): String {
-        val key = emailOrLabel.trim().lowercase(Locale.ROOT)
-        return memberNamesByEmail[key]?.takeIf { it.isNotBlank() } ?: emailOrLabel
-    }
+    fun displayNameFor(emailOrLabel: String): String =
+        displayNameFromMap(memberNamesByEmail, emailOrLabel)
 
     fun recipientDisplayNameFor(movimiento: Movimiento): String? {
         if (movimiento.tipoMovimiento != TipoMovimiento.TRANSFERENCIA) return null
@@ -111,7 +109,7 @@ data class SaldosMovimientosUiState(
     }
 }
 
-private fun displayNameFromMap(
+internal fun displayNameFromMap(
     memberNamesByEmail: Map<String, String>,
     emailOrLabel: String
 ): String {
@@ -333,85 +331,87 @@ class SaldosMovimientosViewModel @Inject constructor(
                 preferencesRepository.getSpreadsheetId() ?: return@launchWithReauthRetry
             remoteState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
-                val (sheetLiquidacion, movimientos, integrantes) = coroutineScope {
-                    val liqDeferred = async { sheetsRepository.getLiquidacion(spreadsheetId) }
-                    val movsDeferred = async {
-                        sheetsRepository.getMovimientos(spreadsheetId).sortedByDescending {
-                            it.fecha
+                sheetsRepository.withWriteLock {
+                    val (sheetLiquidacion, movimientos, integrantes) = coroutineScope {
+                        val liqDeferred = async { sheetsRepository.getLiquidacion(spreadsheetId) }
+                        val movsDeferred = async {
+                            sheetsRepository.getMovimientos(spreadsheetId).sortedByDescending {
+                                it.fecha
+                            }
                         }
-                    }
-                    val configDeferred = async {
-                        runCatchingNonFatal {
-                            householdConfigRepository.getConfiguracion(spreadsheetId)
+                        val configDeferred = async {
+                            runCatchingNonFatal {
+                                householdConfigRepository.getConfiguracion(spreadsheetId)
+                            }
                         }
+                        Triple(liqDeferred.await(), movsDeferred.await(), configDeferred.await())
                     }
-                    Triple(liqDeferred.await(), movsDeferred.await(), configDeferred.await())
-                }
-                val resolvedIntegrantes = integrantes?.takeIf { it.isNotEmpty() }
-                    ?: preferencesRepository.getCachedMembers()
-                val activeMembersCount = resolvedIntegrantes.count { it.email.isNotBlank() }
-                val namesMap = resolvedIntegrantes.associate {
-                    it.email.trim().lowercase(Locale.ROOT) to it.displayName
-                }
-                val effectiveNames = namesMap.ifEmpty { remoteState.value.memberNamesByEmail }
-                val (missingEqualSplit, liquidacion, liquidacionRows, recipientsMap) =
-                    withContext(defaultDispatcher) {
-                        val missing = LiquidacionCalculator.findMissingEqualSplitMovimientos(
-                            movimientos
-                        )
-                        val computed = if (resolvedIntegrantes.isNotEmpty() &&
-                            movimientos.isNotEmpty()
-                        ) {
-                            LiquidacionCalculator.calcular(
-                                integrantes = resolvedIntegrantes,
-                                movimientos = movimientos,
-                                applyEqualSplitFallback = false
+                    val resolvedIntegrantes = integrantes?.takeIf { it.isNotEmpty() }
+                        ?: preferencesRepository.getCachedMembers()
+                    val activeMembersCount = resolvedIntegrantes.count { it.email.isNotBlank() }
+                    val namesMap = resolvedIntegrantes.associate {
+                        it.email.trim().lowercase(Locale.ROOT) to it.displayName
+                    }
+                    val effectiveNames = namesMap.ifEmpty { remoteState.value.memberNamesByEmail }
+                    val (missingEqualSplit, liquidacion, liquidacionRows, recipientsMap) =
+                        withContext(defaultDispatcher) {
+                            val missing = LiquidacionCalculator.findMissingEqualSplitMovimientos(
+                                movimientos
                             )
-                        } else {
-                            sheetLiquidacion
+                            val computed = if (resolvedIntegrantes.isNotEmpty() &&
+                                movimientos.isNotEmpty()
+                            ) {
+                                LiquidacionCalculator.calcular(
+                                    integrantes = resolvedIntegrantes,
+                                    movimientos = movimientos,
+                                    applyEqualSplitFallback = false
+                                )
+                            } else {
+                                sheetLiquidacion
+                            }
+                            val rows = if (resolvedIntegrantes.isNotEmpty() &&
+                                movimientos.isNotEmpty() &&
+                                computed != sheetLiquidacion
+                            ) {
+                                LiquidacionCalculator.buildSheetRowsA2ToD30(computed)
+                            } else {
+                                null
+                            }
+                            val recipients = buildTransferRecipientNamesMap(movimientos) { email ->
+                                displayNameFromMap(effectiveNames, email)
+                            }
+                            SaldosRefreshComputation(missing, computed, rows, recipients)
                         }
-                        val rows = if (resolvedIntegrantes.isNotEmpty() &&
-                            movimientos.isNotEmpty() &&
-                            computed != sheetLiquidacion
-                        ) {
-                            LiquidacionCalculator.buildSheetRowsA2ToD30(computed)
-                        } else {
-                            null
+                    if (liquidacionRows != null) {
+                        runCatchingNonFatal {
+                            sheetsRepository.overwriteLiquidacion(spreadsheetId, liquidacionRows)
                         }
-                        val recipients = buildTransferRecipientNamesMap(movimientos) { email ->
-                            displayNameFromMap(effectiveNames, email)
+                    }
+                    val currentUserEmail = preferencesRepository.getUserEmail()?.trim().orEmpty()
+                    if (currentUserEmail.isNotBlank()) {
+                        val userSaldo = liquidacion.saldos.firstOrNull {
+                            it.integrante.equals(currentUserEmail, ignoreCase = true)
                         }
-                        SaldosRefreshComputation(missing, computed, rows, recipients)
+                        topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
                     }
-                if (liquidacionRows != null) {
-                    runCatchingNonFatal {
-                        sheetsRepository.overwriteLiquidacion(spreadsheetId, liquidacionRows)
-                    }
-                }
-                val currentUserEmail = preferencesRepository.getUserEmail()?.trim().orEmpty()
-                if (currentUserEmail.isNotBlank()) {
-                    val userSaldo = liquidacion.saldos.firstOrNull {
-                        it.integrante.equals(currentUserEmail, ignoreCase = true)
-                    }
-                    topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
-                }
 
-                refreshGate.markLoaded(
-                    configVersion = householdConfigRepository.configVersion,
-                    dataVersion = sheetsRepository.dataVersion
-                )
-
-                remoteState.update { state ->
-                    state.copy(
-                        isLoading = false,
-                        liquidacion = liquidacion,
-                        movimientos = movimientos,
-                        memberNamesByEmail = effectiveNames,
-                        transferRecipientsByKey = recipientsMap,
-                        activeMembersCount = activeMembersCount,
-                        missingEqualSplitCount = missingEqualSplit.size,
-                        errorMessage = null
+                    refreshGate.markLoaded(
+                        configVersion = householdConfigRepository.configVersion,
+                        dataVersion = sheetsRepository.dataVersion
                     )
+
+                    remoteState.update { state ->
+                        state.copy(
+                            isLoading = false,
+                            liquidacion = liquidacion,
+                            movimientos = movimientos,
+                            memberNamesByEmail = effectiveNames,
+                            transferRecipientsByKey = recipientsMap,
+                            activeMembersCount = activeMembersCount,
+                            missingEqualSplitCount = missingEqualSplit.size,
+                            errorMessage = null
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -459,120 +459,129 @@ class SaldosMovimientosViewModel @Inject constructor(
                 it.copy(isApplyingEqualSplitFallback = true, errorMessage = null)
             }
             try {
-                val (movimientos, integrantes) = coroutineScope {
-                    val movsDeferred = async {
-                        sheetsRepository.getMovimientos(spreadsheetId).sortedByDescending {
-                            it.fecha
-                        }
-                    }
-                    val configDeferred = async {
-                        runCatchingNonFatal {
-                            householdConfigRepository.getConfiguracion(spreadsheetId)
-                        }
-                    }
-                    movsDeferred.await() to configDeferred.await()
-                }
-                val resolvedIntegrantes = integrantes?.takeIf { it.isNotEmpty() }
-                    ?: preferencesRepository.getCachedMembers()
-                val activeMembers = resolvedIntegrantes.filter { it.email.isNotBlank() }
-                val missing = withContext(defaultDispatcher) {
-                    LiquidacionCalculator.findMissingEqualSplitMovimientos(movimientos)
-                        .filter { it.idUuid.isNotBlank() }
-                }
-                if (missing.isEmpty() || activeMembers.isEmpty()) {
-                    remoteState.update {
-                        it.copy(
-                            isApplyingEqualSplitFallback = false,
-                            activeMembersCount = activeMembers.size,
-                            missingEqualSplitCount = 0
-                        )
-                    }
-                    return@launchWithReauthRetry
-                }
-
-                val equalDetalleJson = RepartoCalculator.toJson(
-                    RepartoCalculator.calcularDetalleReparto(
-                        modo = ModoReparto.IGUALES,
-                        integrantes = activeMembers,
-                        pagadoPorEmail = activeMembers.first().email
-                    )
-                )
-                val updatesByUuid = missing.associate { it.idUuid to equalDetalleJson }
-                val updatedCount = sheetsRepository.updateDetalleRepartoByUuids(
-                    spreadsheetId = spreadsheetId,
-                    detalleJsonByUuid = updatesByUuid
-                )
-
-                val namesMap = resolvedIntegrantes.associate {
-                    it.email.trim().lowercase(Locale.ROOT) to it.displayName
-                }
-                val effectiveNames = namesMap.ifEmpty { remoteState.value.memberNamesByEmail }
-                val (updatedMovimientos, liquidacion, liquidacionRows, recipientsMap, remaining) =
-                    withContext(defaultDispatcher) {
-                        val patched = movimientos.map { mov ->
-                            val newDetalle = updatesByUuid[mov.idUuid]
-                            if (newDetalle != null) {
-                                mov.copy(detalleRepartoJson = newDetalle)
-                            } else {
-                                mov
+                sheetsRepository.withWriteLock {
+                    val (movimientos, integrantes) = coroutineScope {
+                        val movsDeferred = async {
+                            sheetsRepository.getMovimientos(spreadsheetId).sortedByDescending {
+                                it.fecha
                             }
                         }
-                        val computed = LiquidacionCalculator.calcular(
-                            integrantes = resolvedIntegrantes,
-                            movimientos = patched,
-                            applyEqualSplitFallback = false
-                        )
-                        val rows = LiquidacionCalculator.buildSheetRowsA2ToD30(computed)
-                        val recipients = buildTransferRecipientNamesMap(patched) { email ->
-                            displayNameFromMap(effectiveNames, email)
+                        val configDeferred = async {
+                            runCatchingNonFatal {
+                                householdConfigRepository.getConfiguracion(spreadsheetId)
+                            }
                         }
-                        val remainingMissing = LiquidacionCalculator
-                            .findMissingEqualSplitMovimientos(patched)
-                            .size
-                        SaldosFallbackComputation(
-                            patched,
-                            computed,
-                            rows,
-                            recipients,
-                            remainingMissing
+                        movsDeferred.await() to configDeferred.await()
+                    }
+                    val resolvedIntegrantes = integrantes?.takeIf { it.isNotEmpty() }
+                        ?: preferencesRepository.getCachedMembers()
+                    val activeMembers = resolvedIntegrantes.filter { it.email.isNotBlank() }
+                    val missing = withContext(defaultDispatcher) {
+                        LiquidacionCalculator.findMissingEqualSplitMovimientos(movimientos)
+                            .filter { it.idUuid.isNotBlank() }
+                    }
+                    if (missing.isEmpty() || activeMembers.isEmpty()) {
+                        remoteState.update {
+                            it.copy(
+                                isApplyingEqualSplitFallback = false,
+                                activeMembersCount = activeMembers.size,
+                                missingEqualSplitCount = 0
+                            )
+                        }
+                        return@withWriteLock
+                    }
+
+                    val equalDetalleJson = RepartoCalculator.toJson(
+                        RepartoCalculator.calcularDetalleReparto(
+                            modo = ModoReparto.IGUALES,
+                            integrantes = activeMembers,
+                            pagadoPorEmail = activeMembers.first().email
+                        )
+                    )
+                    val updatesByUuid = missing.associate { it.idUuid to equalDetalleJson }
+                    val updatedCount = sheetsRepository.updateDetalleRepartoByUuids(
+                        spreadsheetId = spreadsheetId,
+                        detalleJsonByUuid = updatesByUuid
+                    )
+
+                    val namesMap = resolvedIntegrantes.associate {
+                        it.email.trim().lowercase(Locale.ROOT) to it.displayName
+                    }
+                    val effectiveNames = namesMap.ifEmpty { remoteState.value.memberNamesByEmail }
+                    val (
+                        updatedMovimientos,
+                        liquidacion,
+                        liquidacionRows,
+                        recipientsMap,
+                        remaining
+                    ) =
+                        withContext(defaultDispatcher) {
+                            val patched = movimientos.map { mov ->
+                                val newDetalle = updatesByUuid[mov.idUuid]
+                                if (newDetalle != null) {
+                                    mov.copy(detalleRepartoJson = newDetalle)
+                                } else {
+                                    mov
+                                }
+                            }
+                            val computed = LiquidacionCalculator.calcular(
+                                integrantes = resolvedIntegrantes,
+                                movimientos = patched,
+                                applyEqualSplitFallback = false
+                            )
+                            val rows = LiquidacionCalculator.buildSheetRowsA2ToD30(computed)
+                            val recipients = buildTransferRecipientNamesMap(patched) { email ->
+                                displayNameFromMap(effectiveNames, email)
+                            }
+                            val remainingMissing = LiquidacionCalculator
+                                .findMissingEqualSplitMovimientos(patched)
+                                .size
+                            SaldosFallbackComputation(
+                                patched,
+                                computed,
+                                rows,
+                                recipients,
+                                remainingMissing
+                            )
+                        }
+                    runCatchingNonFatal {
+                        sheetsRepository.overwriteLiquidacion(spreadsheetId, liquidacionRows)
+                    }
+
+                    val currentUserEmail = preferencesRepository.getUserEmail()?.trim().orEmpty()
+                    if (currentUserEmail.isNotBlank()) {
+                        val userSaldo = liquidacion.saldos.firstOrNull {
+                            it.integrante.equals(currentUserEmail, ignoreCase = true)
+                        }
+                        topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
+                    }
+
+                    refreshGate.markLoaded(
+                        configVersion = householdConfigRepository.configVersion,
+                        dataVersion = sheetsRepository.dataVersion
+                    )
+
+                    remoteState.update { state ->
+                        state.copy(
+                            isApplyingEqualSplitFallback = false,
+                            liquidacion = liquidacion,
+                            movimientos = updatedMovimientos,
+                            memberNamesByEmail = effectiveNames,
+                            transferRecipientsByKey = recipientsMap,
+                            activeMembersCount = activeMembers.size,
+                            missingEqualSplitCount = remaining,
+                            errorMessage = null
                         )
                     }
-                runCatchingNonFatal {
-                    sheetsRepository.overwriteLiquidacion(spreadsheetId, liquidacionRows)
-                }
 
-                val currentUserEmail = preferencesRepository.getUserEmail()?.trim().orEmpty()
-                if (currentUserEmail.isNotBlank()) {
-                    val userSaldo = liquidacion.saldos.firstOrNull {
-                        it.integrante.equals(currentUserEmail, ignoreCase = true)
+                    val message = if (updatedCount == 1) {
+                        "Se repartió 1 gasto en partes iguales y se actualizaron los saldos."
+                    } else {
+                        "Se repartieron $updatedCount gastos en partes iguales y " +
+                            "se actualizaron los saldos."
                     }
-                    topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
+                    _snackbarMessages.trySend(message)
                 }
-
-                refreshGate.markLoaded(
-                    configVersion = householdConfigRepository.configVersion,
-                    dataVersion = sheetsRepository.dataVersion
-                )
-
-                remoteState.update { state ->
-                    state.copy(
-                        isApplyingEqualSplitFallback = false,
-                        liquidacion = liquidacion,
-                        movimientos = updatedMovimientos,
-                        memberNamesByEmail = effectiveNames,
-                        transferRecipientsByKey = recipientsMap,
-                        activeMembersCount = activeMembers.size,
-                        missingEqualSplitCount = remaining,
-                        errorMessage = null
-                    )
-                }
-
-                val message = if (updatedCount == 1) {
-                    "Se repartió 1 gasto en partes iguales y se actualizaron los saldos."
-                } else {
-                    "Se repartieron $updatedCount gastos en partes iguales y se actualizaron los saldos."
-                }
-                _snackbarMessages.trySend(message)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnauthorizedException) {

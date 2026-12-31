@@ -41,6 +41,7 @@ import cl.cuadracasa.app.ui.navigation.CuadraCasaAppRoot
 import cl.cuadracasa.app.ui.onboarding.AuthOnboardingViewModel
 import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
 import dagger.hilt.android.AndroidEntryPoint
+import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -442,7 +443,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingShareIntent(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
-        val mimeType = intent.type.orEmpty()
+        val mimeType = intent.type.orEmpty().substringBefore(';').trim().lowercase(Locale.ROOT)
         when {
             mimeType == "text/plain" -> {
                 val combined = runCatching {

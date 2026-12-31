@@ -21,6 +21,7 @@ import cl.cuadracasa.app.data.local.CsvExportRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SharedPurchaseImageRepository
 import cl.cuadracasa.app.data.local.SharedPurchaseTextRepository
+import cl.cuadracasa.app.data.local.StatementFileReader
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.db.BankSuggestionDao
@@ -77,6 +78,7 @@ data class AuthOnboardingUiState(
     val houseName: String = "",
     val additionalEmails: List<String> = emptyList(),
     val linkUrl: String = "",
+    val analyticsEnabled: Boolean = false,
     val errorMessage: String? = null
 ) {
     val canAddMoreMembers: Boolean
@@ -165,10 +167,11 @@ class AuthOnboardingViewModel @Inject constructor(
             }
             combine(
                 baseFlow,
-                preferencesRepository.layoutConfigFlow
-            ) { snap, layoutConfig ->
-                snap to layoutConfig.startTab.route
-            }.collect { (snap, startTabRoute) ->
+                preferencesRepository.layoutConfigFlow,
+                preferencesRepository.analyticsEnabledFlow
+            ) { snap, layoutConfig, analyticsEnabled ->
+                Triple(snap, layoutConfig.startTab.route, analyticsEnabled)
+            }.collect { (snap, startTabRoute, analyticsEnabled) ->
                 val shouldStartSilentRestore = !hasAttemptedSilentRestore &&
                     !snap.spreadsheetId.isNullOrBlank() &&
                     (!snap.isAuthorized || !snap.hasDriveAccess)
@@ -185,6 +188,7 @@ class AuthOnboardingViewModel @Inject constructor(
                         userName = snap.name,
                         isAuthorized = snap.isAuthorized,
                         hasDriveAccess = snap.hasDriveAccess,
+                        analyticsEnabled = analyticsEnabled,
                         isPreferencesLoaded = true,
                         isRestoringSession = isCurrentlyRestoring,
                         allowOfflineMainEntry = when {
@@ -344,6 +348,12 @@ class AuthOnboardingViewModel @Inject constructor(
 
     fun onConnectSheetsClicked(source: ConnectSheetsSource) {
         analyticsTracker.logConnectSheetsClicked(source)
+    }
+
+    fun onAnalyticsEnabledChanged(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.saveAnalyticsEnabled(enabled)
+        }
     }
 
     fun beginDrivePickerIfIdle(): Long? {
@@ -722,6 +732,7 @@ class AuthOnboardingViewModel @Inject constructor(
             widgetUpdater.clearSnapshot()
             csvExportRepository.clearExportsCache()
             receiptImageAnalyzer.clearReceiptsCache()
+            StatementFileReader.clearStatementsCache(appContext)
             syncStatusRepository.setSyncStatus(SyncStatus.INACTIVO)
             _events.trySend(OnboardingEvent.NavigateToLogin)
             _events.trySend(OnboardingEvent.ShowSnackbar(snackbarMessage))

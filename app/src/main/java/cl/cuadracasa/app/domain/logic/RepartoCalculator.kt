@@ -54,19 +54,19 @@ object RepartoCalculator {
                     "Debe haber al menos un integrante con correo en Configuración."
                 }
                 val result = LinkedHashMap<String, Double>(activeMembers.size)
-                var sumCentis = 0
+                var sumCentis = 0L
                 for (email in activeMembers) {
                     val raw = porcentajesManuales.entries
                         .firstOrNull { it.key.equals(email, ignoreCase = true) }
                         ?.value ?: 0.0
-                    require(raw.isFinite() && raw >= 0.0) {
-                        "Los porcentajes deben ser válidos y no negativos."
+                    require(raw.isFinite() && raw in 0.0..100.0) {
+                        "Los porcentajes deben ser válidos y estar entre 0% y 100%."
                     }
-                    val centis = (raw * 100.0).roundToInt()
+                    val centis = (raw * 100.0).roundToInt().toLong()
                     result[email] = centis / 100.0
                     sumCentis += centis
                 }
-                require(abs(sumCentis - 10_000) <= 1) {
+                require(abs(sumCentis - 10_000L) <= 1L) {
                     val formattedSum = String.format(Locale.US, "%.2f", sumCentis / 100.0)
                     "Los porcentajes deben sumar exactamente 100% (actual: $formattedSum%)."
                 }

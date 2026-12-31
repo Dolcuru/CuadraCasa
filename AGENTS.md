@@ -5,7 +5,7 @@
 - `JAVA_HOME`: `C:\Program Files\Android\Android Studio\jbr`.
 - SDK Android: `C:\Users\dolcu\AppData\Local\Android\Sdk` (`compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 26`).
 - Verificación estándar antes de cerrar cambios:
-  `.\gradlew.bat :app:ktlintCheck :app:testPlayDebugUnitTest :app:testDirectDebugUnitTest :app:lintVitalPlayRelease :app:lintVitalDirectRelease`
+  `.\gradlew.bat :app:ktlintCheck :app:detektPlayDebug :app:detektDirectDebug :app:koverVerifyPlayDebug :app:koverVerifyDomainLogic :app:testPlayDebugUnitTest :app:testDirectDebugUnitTest :app:lintVitalPlayRelease :app:lintVitalDirectRelease`
 - Pruebas instrumentadas (con emulador/dispositivo conectado):
   `.\gradlew.bat :app:connectedDirectDebugAndroidTest :app:connectedPlayDebugAndroidTest`
 
@@ -32,8 +32,13 @@
 ## Git y privacidad
 - Nunca commitear `.idea/*`, `.codegraph/*`, `local.properties`, `app/google-services.json`, `*.apk`, `*.aab` ni keystores.
 - Nunca subir commits, tags ni publicar releases sin confirmación explícita del usuario.
+- Los cambios se acumulan sin commitear hasta cerrar los pendientes de la iteración; la subida de versión se hace de una sola vez (no commitear por partes salvo que el usuario lo pida).
+- **Cada subida de versión** debe actualizar también la página web (`docs/index.html`, y `docs/privacidad.html` si cambian datos/permisos) y la ficha de Play Store (`docs/playstore_listing_es_CL.md`, incl. novedades); ver skill `cuadracasa-release`.
 - No incluir PII de pruebas reales en código ni en tests.
 
 ## Seguimiento y pendientes
-- Revisar [PENDIENTES.md](PENDIENTES.md) al planificar nuevas iteraciones y actualizarlo al cerrar hitos o releases.
+- Revisar [PENDIENTES.md](PENDIENTES.md) al planificar nuevas iteraciones y actualizarlo al cerrar hitos, fases o releases.
+- Cuando el usuario pida ver "los pendientes", listar únicamente los ítems abiertos (`[ ]`) en **dos bloques**:
+  1. **Pendientes grandes (`Tamaño L`)**: mostrar cada iniciativa con su progreso (`X/N` fases), el detalle de sus fases (`[ ]`/`[x]`) y la **próxima fase recomendada** (con cuota estimada y archivos clave).
+  2. **Resto de pendientes abiertos**: agrupados por sección/tamaño (Medición, Producto, Play/Cloud, QA, Plataforma y `Tamaño M`), indicando bloqueos si existen.
 

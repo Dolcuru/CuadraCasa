@@ -396,14 +396,14 @@ private fun DemoResumenTab(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item(key = "demo_kpi") {
+            item(key = "demo_kpi", contentType = "kpi_section") {
                 CurrentMonthKpiSection(
                     data = data,
                     isExpanded = isExpanded,
                     onKpiClick = { filter, _ -> onKpiClick(filter) }
                 )
             }
-            item(key = "demo_12m") {
+            item(key = "demo_12m", contentType = "history_card") {
                 TwelveMonthHistoryCard(
                     historial = data.historial12Meses,
                     selectedYear = null,
@@ -414,13 +414,13 @@ private fun DemoResumenTab(
                     onMonthSelected = onMonthSelected
                 )
             }
-            item(key = "demo_budget") {
+            item(key = "demo_budget", contentType = "budget_card") {
                 BudgetIndicatorsCard(
                     data = data,
                     onCategoryClick = { _, _ -> onCategoryClick() }
                 )
             }
-            item(key = "demo_members") {
+            item(key = "demo_members", contentType = "members_card") {
                 MemberIncomesCard(
                     currentMonthLabel = data.currentMonthLabel,
                     aportes = data.aportesPorIntegrante,
@@ -443,7 +443,7 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item(key = "demo_transfers") {
+            item(key = "demo_transfers", contentType = "transfers_card") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
@@ -523,7 +523,7 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
                 }
             }
 
-            item(key = "demo_saldos_heading") {
+            item(key = "demo_saldos_heading", contentType = "header") {
                 Text(
                     text = stringResource(R.string.demo_saldos_balance_heading),
                     style = MaterialTheme.typography.titleMedium,
@@ -531,80 +531,93 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
                 )
             }
 
-            items(
-                items = liquidacion.saldos,
-                key = { it.integrante },
-                contentType = { "demo_saldo_card" }
-            ) { saldo ->
-                val semanticColors = MaterialTheme.semanticColors
-                val saldoColor = when {
-                    saldo.saldoNetoClp > 0L -> semanticColors.positive
-                    saldo.saldoNetoClp < 0L -> semanticColors.negative
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-                val saldoTag = when {
-                    saldo.saldoNetoClp > 0L -> stringResource(R.string.demo_saldos_tag_positive)
-                    saldo.saldoNetoClp < 0L -> stringResource(R.string.demo_saldos_tag_negative)
-                    else -> stringResource(R.string.demo_saldos_tag_even)
-                }
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics(mergeDescendants = true) {},
-                    shape = MaterialTheme.shapes.medium,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+            if (liquidacion.saldos.isNotEmpty()) {
+                item(key = "demo_saldos_card", contentType = "demo_saldo_card") {
+                    val semanticColors = MaterialTheme.semanticColors
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = snapshot.displayNameFor(saldo.integrante),
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.demo_saldos_tag_amount,
-                                    saldoTag,
-                                    formatSignedClp(saldo.saldoNetoClp)
-                                ),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = saldoColor,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.demo_saldos_paid,
-                                    ValidationUtils.formatClp(saldo.pagadoClp)
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.demo_saldos_share,
-                                    ValidationUtils.formatClp(saldo.correspondeClp)
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            liquidacion.saldos.forEachIndexed { index, saldo ->
+                                if (index > 0) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                }
+                                val saldoColor = when {
+                                    saldo.saldoNetoClp > 0L -> semanticColors.positive
+                                    saldo.saldoNetoClp < 0L -> semanticColors.negative
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                }
+                                val saldoTag = when {
+                                    saldo.saldoNetoClp > 0L ->
+                                        stringResource(R.string.demo_saldos_tag_positive)
+
+                                    saldo.saldoNetoClp < 0L ->
+                                        stringResource(R.string.demo_saldos_tag_negative)
+
+                                    else -> stringResource(R.string.demo_saldos_tag_even)
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .semantics(mergeDescendants = true) {}
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = snapshot.displayNameFor(saldo.integrante),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.demo_saldos_tag_amount,
+                                                saldoTag,
+                                                formatSignedClp(saldo.saldoNetoClp)
+                                            ),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = saldoColor,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.demo_saldos_paid,
+                                                ValidationUtils.formatClp(saldo.pagadoClp)
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.demo_saldos_share,
+                                                ValidationUtils.formatClp(saldo.correspondeClp)
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -628,7 +641,7 @@ private fun DemoPresupuestoTab(snapshot: DemoSnapshot, onCategoryClick: () -> Un
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item(key = "demo_budget_header") {
+            item(key = "demo_budget_header", contentType = "budget_header") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,

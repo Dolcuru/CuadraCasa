@@ -549,6 +549,22 @@ class CoroutinesAndRepositoriesTest {
         }
 
     @Test
+    fun preferencesRepository_analyticsOptInLifecycle() = runTest {
+        val repo = PreferencesRepository(InMemoryPreferencesDataStore())
+
+        assertFalse(repo.analyticsEnabledFlow.first())
+
+        repo.saveAnalyticsEnabled(true)
+        assertTrue(repo.analyticsEnabledFlow.first())
+
+        repo.clearSession()
+        assertTrue(repo.analyticsEnabledFlow.first())
+
+        repo.clearAll()
+        assertFalse(repo.analyticsEnabledFlow.first())
+    }
+
+    @Test
     fun authResolutionQueue_keepsDriveCallbacksPendingAfterBasicSignIn() {
         val queue = AuthResolutionQueue()
         val basicResults = mutableListOf<Boolean>()

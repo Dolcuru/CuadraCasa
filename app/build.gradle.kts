@@ -1,10 +1,13 @@
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.androidx.baselineprofile)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt.android)
     alias(libs.plugins.google.services)
+    alias(libs.plugins.dev.detekt)
+    alias(libs.plugins.kotlinx.kover)
 }
 
 // Lectura directa línea por línea para tolerar rutas Windows con "\" sin escape en local.properties
@@ -49,8 +52,8 @@ android {
         applicationId = "cl.cuadracasa.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 28
-        versionName = "2.6.2"
+        versionCode = 29
+        versionName = "2.6.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -86,6 +89,11 @@ android {
             }
             proguardFiles("proguard-rules.pro")
         }
+        create("nonMinifiedRelease") {
+            optimization {
+                enable = false
+            }
+        }
     }
 
     compileOptions {
@@ -97,11 +105,27 @@ android {
         compose = true
     }
 
+    @Suppress("UnstableApiUsage")
+    androidResources {
+        localeFilters += listOf("es")
+        // Excluir CMaps CJK de pdfbox-android (~1.25 MB comprimidos / ~3.2 MB sin comprimir)
+        // manteniendo Identity-H, Identity-V, afm/, glyphlist/, ttf/, unicode/ y text/.
+        ignoreAssetsPattern =
+            "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~" +
+            ":!UniCNS-*:!UniGB-*:!UniJIS-*:!UniKS-*" +
+            ":!Adobe-Japan*:!Adobe-CNS*:!Adobe-GB*:!Adobe-Korea*" +
+            ":!GBK*:!GBpc-*:!GB-EUC-*:!HKscs-*:!KSC*:!CNS-*:!ETen*:!B5pc-*" +
+            ":!83pv-*:!90ms-*:!90msp-*:!90pv-*:!Add-RKSJ-*:!Ext-RKSJ-*:!EUC-H:!EUC-V:!H:!V"
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1,DEPENDENCIES,INDEX.LIST}"
             // Tablas post-cuánticas (Picnic/SIKE, ~4 MB) de BouncyCastle no usadas por PDFBox
             excludes += "/org/bouncycastle/pqc/**"
+            // Keystores legacy de Java SE no usados en Android (Android usa su propio TrustStore)
+            excludes += "/com/google/api/client/googleapis/google.p12"
+            excludes += "/com/google/api/client/googleapis/google.jks"
         }
     }
 
@@ -112,6 +136,25 @@ android {
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("stability_config.conf"))
+    if (providers.gradleProperty("composeCompilerReports").orNull == "true") {
+        val outDir = layout.buildDirectory.dir("compose_compiler")
+        reportsDestination.set(outDir)
+        metricsDestination.set(outDir)
+    }
+}
+
+baselineProfile {
+    mergeIntoMain = true
+    saveInSrc = true
+    automaticGenerationDuringBuild = false
+    dexLayoutOptimization = true
+    warnings {
+        maxAgpVersion = false
+    }
 }
 
 configurations.all {
@@ -133,6 +176,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
@@ -247,4 +292,64 @@ tasks.register<JavaExec>("ktlintFormat") {
         "src",
         "!**/*.kts"
     )
+}
+
+detekt {
+    buildUponDefaultConfig.set(true)
+    parallel.set(true)
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    baseline.set(rootProject.file("config/detekt/baseline.xml"))
+}
+
+tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
+    baseline.set(rootProject.file("config/detekt/baseline.xml"))
+}
+
+kover {
+    currentProject {
+        copyVariant("domainLogic", "playDebug")
+    }
+    reports {
+        filters {
+            excludes {
+                androidGeneratedClasses()
+                annotatedBy("androidx.compose.ui.tooling.preview.Preview")
+                classes(
+                    "*_Factory",
+                    "*_Factory$*",
+                    "*_MembersInjector",
+                    "*_Impl",
+                    "*_Impl$*",
+                    "*_HiltModules*",
+                    "Hilt_*",
+                    "dagger.hilt.internal.*",
+                    "*ComposableSingletons*",
+                    "cl.cuadracasa.app.ui.theme.CuadraCasaIcons*",
+                    "hilt_aggregated_deps.*"
+                )
+            }
+        }
+        variant("playDebug") {
+            verify {
+                rule("App overall line coverage floor") {
+                    minBound(25)
+                }
+            }
+        }
+        variant("domainLogic") {
+            filtersAppend {
+                includes {
+                    packages(
+                        "cl.cuadracasa.app.domain.logic",
+                        "cl.cuadracasa.app.domain.logic.*"
+                    )
+                }
+            }
+            verify {
+                rule("Domain logic line coverage floor") {
+                    minBound(87)
+                }
+            }
+        }
+    }
 }

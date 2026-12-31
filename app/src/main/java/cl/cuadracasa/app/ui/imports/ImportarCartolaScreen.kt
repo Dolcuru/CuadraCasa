@@ -2,7 +2,6 @@ package cl.cuadracasa.app.ui.imports
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -156,7 +155,7 @@ fun ImportarCartolaScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Tarjeta 1: Selección de archivos PDF / CSV
-                item {
+                item(key = "import_file_picker", contentType = "file_picker_card") {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.large,
@@ -279,11 +278,13 @@ fun ImportarCartolaScreen(
                 }
 
                 uiState.errorMessage?.let { err ->
-                    item { ErrorBannerCard(message = err) }
+                    item(key = "import_error", contentType = "error_banner") {
+                        ErrorBannerCard(message = err)
+                    }
                 }
 
                 if (uiState.warnings.isNotEmpty()) {
-                    item {
+                    item(key = "import_warnings", contentType = "warning_banner") {
                         ErrorBannerCard(
                             message = uiState.warnings.joinToString("\n")
                         )
@@ -291,14 +292,10 @@ fun ImportarCartolaScreen(
                 }
 
                 uiState.lastImportSummary?.let { summary ->
-                    item {
+                    item(key = "import_last_summary", contentType = "summary_card") {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.semanticColors.positive.copy(alpha = 0.4f)
-                            ),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.semanticColors.positiveContainer
                             ),
@@ -326,7 +323,7 @@ fun ImportarCartolaScreen(
 
                 // Tarjeta 2: Resumen del lote y configuración por defecto
                 if (uiState.items.isNotEmpty()) {
-                    item {
+                    item(key = "import_batch_summary", contentType = "batch_summary_card") {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,

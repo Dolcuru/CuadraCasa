@@ -1,12 +1,12 @@
 package cl.cuadracasa.app
 
 import cl.cuadracasa.app.core.Constants
+import cl.cuadracasa.app.data.local.BankSuggestionRepository
 import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
 import cl.cuadracasa.app.domain.logic.BankNotificationParser
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.SupportedBank
-import cl.cuadracasa.app.ui.expense.NuevoGastoViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -273,7 +273,7 @@ class BankNotificationParserTest {
                 detectedAt = 200L
             )
         )
-        val entities = NuevoGastoViewModel.buildBatchSuggestionEntities(
+        val entities = BankSuggestionRepository.buildBatchSuggestionPairs(
             suggestions = suggestions,
             pagadoPor = "ana@hogar.cl",
             registradoPor = "ana@hogar.cl",
@@ -282,7 +282,7 @@ class BankNotificationParserTest {
             usdRate = 950.0,
             categoryHistory = mapOf("cloud storage" to "Cuentas y Servicios"),
             expenseCategories = Constants.DEFAULT_CATEGORIES
-        )
+        ).map { it.first }
         assertEquals(2, entities.size)
         assertEquals(18_500L, entities[0].montoClp)
         assertEquals("Supermercado", entities[0].categoria)

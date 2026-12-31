@@ -136,7 +136,7 @@ class PreferencesRepository @Inject constructor(
         .map { it == AppThemeOption.MATERIAL_YOU }
         .distinctUntilChanged()
     val analyticsEnabledFlow: Flow<Boolean> = safeData
-        .map { it[Keys.ANALYTICS_ENABLED] ?: true }
+        .map { it[Keys.ANALYTICS_ENABLED] ?: false }
         .distinctUntilChanged()
     val enabledBankNotificationIdsFlow: Flow<Set<String>> = safeData
         .map { it[Keys.ENABLED_BANK_NOTIFICATION_IDS] ?: emptySet() }

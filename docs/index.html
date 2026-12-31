@@ -31,7 +31,7 @@
     </header>
 
     <main id="contenido">
-      <p class="badge">v2.3.2 — Prueba gratuita en Android</p>
+      <p class="badge">v2.6.3 — Prueba gratuita en Android</p>
       <h1>Tu presupuesto familiar y gastos compartidos en un toque.</h1>
       <p class="lead">
         <strong>Sin claves bancarias: tus datos viven en tu propio Google Sheets.</strong>
@@ -82,7 +82,7 @@
         </div>
       </div>
 
-      <h2>Ya disponible en CuadraCasa v2.3</h2>
+      <h2>Ya disponible en CuadraCasa v2.6</h2>
       <div class="grid">
         <div class="feature">
           <h3>Escaneo local de boletas (foto y PDF)</h3>
@@ -94,11 +94,15 @@
         </div>
         <div class="feature">
           <h3>Importación de cartolas PDF y CSV</h3>
-          <p>Soporta PDF nativo para Banco Itaú y Banco BCI (Tarjeta de Crédito y Cuenta Corriente) y archivos CSV para el resto de bancos chilenos (con guía rápida integrada), omitiendo pagos de tarjeta, traspasos propios y duplicados. El soporte de PDF nativo para otros bancos está en desarrollo y se incluirá próximamente.</p>
+          <p>Soporta PDF nativo para Banco Itaú, Banco BCI y Banco de Chile (Tarjeta de Crédito y Cuenta Corriente) y archivos CSV para el resto de bancos chilenos (con guía rápida integrada), omitiendo pagos de tarjeta, traspasos propios y duplicados. El soporte de PDF nativo para otros bancos está en desarrollo y se incluirá próximamente.</p>
         </div>
         <div class="feature">
           <h3>Liquidación multi-hogar (hasta 11 integrantes)</h3>
-          <p>Calcula automáticamente cuánto pagó cada persona, cuánto le corresponde (partes iguales, porcentaje o individual) y qué transferencias saldan el mes. Cambia entre varias casas en un toque.</p>
+          <p>Calcula automáticamente cuánto pagó cada persona, cuánto le corresponde (partes iguales, porcentaje o individual) y qué transferencias saldan el mes, cuadrando exacto al peso (sin diferencias de $1 por redondeo). Cambia entre varias casas en un toque.</p>
+        </div>
+        <div class="feature">
+          <h3>Dividir cuenta desde la boleta</h3>
+          <p>¿Salieron a comer o hicieron una compra grande? Escanea la boleta (foto, galería o PDF) o ingresa los ítems a mano, reparte en partes iguales o por ítem con propina y descuentos, y comparte el cobro listo para WhatsApp. Todo se procesa en tu teléfono.</p>
         </div>
         <div class="feature">
           <h3>Presupuesto y evolución de 12 meses</h3>
@@ -113,8 +117,8 @@
           <p>Mantén tu planilla liviana con el paso de los años moviendo períodos cerrados a pestañas <code>Historico_YYYY</code> dentro de tu propio Google Sheets, validando antes saldos en $0 e <code>ID_UUID</code>.</p>
         </div>
         <div class="feature">
-          <h3>Modo offline-first + Widget + Material You</h3>
-          <p>Registra gastos incluso sin señal (en el metro o supermercado) y sincroniza automáticamente al volver internet. Incluye widget de inicio, atajos rápidos (como <em>Pegar compra</em>), CLP/USD automático y colores dinámicos.</p>
+          <h3>Modo offline-first + Widget + 10 paletas de color</h3>
+          <p>Registra gastos incluso sin señal (en el metro o supermercado) y sincroniza automáticamente al volver internet. Incluye widget de inicio, atajos rápidos (como <em>Pegar compra</em>), CLP/USD automático, Material You y 10 paletas de color a elección en modo claro u oscuro.</p>
         </div>
       </div>
 
@@ -165,7 +169,7 @@
         <details class="faq-item">
           <summary>¿Qué estadísticas o analítica recopila la app?</summary>
           <p>
-            Usamos <strong>Firebase Analytics</strong> con identificación publicitaria desactivada (sin <code>AD_ID</code> ni rastreo de anuncios) para registrar únicamente <strong>7 eventos anónimos de navegación</strong>: saber cuántos usuarios completan el recorrido de bienvenida, pasan del modo de ejemplo a conectar su Google Sheets o abren la guía CSV. <strong>Nunca</strong> se envían montos, comercios, correos ni IDs de planillas, y puedes desactivarlo cuando quieras desde <em>Ajustes → Estadísticas anónimas de uso</em>.
+            De forma <strong>opcional y desactivada por defecto (opt-in)</strong>, solo si la activas en la bienvenida o en <em>Ajustes → Estadísticas anónimas de uso</em>. Usamos <strong>Firebase Analytics</strong> con identificación publicitaria desactivada (sin <code>AD_ID</code> ni rastreo de anuncios) para registrar únicamente <strong>7 eventos anónimos de navegación</strong>: saber cuántos usuarios completan el recorrido de bienvenida, pasan del modo de ejemplo a conectar su Google Sheets o abren la guía CSV. <strong>Nunca</strong> se envían montos, comercios, correos ni IDs de planillas, y si la desactivas la app detiene la recopilación y borra los datos locales de analítica.
           </p>
         </details>
       </div>
@@ -184,7 +188,7 @@
     </main>
 
     <footer>
-      <span>CuadraCasa · v2.3.2</span>
+      <span>CuadraCasa · v2.6.3</span>
       <nav aria-label="Enlaces legales">
         <a href="https://github.com/Dolcuru/CuadraCasa/releases" target="_blank" rel="noopener noreferrer">Versiones</a>
         <a href="privacidad.html">Política de Privacidad</a>

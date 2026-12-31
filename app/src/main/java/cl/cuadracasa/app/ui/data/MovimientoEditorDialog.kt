@@ -116,7 +116,7 @@ internal fun MovimientoEditorDialog(
             val pct = parsed.entries
                 .firstOrNull { it.key.equals(member.email, ignoreCase = true) }
                 ?.value
-            member.email to (pct?.let { String.format(Locale.US, "%.2f", it) } ?: "")
+            member.email to pct?.let { String.format(Locale.US, "%.2f", it) }.orEmpty()
         }
     }
     val initialReceptorEmail = remember(initial.idUuid, effectiveMembers) {

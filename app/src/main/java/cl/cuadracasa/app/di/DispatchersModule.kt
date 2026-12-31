@@ -23,6 +23,7 @@ annotation class DefaultDispatcher
 @Retention(AnnotationRetention.BINARY)
 annotation class ApplicationScope
 
+@Suppress("InjectDispatcher")
 @Module
 @InstallIn(SingletonComponent::class)
 object DispatchersModule {

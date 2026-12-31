@@ -53,6 +53,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -619,14 +620,9 @@ internal fun DividirCuentaContent(
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                        val stackBottomBar = LocalDensity.current.fontScale >= 1.35f
+                        val totalBlock: @Composable (Modifier) -> Unit = { mod ->
+                            Column(modifier = mod) {
                                 Text(
                                     text = stringResource(R.string.common_total),
                                     style = MaterialTheme.typography.labelMedium,
@@ -658,45 +654,81 @@ internal fun DividirCuentaContent(
                                     )
                                 }
                             }
-                            if (uiState.currentStep == DividirCuentaStep.REPARTO) {
-                                OutlinedButton(
-                                    onClick = { onSelectStep(DividirCuentaStep.BOLETA) },
-                                    shape = MaterialTheme.shapes.medium,
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                ) {
-                                    Text(stringResource(R.string.split_back_action))
-                                }
+                        }
+                        val backButton: @Composable (Modifier) -> Unit = { mod ->
+                            OutlinedButton(
+                                onClick = { onSelectStep(DividirCuentaStep.BOLETA) },
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = mod.heightIn(min = 48.dp)
+                            ) {
+                                Text(stringResource(R.string.split_back_action))
                             }
-                            val nextEnabled = when (uiState.currentStep) {
-                                DividirCuentaStep.BOLETA -> uiState.canAdvanceFromBoleta
-                                DividirCuentaStep.REPARTO -> uiState.canAdvanceFromReparto
-                                DividirCuentaStep.COBRO -> false
-                            }
-                            val nextStep = when (uiState.currentStep) {
-                                DividirCuentaStep.BOLETA -> DividirCuentaStep.REPARTO
-                                DividirCuentaStep.REPARTO -> DividirCuentaStep.COBRO
-                                DividirCuentaStep.COBRO -> DividirCuentaStep.COBRO
-                            }
-                            val nextLabel = when (uiState.currentStep) {
-                                DividirCuentaStep.BOLETA ->
-                                    stringResource(R.string.split_next_to_assign)
+                        }
+                        val nextEnabled = when (uiState.currentStep) {
+                            DividirCuentaStep.BOLETA -> uiState.canAdvanceFromBoleta
+                            DividirCuentaStep.REPARTO -> uiState.canAdvanceFromReparto
+                            DividirCuentaStep.COBRO -> false
+                        }
+                        val nextStep = when (uiState.currentStep) {
+                            DividirCuentaStep.BOLETA -> DividirCuentaStep.REPARTO
+                            DividirCuentaStep.REPARTO -> DividirCuentaStep.COBRO
+                            DividirCuentaStep.COBRO -> DividirCuentaStep.COBRO
+                        }
+                        val nextLabel = when (uiState.currentStep) {
+                            DividirCuentaStep.BOLETA ->
+                                stringResource(R.string.split_next_to_assign)
 
-                                DividirCuentaStep.REPARTO ->
-                                    stringResource(R.string.split_next_to_summary)
+                            DividirCuentaStep.REPARTO ->
+                                stringResource(R.string.split_next_to_summary)
 
-                                DividirCuentaStep.COBRO -> ""
-                            }
+                            DividirCuentaStep.COBRO -> ""
+                        }
+                        val nextButton: @Composable (Modifier) -> Unit = { mod ->
                             Button(
                                 onClick = { onSelectStep(nextStep) },
                                 enabled = nextEnabled,
                                 shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.heightIn(min = 48.dp)
+                                modifier = mod.heightIn(min = 48.dp)
                             ) {
                                 Text(
                                     text = nextLabel,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            }
+                        }
+                        if (stackBottomBar) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                totalBlock(Modifier.fillMaxWidth())
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (uiState.currentStep == DividirCuentaStep.REPARTO) {
+                                        backButton(Modifier.weight(1f))
+                                    }
+                                    nextButton(Modifier.weight(1f))
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                totalBlock(Modifier.weight(1f))
+                                if (uiState.currentStep == DividirCuentaStep.REPARTO) {
+                                    backButton(Modifier)
+                                }
+                                nextButton(Modifier)
                             }
                         }
                     }

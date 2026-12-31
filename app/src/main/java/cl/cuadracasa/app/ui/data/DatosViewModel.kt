@@ -23,6 +23,7 @@ import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.balances.MovimientoFilter
+import cl.cuadracasa.app.ui.balances.displayNameFromMap
 import cl.cuadracasa.app.ui.common.RefreshGate
 import cl.cuadracasa.app.ui.common.buildTransferRecipientNamesMap
 import cl.cuadracasa.app.ui.common.formatUserFacingError
@@ -203,10 +204,8 @@ data class DatosUiState(
     val filteredIngresosClp: Long = 0L,
     val filteredTransferenciasClp: Long = 0L
 ) {
-    fun displayNameFor(emailOrLabel: String): String {
-        val key = emailOrLabel.trim().lowercase(Locale.ROOT)
-        return memberNamesByEmail[key]?.takeIf { it.isNotBlank() } ?: emailOrLabel
-    }
+    fun displayNameFor(emailOrLabel: String): String =
+        displayNameFromMap(memberNamesByEmail, emailOrLabel)
 
     fun recipientDisplayNameFor(movimiento: Movimiento): String? {
         if (movimiento.tipoMovimiento != TipoMovimiento.TRANSFERENCIA) return null
@@ -256,10 +255,8 @@ private fun prepareDatosBase(
     val memberNamesByEmail = remote.integrantes.associate {
         it.email.trim().lowercase(Locale.ROOT) to it.displayName
     }
-    fun displayNameFor(emailOrLabel: String): String {
-        val key = emailOrLabel.trim().lowercase(Locale.ROOT)
-        return memberNamesByEmail[key]?.takeIf { it.isNotBlank() } ?: emailOrLabel
-    }
+    fun displayNameFor(emailOrLabel: String): String =
+        displayNameFromMap(memberNamesByEmail, emailOrLabel)
     val syncedUuidSet = HashSet<String>(remote.syncedMovimientos.size)
     remote.syncedMovimientos.forEach { mov ->
         val key = mov.idUuid.trim().lowercase(Locale.ROOT)
@@ -446,7 +443,7 @@ class DatosViewModel @Inject constructor(
     private val syncScheduler: SyncScheduler,
     private val csvExportRepository: CsvExportRepository,
     private val reauthCoordinator: ReauthCoordinator,
-    @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher =
+    @DefaultDispatcher defaultDispatcher: CoroutineDispatcher =
         Dispatchers.Default
 ) : ViewModel() {
 
@@ -744,10 +741,12 @@ class DatosViewModel @Inject constructor(
             }
             remoteState.update { it.copy(isSaving = true, errorMessage = null) }
             try {
-                sheetsRepository.updateMovimiento(spreadsheetId, updated)
+                val reloaded = sheetsRepository.withWriteLock {
+                    sheetsRepository.updateMovimiento(spreadsheetId, updated)
+                    sheetsRepository.getMovimientos(spreadsheetId)
+                        .sortedByDescending { it.fecha }
+                }
                 syncScheduler.enqueueSync()
-                val reloaded = sheetsRepository.getMovimientos(spreadsheetId)
-                    .sortedByDescending { it.fecha }
                 refreshGate.markLoaded(
                     configVersion = householdConfigRepository.configVersion,
                     dataVersion = sheetsRepository.dataVersion
@@ -790,7 +789,9 @@ class DatosViewModel @Inject constructor(
             }
             remoteState.update { it.copy(isSaving = true, errorMessage = null) }
             try {
-                sheetsRepository.deleteMovimiento(spreadsheetId, movimiento.idUuid)
+                sheetsRepository.withWriteLock {
+                    sheetsRepository.deleteMovimiento(spreadsheetId, movimiento.idUuid)
+                }
                 syncScheduler.enqueueSync()
                 refreshGate.markLoaded(
                     configVersion = householdConfigRepository.configVersion,

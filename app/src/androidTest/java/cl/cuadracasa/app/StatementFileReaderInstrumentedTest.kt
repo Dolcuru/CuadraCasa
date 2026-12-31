@@ -115,4 +115,76 @@ class StatementFileReaderInstrumentedTest {
             csvFile.delete()
         }
     }
+
+    @Test
+    fun pdfStatementWithoutExtension_streamsViaMagicHeaderAndCleansTempFile() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        PDFBoxResourceLoader.init(context.applicationContext)
+
+        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val pdfFile = File(exportsDir, "cartola_sin_extension")
+        try {
+            PDDocument().use { doc ->
+                val page = PDPage()
+                doc.addPage(page)
+                PDPageContentStream(doc, page).use { cs ->
+                    cs.beginText()
+                    cs.setFont(PDType1Font.HELVETICA, 10f)
+                    cs.newLineAtOffset(24f, 740f)
+                    cs.showText("Cartola stream magic header test")
+                    cs.endText()
+                }
+                doc.save(pdfFile)
+            }
+
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                pdfFile
+            )
+            val result = StatementFileReader(context).read(uri)
+
+            assertTrue(result.text.contains("Cartola stream magic header test"))
+            val statementsDir = File(context.cacheDir, StatementFileReader.STATEMENTS_CACHE_DIR)
+            val leftover = statementsDir.listFiles { file ->
+                file.name.startsWith("statement_") && file.name.endsWith(".pdf")
+            }.orEmpty()
+            assertEquals(0, leftover.size)
+
+            // Verifica que clearStatementsCache elimine temporales huérfanos
+            statementsDir.mkdirs()
+            val orphan = File(statementsDir, "orphan.pdf").apply { writeText("stale") }
+            StatementFileReader.clearStatementsCache(context)
+            assertEquals(false, orphan.exists())
+        } finally {
+            pdfFile.delete()
+        }
+    }
+
+    @Test
+    fun csvStatement_over5MbLimit_throwsCleanError() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val bigCsv = File(exportsDir, "huge_statement.csv")
+        try {
+            bigCsv.outputStream().use { out ->
+                val chunk = ByteArray(64 * 1024) { 'a'.code.toByte() }
+                repeat(82) { out.write(chunk) } // ~5.1 MB > 5 MB limit
+            }
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                bigCsv
+            )
+            var thrownMessage: String? = null
+            try {
+                StatementFileReader(context).read(uri)
+            } catch (e: IllegalStateException) {
+                thrownMessage = e.message
+            }
+            assertTrue(thrownMessage?.contains("5 MB") == true)
+        } finally {
+            bigCsv.delete()
+        }
+    }
 }

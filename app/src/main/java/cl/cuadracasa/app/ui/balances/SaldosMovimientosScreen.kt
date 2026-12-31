@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -72,6 +73,7 @@ import cl.cuadracasa.app.domain.model.TransferenciaSugerida
 import cl.cuadracasa.app.ui.components.CenteredLoadingState
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.MovimientoCard
+import cl.cuadracasa.app.ui.summary.formatSignedClp
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
 import cl.cuadracasa.app.ui.theme.semanticColors
@@ -343,7 +345,9 @@ fun SaldosMovimientosScreen(
                                     SaldosSection.MOVIMIENTOS -> Unit
                                 }
                             }
-                            item { Spacer(modifier = Modifier.height(16.dp)) }
+                            item(key = "saldos_settlement_spacer", contentType = "spacer") {
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
                         }
                     }
                     val movementsPane: @Composable (Modifier) -> Unit = { mod ->
@@ -358,7 +362,9 @@ fun SaldosMovimientosScreen(
                                 onFilterSelected = viewModel::onFilterSelected,
                                 onNavigateToRegistrar = onNavigateToRegistrar
                             )
-                            item { Spacer(modifier = Modifier.height(16.dp)) }
+                            item(key = "saldos_movements_spacer", contentType = "spacer") {
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
                         }
                     }
 
@@ -412,7 +418,9 @@ fun SaldosMovimientosScreen(
                             )
                         }
                     }
-                    item { Spacer(modifier = Modifier.height(16.dp)) }
+                    item(key = "saldos_bottom_spacer", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
                 }
             }
         }
@@ -424,7 +432,7 @@ private fun LazyListScope.saldosHeaderItems(
     onShareSettlement: () -> Unit,
     onRequestEqualSplitConfirm: () -> Unit
 ) {
-    item {
+    item(key = "saldos_header", contentType = "header") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -457,11 +465,13 @@ private fun LazyListScope.saldosHeaderItems(
     }
 
     uiState.errorMessage?.let { error ->
-        item { ErrorBannerCard(message = error) }
+        item(key = "saldos_error", contentType = "error_banner") {
+            ErrorBannerCard(message = error)
+        }
     }
 
     if (uiState.missingEqualSplitCount > 0) {
-        item {
+        item(key = "saldos_missing_equal_split", contentType = "warning_card") {
             val titleText = pluralStringResource(
                 R.plurals.saldos_missing_equal_split_title,
                 uiState.missingEqualSplitCount,
@@ -566,17 +576,12 @@ private fun LazyListScope.transferenciasSectionItems(
                         )
                     }
                 } else {
+                    val stackTransfers = LocalDensity.current.fontScale >= 1.35f
                     uiState.liquidacion.transferencias.forEach { t ->
                         val isPending = uiState.isPendingSettlement(t)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        val transferInfo: @Composable (Modifier) -> Unit = { mod ->
                             Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .semantics(mergeDescendants = true) {},
+                                modifier = mod.semantics(mergeDescendants = true) {},
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Row(
@@ -610,6 +615,8 @@ private fun LazyListScope.transferenciasSectionItems(
                                     style = MaterialTheme.typography.titleMedium
                                 )
                             }
+                        }
+                        val settleButton: @Composable (Modifier) -> Unit = { mod ->
                             FilledTonalButton(
                                 onClick = { onSettleSingle(t) },
                                 enabled = !uiState.isSettling && !isPending,
@@ -619,7 +626,7 @@ private fun LazyListScope.transferenciasSectionItems(
                                 ),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                 shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.heightIn(min = 48.dp)
+                                modifier = mod.heightIn(min = 48.dp)
                             ) {
                                 Text(
                                     stringResource(
@@ -630,6 +637,24 @@ private fun LazyListScope.transferenciasSectionItems(
                                         }
                                     )
                                 )
+                            }
+                        }
+                        if (stackTransfers) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                transferInfo(Modifier.fillMaxWidth())
+                                settleButton(Modifier.fillMaxWidth())
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                transferInfo(Modifier.weight(1f))
+                                settleButton(Modifier)
                             }
                         }
                     }
@@ -698,6 +723,15 @@ private fun LazyListScope.saldosIntegrantesSectionItems(
                             saldo.saldoNetoClp < 0L -> semanticColors.negative
                             else -> MaterialTheme.colorScheme.onSurface
                         }
+                        val saldoTag = when {
+                            saldo.saldoNetoClp > 0L ->
+                                stringResource(R.string.demo_saldos_tag_positive)
+
+                            saldo.saldoNetoClp < 0L ->
+                                stringResource(R.string.demo_saldos_tag_negative)
+
+                            else -> stringResource(R.string.demo_saldos_tag_even)
+                        }
                         val memberName = uiState.displayNameFor(saldo.integrante)
                         Column(
                             modifier = Modifier
@@ -727,9 +761,15 @@ private fun LazyListScope.saldosIntegrantesSectionItems(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = ValidationUtils.formatClp(saldo.saldoNetoClp),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = saldoColor
+                                    text = stringResource(
+                                        R.string.demo_saldos_tag_amount,
+                                        saldoTag,
+                                        formatSignedClp(saldo.saldoNetoClp)
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = saldoColor,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -776,7 +816,7 @@ private fun LazyListScope.movementsSectionItems(
     onFilterSelected: (MovimientoFilter) -> Unit,
     onNavigateToRegistrar: () -> Unit
 ) {
-    item {
+    item(key = "saldos_movements_header", contentType = "movements_header") {
         if (showLeadingDivider) {
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
         }

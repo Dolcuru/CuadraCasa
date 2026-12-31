@@ -24,6 +24,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class PresupuestoLoadResult(
@@ -50,6 +52,13 @@ class SheetsRepository @Inject constructor(
     private val upgradedPresupuestoSheets: MutableSet<String> =
         Collections.synchronizedSet(HashSet())
     private val spreadsheetArgSeparators = ConcurrentHashMap<String, String>()
+    private val writeMutex = Mutex()
+
+    /**
+     * Serializa flujos compuestos de lectura-escritura-liquidación entre el Worker y la UI
+     * para evitar sobrescrituras obsoletas de `Liquidacion`. Nunca adquirir dentro de CRUD internos.
+     */
+    suspend fun <T> withWriteLock(block: suspend () -> T): T = writeMutex.withLock { block() }
 
     private fun bumpDataVersion() {
         _dataVersion.incrementAndGet()

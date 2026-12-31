@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "CuadraCasa"
 include(":app")
+include(":baselineprofile")

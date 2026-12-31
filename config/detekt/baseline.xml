@@ -1,0 +1,309 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:ArchiveHistorySheet.kt:showConfirmDialog &amp;&amp; activePlan != null &amp;&amp; activePlan.canArchive &amp;&amp; !state.isArchiving</ID>
+    <ID>ComplexCondition:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$next.isBlank() || ROW_DATE_START_REGEX.matches(next) || isTableEndLine(nextUpper) || isTableStartLine(nextUpper) || isTableSubHeader(nextUpper)</ID>
+    <ID>ComplexCondition:BciStatementParser.kt:BciStatementParser$next.isBlank() || DATE_START_REGEX.matches(next) || isSectionEndLine(nextUpper) || isRepeatedHeaderOrFooter(next, nextUpper)</ID>
+    <ID>ComplexCondition:CsvStatementParser.kt:CsvStatementParser$dateCol &lt; 0 || descCol &lt; 0 || (cargoCol &lt; 0 &amp;&amp; abonoCol &lt; 0 &amp;&amp; montoCol &lt; 0)</ID>
+    <ID>ComplexCondition:GoogleAuthManager.kt:GoogleAuthManager.Companion$clean.contains("http://", ignoreCase = true) || clean.contains("https://", ignoreCase = true) || clean.contains("bearer ", ignoreCase = true) || clean.contains('@') || clean.length &gt; 140</ID>
+    <ID>ComplexCondition:MainTopBar.kt:!showHouseChip &amp;&amp; !isDrawerRoute &amp;&amp; !showCopyBudgetChip &amp;&amp; !showSyncChip &amp;&amp; !showBalanceChip &amp;&amp; !showUsdChip</ID>
+    <ID>ComplexCondition:ReceiptItemsParser.kt:ReceiptItemsParser$unitVal != null &amp;&amp; unitVal &gt; 0L &amp;&amp; (unitVal == priceClp || unitVal * quantity == priceClp)</ID>
+    <ID>ComplexCondition:ReceiptTextParser.kt:ReceiptTextParser$moneda == Moneda.CLP &amp;&amp; !allowBareSmall &amp;&amp; currencyToken.isEmpty() &amp;&amp; parsed &lt; 50.0</ID>
+    <ID>ComplexCondition:ResumenViewModel.kt:ResumenViewModel$!userPickedPeriod &amp;&amp; periodSelection.value.selectedYear == null &amp;&amp; latestActive != null &amp;&amp; latestActive != currentMonth</ID>
+    <ID>CyclomaticComplexMethod:AppearanceSection.kt:@Composable internal fun AppearanceAndThemeCard</ID>
+    <ID>CyclomaticComplexMethod:ArchiveHistoryCoordinator.kt:ArchiveHistoryCoordinator$fun open</ID>
+    <ID>CyclomaticComplexMethod:ArchiveHistoryPlanner.kt:ArchiveHistoryPlanner$fun plan: ArchivePlan</ID>
+    <ID>CyclomaticComplexMethod:ArchiveHistoryPlanner.kt:ArchiveHistoryPlanner$private fun findDefaultCutoffYear: Int?</ID>
+    <ID>CyclomaticComplexMethod:BalancePersonalScreen.kt:@Composable fun BalancePersonalScreen</ID>
+    <ID>CyclomaticComplexMethod:BalancePersonalScreen.kt:@Composable private fun BankFlowKpiSection</ID>
+    <ID>CyclomaticComplexMethod:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$private fun extractTableLines: List&lt;String&gt;</ID>
+    <ID>CyclomaticComplexMethod:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$private fun guessSignFromDescription: SignGuess</ID>
+    <ID>CyclomaticComplexMethod:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$private fun looksLikeCartola: Boolean</ID>
+    <ID>CyclomaticComplexMethod:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$private fun looksLikeCreditCard: Boolean</ID>
+    <ID>CyclomaticComplexMethod:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$private fun parseCartola: StatementParseResult</ID>
+    <ID>CyclomaticComplexMethod:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$private fun resolveGroupSigns: List&lt;TipoMovimiento&gt;</ID>
+    <ID>CyclomaticComplexMethod:BankNotificationParser.kt:BankNotificationParser$private fun detectBankFromText: SupportedBank?</ID>
+    <ID>CyclomaticComplexMethod:BankNotificationParser.kt:BankNotificationParser$private fun parseInternal: ParsedBankNotification?</ID>
+    <ID>CyclomaticComplexMethod:BciStatementParser.kt:BciStatementParser$override fun supports: Boolean</ID>
+    <ID>CyclomaticComplexMethod:BciStatementParser.kt:BciStatementParser$private fun extractLogicalRows: List&lt;String&gt;</ID>
+    <ID>CyclomaticComplexMethod:BciStatementParser.kt:BciStatementParser$private fun parseCartola: StatementParseResult</ID>
+    <ID>CyclomaticComplexMethod:BillSplitCalculator.kt:BillSplitCalculator$fun buildRegistrarPrefill: BillSplitExpensePrefill?</ID>
+    <ID>CyclomaticComplexMethod:BillSplitCalculator.kt:BillSplitCalculator$fun calculate: BillSplitCalculation</ID>
+    <ID>CyclomaticComplexMethod:BillSplitRepository.kt:BillSplitRepository.Companion$internal fun deserializeDraft: BillSplitDraft?</ID>
+    <ID>CyclomaticComplexMethod:BillSplitShareFormatter.kt:BillSplitShareFormatter$fun formatForSharing: String</ID>
+    <ID>CyclomaticComplexMethod:CategoriasScreen.kt:@Composable fun CategoriasScreen</ID>
+    <ID>CyclomaticComplexMethod:CmfCreditCardParser.kt:CmfCreditCardParser$fun parse: StatementParseResult</ID>
+    <ID>CyclomaticComplexMethod:ConfiguracionDialogs.kt:@Composable internal fun LinkHouseholdDialog</ID>
+    <ID>CyclomaticComplexMethod:ConfiguracionScreen.kt:@Composable fun ConfiguracionScreen</ID>
+    <ID>CyclomaticComplexMethod:ConfiguracionViewModel.kt:ConfiguracionViewModel$fun linkNewHousehold</ID>
+    <ID>CyclomaticComplexMethod:CreateSpreadsheetScreen.kt:@Composable fun CreateSpreadsheetScreen</ID>
+    <ID>CyclomaticComplexMethod:CsvStatementParser.kt:CsvStatementParser$private fun detectDelimiter: Char</ID>
+    <ID>CyclomaticComplexMethod:CsvStatementParser.kt:CsvStatementParser$private fun parseGenericBankCsv: StatementParseResult</ID>
+    <ID>CyclomaticComplexMethod:CuadraCasaNavHost.kt:@Composable fun CuadraCasaAppRoot</ID>
+    <ID>CyclomaticComplexMethod:CuadraCasaNavHost.kt:@Composable private fun MainTabsScaffold</ID>
+    <ID>CyclomaticComplexMethod:DatosScreen.kt:@Composable fun DatosScreen</ID>
+    <ID>CyclomaticComplexMethod:DatosScreen.kt:@Composable private fun DatosFilterControls</ID>
+    <ID>CyclomaticComplexMethod:DatosViewModel.kt:private fun applyDatosFilters: List&lt;Movimiento&gt;</ID>
+    <ID>CyclomaticComplexMethod:DividirCuentaBoletaStep.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun BoletaStepContent</ID>
+    <ID>CyclomaticComplexMethod:DividirCuentaCobroStep.kt:@Composable internal fun CobroStepContent</ID>
+    <ID>CyclomaticComplexMethod:DividirCuentaRepartoStep.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun RepartoStepContent</ID>
+    <ID>CyclomaticComplexMethod:DividirCuentaScreen.kt:@Composable internal fun DividirCuentaContent</ID>
+    <ID>CyclomaticComplexMethod:DividirCuentaScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun DividirCuentaScreen</ID>
+    <ID>CyclomaticComplexMethod:DividirCuentaViewModel.kt:DividirCuentaViewModel$fun scanReceiptImage</ID>
+    <ID>CyclomaticComplexMethod:ImportarCartolaScreen.kt:@Composable fun ImportarCartolaScreen</ID>
+    <ID>CyclomaticComplexMethod:ItauStatementParser.kt:ItauStatementParser$override fun supports: Boolean</ID>
+    <ID>CyclomaticComplexMethod:ItauStatementParser.kt:ItauStatementParser$private fun parseCartola: StatementParseResult</ID>
+    <ID>CyclomaticComplexMethod:LiquidacionCalculator.kt:LiquidacionCalculator$fun calcular: LiquidacionData</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$override fun onCreate</ID>
+    <ID>CyclomaticComplexMethod:MainTopBar.kt:@Composable fun MainTopBarSection</ID>
+    <ID>CyclomaticComplexMethod:MainTopBar.kt:@Composable private fun SmartUtilityStrip</ID>
+    <ID>CyclomaticComplexMethod:MovimientoCard.kt:@Composable fun MovimientoCard</ID>
+    <ID>CyclomaticComplexMethod:MovimientoEditorDialog.kt:@Composable internal fun MovimientoEditorDialog</ID>
+    <ID>CyclomaticComplexMethod:NuevoGastoScreen.kt:@Composable fun NuevoGastoScreen</ID>
+    <ID>CyclomaticComplexMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$fun loadMembers</ID>
+    <ID>CyclomaticComplexMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$fun onMonedaSelected</ID>
+    <ID>CyclomaticComplexMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$fun registerAllBankSuggestions</ID>
+    <ID>CyclomaticComplexMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$private fun applyDuplicateMovimiento</ID>
+    <ID>CyclomaticComplexMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$private fun guardarGastoInternal</ID>
+    <ID>CyclomaticComplexMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$private fun guardarTransferencia</ID>
+    <ID>CyclomaticComplexMethod:PersonalBalanceCalculator.kt:PersonalBalanceCalculator$fun calcular: PersonalBalanceData</ID>
+    <ID>CyclomaticComplexMethod:PersonalBalanceCalculator.kt:PersonalBalanceCalculator$private fun computeRealSpend: RealSpendResult</ID>
+    <ID>CyclomaticComplexMethod:PresupuestoScreen.kt:@Composable fun PresupuestoScreen</ID>
+    <ID>CyclomaticComplexMethod:PresupuestoScreen.kt:private fun LazyListScope.presupuestoSummaryCardItem</ID>
+    <ID>CyclomaticComplexMethod:ReceiptImageAnalyzer.kt:ReceiptImageAnalyzer$private suspend fun &lt;T&gt; withExtractedPdf: T?</ID>
+    <ID>CyclomaticComplexMethod:ReceiptImageAnalyzer.kt:ReceiptImageAnalyzer$suspend fun copySharedImageToTempFile: Uri?</ID>
+    <ID>CyclomaticComplexMethod:ReceiptItemsParser.kt:ReceiptItemsParser$fun parseGeminiItemsJson: ParsedReceiptDetailed?</ID>
+    <ID>CyclomaticComplexMethod:ReceiptItemsParser.kt:ReceiptItemsParser$fun parseOcrItemsText: ParsedReceiptDetailed?</ID>
+    <ID>CyclomaticComplexMethod:ReceiptItemsParser.kt:ReceiptItemsParser$private fun parseItemLine: ParsedReceiptItem?</ID>
+    <ID>CyclomaticComplexMethod:ReceiptTextParser.kt:ReceiptTextParser$fun parseGeminiJson: ParsedReceipt?</ID>
+    <ID>CyclomaticComplexMethod:ReceiptTextParser.kt:ReceiptTextParser$internal fun parseAmountValue: Double?</ID>
+    <ID>CyclomaticComplexMethod:ReceiptTextParser.kt:ReceiptTextParser$private fun extractAmountsFromLine: List&lt;Pair&lt;Double, Moneda&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:ReceiptTextParser.kt:ReceiptTextParser$private fun extractMerchantName: String</ID>
+    <ID>CyclomaticComplexMethod:ReceiptTextParser.kt:ReceiptTextParser$private fun extractTotalAmount: AmountCandidate?</ID>
+    <ID>CyclomaticComplexMethod:RecurringExpensesSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable private fun RecurringExpenseEditorDialog</ID>
+    <ID>CyclomaticComplexMethod:RepartoCalculator.kt:RepartoCalculator$fun distribuirMovimientoClp: Map&lt;String, Long&gt;</ID>
+    <ID>CyclomaticComplexMethod:ResumenCalculator.kt:ResumenCalculator$fun calcular: ResumenFamiliarData</ID>
+    <ID>CyclomaticComplexMethod:ResumenScreen.kt:@Composable fun ResumenScreen</ID>
+    <ID>CyclomaticComplexMethod:ResumenScreen.kt:@Composable internal fun CurrentMonthKpiSection</ID>
+    <ID>CyclomaticComplexMethod:ResumenViewModel.kt:ResumenViewModel$private fun refreshInternal</ID>
+    <ID>CyclomaticComplexMethod:SaldosMovimientosScreen.kt:@Composable fun SaldosMovimientosScreen</ID>
+    <ID>CyclomaticComplexMethod:SaldosMovimientosViewModel.kt:SaldosMovimientosViewModel$private fun refreshInternal</ID>
+    <ID>CyclomaticComplexMethod:StatementCategorizer.kt:StatementCategorizer$fun categorize: String</ID>
+    <ID>CyclomaticComplexMethod:StatementCategorizer.kt:StatementCategorizer$fun exclusionReasonForCartola: String?</ID>
+    <ID>CyclomaticComplexMethod:StatementCategorizer.kt:StatementCategorizer$private fun isSelfTransfer: Boolean</ID>
+    <ID>CyclomaticComplexMethod:SyncMovimientosWorker.kt:SyncMovimientosWorker$override suspend fun doWork: Result</ID>
+    <ID>InjectDispatcher:ConfiguracionScreen.kt:IO</ID>
+    <ID>InjectDispatcher:CuadraCasaWidget.kt:CuadraCasaWidget$IO</ID>
+    <ID>InjectDispatcher:DividirCuentaScreen.kt:IO</ID>
+    <ID>InjectDispatcher:NuevoGastoScreen.kt:IO</ID>
+    <ID>InjectDispatcher:Theme.kt:IO</ID>
+    <ID>LargeClass:BancoDeChileStatementParser.kt:BancoDeChileStatementParser : BankStatementParser</ID>
+    <ID>LargeClass:ConfiguracionViewModel.kt:ConfiguracionViewModel : ViewModel</ID>
+    <ID>LargeClass:DividirCuentaViewModel.kt:DividirCuentaViewModel : ViewModel</ID>
+    <ID>LargeClass:NuevoGastoViewModel.kt:NuevoGastoViewModel : ViewModel</ID>
+    <ID>LargeClass:SheetsRepository.kt:SheetsRepository</ID>
+    <ID>LongMethod:ArchiveHistoryCoordinator.kt:ArchiveHistoryCoordinator$fun confirmArchive</ID>
+    <ID>LongMethod:ArchiveHistoryCoordinator.kt:ArchiveHistoryCoordinator$fun open</ID>
+    <ID>LongMethod:ArchiveHistoryPlanner.kt:ArchiveHistoryPlanner$fun plan: ArchivePlan</ID>
+    <ID>LongMethod:AuthOnboardingViewModel.kt:AuthOnboardingViewModel$fun createSpreadsheet</ID>
+    <ID>LongMethod:AuthOnboardingViewModel.kt:AuthOnboardingViewModel$fun linkSpreadsheetById</ID>
+    <ID>LongMethod:AuthOnboardingViewModel.kt:AuthOnboardingViewModel$private fun resetLocalSession</ID>
+    <ID>LongMethod:BalancePersonalViewModel.kt:BalancePersonalViewModel$private fun refreshInternal</ID>
+    <ID>LongMethod:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$private fun parseCartola: StatementParseResult</ID>
+    <ID>LongMethod:BciStatementParser.kt:BciStatementParser$private fun parseCartola: StatementParseResult</ID>
+    <ID>LongMethod:BillSplitCalculator.kt:BillSplitCalculator$fun buildRegistrarPrefill: BillSplitExpensePrefill?</ID>
+    <ID>LongMethod:BillSplitCalculator.kt:BillSplitCalculator$fun calculate: BillSplitCalculation</ID>
+    <ID>LongMethod:BillSplitRepository.kt:BillSplitRepository.Companion$internal fun deserializeDraft: BillSplitDraft?</ID>
+    <ID>LongMethod:BillSplitShareFormatter.kt:BillSplitShareFormatter$fun formatForSharing: String</ID>
+    <ID>LongMethod:CategoriasViewModel.kt:CategoriasViewModel$fun addCategory</ID>
+    <ID>LongMethod:CategoriasViewModel.kt:CategoriasViewModel$fun renameCategory</ID>
+    <ID>LongMethod:CmfCreditCardParser.kt:CmfCreditCardParser$fun parse: StatementParseResult</ID>
+    <ID>LongMethod:ConfiguracionViewModel.kt:ConfiguracionViewModel$fun addMember</ID>
+    <ID>LongMethod:ConfiguracionViewModel.kt:ConfiguracionViewModel$fun createNewHousehold</ID>
+    <ID>LongMethod:ConfiguracionViewModel.kt:ConfiguracionViewModel$fun linkNewHousehold</ID>
+    <ID>LongMethod:ConfiguracionViewModel.kt:ConfiguracionViewModel$fun switchHousehold</ID>
+    <ID>LongMethod:ConfiguracionViewModel.kt:ConfiguracionViewModel$private fun saveMembersMutation</ID>
+    <ID>LongMethod:CsvStatementParser.kt:CsvStatementParser$private fun parseGenericBankCsv: StatementParseResult</ID>
+    <ID>LongMethod:DatosViewModel.kt:DatosViewModel$private fun refreshInternal</ID>
+    <ID>LongMethod:DatosViewModel.kt:private fun computeDatosUiState: DatosUiState</ID>
+    <ID>LongMethod:DemoHouseholdData.kt:DemoHouseholdData$fun create: DemoSnapshot</ID>
+    <ID>LongMethod:DividirCuentaViewModel.kt:DividirCuentaViewModel$fun scanReceiptImage</ID>
+    <ID>LongMethod:HouseholdConfigRepository.kt:HouseholdConfigRepository$suspend fun createHouseholdSpreadsheet: CreateSpreadsheetResult</ID>
+    <ID>LongMethod:HouseholdConfigRepository.kt:HouseholdConfigRepository$suspend fun linkExistingSpreadsheet</ID>
+    <ID>LongMethod:ImportarCartolaViewModel.kt:ImportarCartolaViewModel$fun importSelected</ID>
+    <ID>LongMethod:ImportarCartolaViewModel.kt:ImportarCartolaViewModel$fun processSelectedFiles</ID>
+    <ID>LongMethod:ItauStatementParser.kt:ItauStatementParser$private fun parseCartola: StatementParseResult</ID>
+    <ID>LongMethod:LiquidacionCalculator.kt:LiquidacionCalculator$fun calcular: LiquidacionData</ID>
+    <ID>LongMethod:MainActivity.kt:MainActivity$override fun onCreate</ID>
+    <ID>LongMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$fun addCategory</ID>
+    <ID>LongMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$fun addMember</ID>
+    <ID>LongMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$fun loadMembers</ID>
+    <ID>LongMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$fun onMonedaSelected</ID>
+    <ID>LongMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$fun registerAllBankSuggestions</ID>
+    <ID>LongMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$fun scanReceiptImage</ID>
+    <ID>LongMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$private fun applyDuplicateMovimiento</ID>
+    <ID>LongMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$private fun guardarGastoInternal</ID>
+    <ID>LongMethod:NuevoGastoViewModel.kt:NuevoGastoViewModel$private fun guardarTransferencia</ID>
+    <ID>LongMethod:PersonalBalanceCalculator.kt:PersonalBalanceCalculator$fun calcular: PersonalBalanceData</ID>
+    <ID>LongMethod:PresupuestoScreen.kt:private fun LazyListScope.presupuestoSummaryCardItem</ID>
+    <ID>LongMethod:PresupuestoViewModel.kt:PresupuestoViewModel$private fun loadInternal</ID>
+    <ID>LongMethod:ReceiptImageAnalyzer.kt:ReceiptImageAnalyzer$private suspend fun &lt;T&gt; withExtractedPdf: T?</ID>
+    <ID>LongMethod:ReceiptItemsParser.kt:ReceiptItemsParser$fun parseGeminiItemsJson: ParsedReceiptDetailed?</ID>
+    <ID>LongMethod:ReceiptItemsParser.kt:ReceiptItemsParser$fun parseOcrItemsText: ParsedReceiptDetailed?</ID>
+    <ID>LongMethod:ReceiptTextParser.kt:ReceiptTextParser$internal fun parseAmountValue: Double?</ID>
+    <ID>LongMethod:ReceiptTextParser.kt:ReceiptTextParser$private fun extractTotalAmount: AmountCandidate?</ID>
+    <ID>LongMethod:ResumenCalculator.kt:ResumenCalculator$fun calcular: ResumenFamiliarData</ID>
+    <ID>LongMethod:ResumenViewModel.kt:ResumenViewModel$private fun refreshInternal</ID>
+    <ID>LongMethod:SaldosMovimientosScreen.kt:private fun LazyListScope.movementsSectionItems</ID>
+    <ID>LongMethod:SaldosMovimientosScreen.kt:private fun LazyListScope.saldosHeaderItems</ID>
+    <ID>LongMethod:SaldosMovimientosScreen.kt:private fun LazyListScope.saldosIntegrantesSectionItems</ID>
+    <ID>LongMethod:SaldosMovimientosScreen.kt:private fun LazyListScope.transferenciasSectionItems</ID>
+    <ID>LongMethod:SaldosMovimientosViewModel.kt:SaldosMovimientosViewModel$fun applyEqualSplitFallback</ID>
+    <ID>LongMethod:SaldosMovimientosViewModel.kt:SaldosMovimientosViewModel$private fun refreshInternal</ID>
+    <ID>LongMethod:SheetsRepository.kt:SheetsRepository$suspend fun archiveMovimientosToHistorySheet: ArchiveExecutionResult</ID>
+    <ID>LongMethod:SheetsRepository.kt:SheetsRepository$suspend fun syncCurrentMonthPresupuestoForCategoryChange</ID>
+    <ID>LongMethod:StatementCategorizer.kt:StatementCategorizer$fun categorize: String</ID>
+    <ID>LongMethod:SyncMovimientosWorker.kt:SyncMovimientosWorker$override suspend fun doWork: Result</ID>
+    <ID>LongMethod:Theme.kt:private fun buildColorScheme: ColorScheme</ID>
+    <ID>LongParameterList:ArchiveHistoryCoordinator.kt:ArchiveHistoryCoordinator</ID>
+    <ID>LongParameterList:ArchiveHistoryPlanner.kt:ArchiveHistoryPlanner$fun plan: ArchivePlan</ID>
+    <ID>LongParameterList:AuthOnboardingViewModel.kt:AuthOnboardingViewModel</ID>
+    <ID>LongParameterList:BalancePersonalViewModel.kt:BalancePersonalViewModel</ID>
+    <ID>LongParameterList:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$private fun addCartolaItem</ID>
+    <ID>LongParameterList:BankNotificationParser.kt:BankNotificationParser$private fun parseInternal: ParsedBankNotification?</ID>
+    <ID>LongParameterList:BankSuggestionRepository.kt:BankSuggestionRepository$suspend fun registerAll: RegisterBankSuggestionsBatchOutcome</ID>
+    <ID>LongParameterList:BankSuggestionRepository.kt:BankSuggestionRepository.Companion$internal fun buildBatchSuggestionPairs: List&lt;Pair&lt;PendingMovimientoEntity, BankSuggestionEntity&gt;&gt;</ID>
+    <ID>LongParameterList:CmfCreditCardParser.kt:CmfCreditCardParser$fun parse: StatementParseResult</ID>
+    <ID>LongParameterList:ConfiguracionViewModel.kt:ConfiguracionViewModel</ID>
+    <ID>LongParameterList:ConfiguracionViewModel.kt:ConfiguracionViewModel$private fun saveMembersMutation</ID>
+    <ID>LongParameterList:DatosViewModel.kt:DatosViewModel</ID>
+    <ID>LongParameterList:ImportarCartolaViewModel.kt:ImportarCartolaViewModel</ID>
+    <ID>LongParameterList:MainTopBarViewModel.kt:MainTopBarViewModel</ID>
+    <ID>LongParameterList:MainViewModel.kt:MainViewModel</ID>
+    <ID>LongParameterList:NuevoGastoViewModel.kt:NuevoGastoViewModel</ID>
+    <ID>LongParameterList:NuevoGastoViewModel.kt:NuevoGastoViewModel$fun saveRecurringExpense</ID>
+    <ID>LongParameterList:PendingMovimientoDao.kt:PendingMovimientoDao$@Query( """ DELETE FROM pending_movimientos WHERE idUuid = :idUuid AND fecha = :fecha AND mesAnio = :mesAnio AND pagadoPor = :pagadoPor AND categoria = :categoria AND descripcion = :descripcion AND moneda = :moneda AND montoOriginal = :montoOriginal AND tipoCambio = :tipoCambio AND montoClp = :montoClp AND modoReparto = :modoReparto AND detalleRepartoJson = :detalleRepartoJson AND tipoMovimiento = :tipoMovimiento """ ) suspend fun deleteIfUnchanged: Int</ID>
+    <ID>LongParameterList:PendingMovimientoDao.kt:PendingMovimientoDao$@Query( """ UPDATE pending_movimientos SET fecha = :fecha, mesAnio = :mesAnio, pagadoPor = :pagadoPor, categoria = :categoria, descripcion = :descripcion, moneda = :moneda, montoOriginal = :montoOriginal, tipoCambio = :tipoCambio, montoClp = :montoClp, modoReparto = :modoReparto, detalleRepartoJson = :detalleRepartoJson, tipoMovimiento = :tipoMovimiento WHERE idUuid = :idUuid """ ) suspend fun updatePendingIfUnsynced: Int</ID>
+    <ID>LongParameterList:PersonalBalanceCalculator.kt:PersonalBalanceCalculator$fun calcular: PersonalBalanceData</ID>
+    <ID>LongParameterList:RecurringExpensePlanner.kt:RecurringExpensePlanner$fun buildPendingMovimiento: PendingMovimientoEntity</ID>
+    <ID>LongParameterList:RecurringExpenseRepository.kt:RecurringExpenseRepository$suspend fun save: SaveRecurringOutcome</ID>
+    <ID>LongParameterList:ResumenCalculator.kt:ResumenCalculator$fun calcular: ResumenFamiliarData</ID>
+    <ID>LongParameterList:ResumenViewModel.kt:ResumenViewModel</ID>
+    <ID>LongParameterList:SaldosMovimientosViewModel.kt:SaldosMovimientosViewModel</ID>
+    <ID>LongParameterList:StatementCategorizer.kt:StatementCategorizer$internal fun appendCartolaMovement</ID>
+    <ID>LongParameterList:SyncMovimientosWorker.kt:SyncMovimientosWorker</ID>
+    <ID>LongParameterList:SyncMovimientosWorker.kt:SyncMovimientosWorker.Companion$internal suspend fun &lt;T&gt; runSyncStep: SyncStepOutcome&lt;T&gt;</ID>
+    <ID>LongParameterList:Theme.kt:Surfaces</ID>
+    <ID>LongParameterList:Theme.kt:private fun buildColorScheme: ColorScheme</ID>
+    <ID>LongParameterList:Theme.kt:private fun definePalette: AppThemePalette</ID>
+    <ID>LongParameterList:Theme.kt:private fun fin: FinancialColors</ID>
+    <ID>LoopWithTooManyJumpStatements:ArchiveHistoryPlanner.kt:ArchiveHistoryPlanner$for</ID>
+    <ID>LoopWithTooManyJumpStatements:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$while</ID>
+    <ID>LoopWithTooManyJumpStatements:BciStatementParser.kt:BciStatementParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:BciStatementParser.kt:BciStatementParser$while</ID>
+    <ID>LoopWithTooManyJumpStatements:CategoryHistoryMatcher.kt:CategoryHistoryMatcher$for</ID>
+    <ID>LoopWithTooManyJumpStatements:CmfCreditCardParser.kt:CmfCreditCardParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:CsvStatementParser.kt:CsvStatementParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ItauStatementParser.kt:ItauStatementParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:LiquidacionCalculator.kt:LiquidacionCalculator$for</ID>
+    <ID>LoopWithTooManyJumpStatements:LiquidacionCalculator.kt:LiquidacionCalculator$while</ID>
+    <ID>LoopWithTooManyJumpStatements:PersonalBalanceCalculator.kt:PersonalBalanceCalculator$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ReceiptItemsParser.kt:ReceiptItemsParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ReceiptTextParser.kt:ReceiptTextParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:SheetsRepository.kt:SheetsRepository$for</ID>
+    <ID>LoopWithTooManyJumpStatements:SheetsRowMapper.kt:SheetsRowMapper$for</ID>
+    <ID>LoopWithTooManyJumpStatements:UserErrorFormatter.kt:for</ID>
+    <ID>NestedBlockDepth:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$private fun buildBranchSuffixes: List&lt;String&gt;</ID>
+    <ID>NestedBlockDepth:ReceiptItemsParser.kt:ReceiptItemsParser$fun parseOcrItemsText: ParsedReceiptDetailed?</ID>
+    <ID>NestedBlockDepth:ReceiptTextParser.kt:ReceiptTextParser$private fun extractTotalAmount: AmountCandidate?</ID>
+    <ID>ReturnCount:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$private fun parseTransactionBody: ParsedBody?</ID>
+    <ID>ReturnCount:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$private fun resolveGroupSigns: List&lt;TipoMovimiento&gt;</ID>
+    <ID>ReturnCount:BankNotificationParser.kt:BankNotificationParser$private fun parseInternal: ParsedBankNotification?</ID>
+    <ID>ReturnCount:BillSplitCalculator.kt:BillSplitCalculator$fun buildRegistrarPrefill: BillSplitExpensePrefill?</ID>
+    <ID>ReturnCount:CsvStatementParser.kt:CsvStatementParser$internal fun parseFlexibleDate: String?</ID>
+    <ID>ReturnCount:NuevoGastoViewModel.kt:NuevoGastoViewModel$private fun guardarGastoInternal</ID>
+    <ID>ReturnCount:NuevoGastoViewModel.kt:NuevoGastoViewModel$private fun guardarTransferencia</ID>
+    <ID>ReturnCount:ReceiptItemsParser.kt:ReceiptItemsParser$private fun parseItemLine: ParsedReceiptItem?</ID>
+    <ID>ReturnCount:ReceiptItemsParser.kt:ReceiptItemsParser$private fun readClpField: Long?</ID>
+    <ID>ReturnCount:ReceiptTextParser.kt:ReceiptTextParser$fun parseGeminiJson: ParsedReceipt?</ID>
+    <ID>ReturnCount:RepartoCalculator.kt:RepartoCalculator$fun distribuirMovimientoClp: Map&lt;String, Long&gt;</ID>
+    <ID>ReturnCount:SheetsRowMapper.kt:SheetsRowMapper$fun parseSheetDateToIso: String</ID>
+    <ID>ReturnCount:SyncMovimientosWorker.kt:SyncMovimientosWorker.Companion$internal suspend fun &lt;T&gt; runSyncStep: SyncStepOutcome&lt;T&gt;</ID>
+    <ID>StringShouldBeRawString:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$"(-?\\d{1,3}(?:\\.\\d{3})*)$"</ID>
+    <ID>StringShouldBeRawString:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$"DESDE\\s*:\\s*(\\d{2}/\\d{2}/\\d{4})"</ID>
+    <ID>StringShouldBeRawString:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$"HASTA\\s*:\\s*(\\d{2}/\\d{2}/\\d{4})"</ID>
+    <ID>StringShouldBeRawString:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$"SUCURSAL\\s*:\\s*(.+?)(?:\\s+CARTOLA\\s+N|$)"</ID>
+    <ID>StringShouldBeRawString:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$"\\s+(?:OF\\.|SUC\\.|OFICINA|AGENCIA)\\s+[A-ZÁÉÍÓÚÑ0-9.\\- ]{2,25}$"</ID>
+    <ID>StringShouldBeRawString:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$"^(.+?)\\s+(\\d{1,12})\\s+(\\d{1,3}(?:\\.\\d{3})*)\\s+(-?\\d{1,3}(?:\\.\\d{3})*)$"</ID>
+    <ID>StringShouldBeRawString:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$"^(.+?)\\s+(\\d{1,3}(?:\\.\\d{3})*)$"</ID>
+    <ID>StringShouldBeRawString:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$"^(.+?)\\s+(\\d{1,3}(?:\\.\\d{3})*)\\s+(-?\\d{1,3}(?:\\.\\d{3})*)$"</ID>
+    <ID>StringShouldBeRawString:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$"^(.+?)\\s+(\\d{4,12})\\s+(\\d{1,3}(?:\\.\\d{3})*)$"</ID>
+    <ID>StringShouldBeRawString:BancoDeChileStatementParser.kt:BancoDeChileStatementParser$"^(\\d{2}/\\d{2})\\s+(.+)$"</ID>
+    <ID>StringShouldBeRawString:BciStatementParser.kt:BciStatementParser$"(-?\\d{1,3}(?:\\.\\d{3})*)\\s*-\\s*(\\d{1,3}(?:\\.\\d{3})*)\\s*\\+\\s*" + "(\\d{1,3}(?:\\.\\d{3})*)\\s*=\\s*(-?\\d{1,3}(?:\\.\\d{3})*)"</ID>
+    <ID>StringShouldBeRawString:BciStatementParser.kt:BciStatementParser$"Sr\\(a\\)\\s+(.+?)\\s+N[°º]\\s*CUENTA"</ID>
+    <ID>StringShouldBeRawString:BciStatementParser.kt:BciStatementParser$"^(.+?)\\s+(\\d+)\\s+(\\d{1,3}(?:\\.\\d{3})*)\\s+(-?\\d{1,3}(?:\\.\\d{3})*)$"</ID>
+    <ID>StringShouldBeRawString:BciStatementParser.kt:BciStatementParser$"^(.+?)\\s+(\\d{1,3}(?:\\.\\d{3})*)\\s+(-?\\d{1,3}(?:\\.\\d{3})*)$"</ID>
+    <ID>StringShouldBeRawString:BciStatementParser.kt:BciStatementParser$"^(\\d{2}/\\d{2}/\\d{4})\\s+(.+)$"</ID>
+    <ID>StringShouldBeRawString:BciStatementParser.kt:BciStatementParser$"^\\d{2}-\\d{2}-\\d{4}\\s+al\\s+"</ID>
+    <ID>StringShouldBeRawString:BillSplitShareFormatter.kt:BillSplitShareFormatter$"\n\nDatos de transferencia:\n"</ID>
+    <ID>StringShouldBeRawString:CmfCreditCardParser.kt:CmfCreditCardParser$"FECHA\\s+(?:DE\\s+)?ESTADO\\s+DE\\s+CUENTA:?\\s*(\\d{2}[-/]\\d{2}[-/]\\d{4})"</ID>
+    <ID>StringShouldBeRawString:CmfCreditCardParser.kt:CmfCreditCardParser$"\\$\\s*(-?[\\d.]+)"</ID>
+    <ID>StringShouldBeRawString:CmfCreditCardParser.kt:CmfCreditCardParser$"^(?:[A-Za-z0-9ÁÉÍÓÚÑáéíóúñ.#/\\-\\s]{1,24}?\\s+)?" + "(\\d{2}/\\d{2}/\\d{2,4})\\s+" + "(\\d{4}\\s+\\d{6,10}|\\d{10,20})\\s+" + "(.+?)\\s+" + "\\$\\s*(-?[\\d.]+)\\s+" + "(?:\\$\\s*(-?[\\d.]+)\\s+)?" + "(\\d{2}/\\d{1,2})" + "(?:\\s+(.*))?$"</ID>
+    <ID>StringShouldBeRawString:CmfCreditCardParser.kt:CmfCreditCardParser$"^4\\.\\s*INFORMACI[ÓO]N\\s+COMPRAS\\s+EN\\s+CUOTAS"</ID>
+    <ID>StringShouldBeRawString:CsvStatementParser.kt:CsvStatementParser$"^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{2,4})"</ID>
+    <ID>StringShouldBeRawString:CsvStatementParser.kt:CsvStatementParser$"^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})"</ID>
+    <ID>StringShouldBeRawString:ItauStatementParser.kt:ItauStatementParser$"(\\d{2}/\\d{2}/20\\d{2})"</ID>
+    <ID>StringShouldBeRawString:ItauStatementParser.kt:ItauStatementParser$"-?\\d{1,3}(?:\\.\\d{3})+|-?\\d+"</ID>
+    <ID>StringShouldBeRawString:ItauStatementParser.kt:ItauStatementParser$"^(.+?)\\s+(\\d{1,3}(?:\\.\\d{3})*)$"</ID>
+    <ID>StringShouldBeRawString:ItauStatementParser.kt:ItauStatementParser$"^(.+?)\\s+(\\d{1,3}(?:\\.\\d{3})*)\\s+(-?\\d{1,3}(?:\\.\\d{3})*)$"</ID>
+    <ID>StringShouldBeRawString:ItauStatementParser.kt:ItauStatementParser$"^(\\d{2}/\\d{2})\\s+(\\d+)\\s+(.+?)\\s+\\$(-?[\\d.]+)\\s+\\$(-?[\\d.]+)\\s+\\$(-?[\\d.]+)$"</ID>
+    <ID>StringShouldBeRawString:ItauStatementParser.kt:ItauStatementParser$"^(\\d{2}/\\d{2}/\\d{4})\\s+(?:(\\d{5,12})\\s+)?(\\d{4})\\s+(?:(\\d{3})\\s+)?(.+)$"</ID>
+    <ID>StringShouldBeRawString:MovimientosCsvExporter.kt:MovimientosCsvExporter$"\"${safe.replace("\"", "\"\"")}\""</ID>
+    <ID>StringShouldBeRawString:ReceiptImageAnalyzer.kt:ReceiptImageAnalyzer$"Extrae los datos de esta boleta o comprobante de compra en Chile y responde " + "UNICAMENTE con un objeto JSON valido sin texto adicional:\n" + "{\"comercio\":\"nombre corto del comercio\",\"monto\":12990," + "\"moneda\":\"CLP\",\"fecha\":\"YYYY-MM-DD\",\"categoria\":\"categoria\"}\n" + "Reglas: usa el TOTAL final a pagar (no neto, ni IVA, ni vuelto). " + "moneda debe ser CLP o USD. Si no ves fecha pon null. " + "Elige categoria solo entre: $categoriesList."</ID>
+    <ID>StringShouldBeRawString:ReceiptImageAnalyzer.kt:ReceiptImageAnalyzer$"Extrae los productos de esta boleta chilena y responde UNICAMENTE con un objeto JSON " + "valido sin texto adicional:\n" + "{\"comercio\":\"nombre corto\",\"fecha\":\"YYYY-MM-DD\"," + "\"items\":[{\"nombre\":\"producto sin codigo de barra\",\"cantidad\":1," + "\"precio\":4990,\"descuento\":0}]," + "\"subtotal\":14970,\"propina\":1497,\"descuento\":0,\"total\":16467}\n" + "Reglas: montos enteros en CLP sin puntos ni simbolo $. " + "Quita codigos de barra EAN/PLU y simbolos $ del nombre de cada producto. " + "Las lineas de precio por kilo (ej. 1,188 KG X $2.090) o multiplicador " + "(ej. 2 X $3.290) NO son productos aparte: agrega el peso al nombre del producto " + "(ej. Tomate (1,19 kg)) o la cantidad al producto siguiente y usa el precio final " + "de la linea. Si una oferta/promo negativa (ej. TMP OFERTA --1.990, C-5.500, " + "RF Lleve, Precio Antes Ahora) aparece debajo de un producto, restala directo al " + "precio de ese producto y pon ese monto en su descuento; NO repitas esos descuentos " + "en el descuento raiz si ya fueron restados en cada item. " + "No incluyas IVA, neto, vuelto, puntos ni propina dentro de items."</ID>
+    <ID>StringShouldBeRawString:ReceiptItemsParser.kt:ReceiptItemsParser$"\\b\\d{1,2}:\\d{2}(?::\\d{2})?\\b"</ID>
+    <ID>StringShouldBeRawString:ReceiptItemsParser.kt:ReceiptItemsParser$"\\b\\d{1,2}[.,]\\d{3}[.,]\\d{3}-[\\dkK]\\b"</ID>
+    <ID>StringShouldBeRawString:ReceiptItemsParser.kt:ReceiptItemsParser$"^(\\d{1,2})\\s*(?:[xX×*]|UN|U\\.?|UND)?\\s+(.+)$"</ID>
+    <ID>StringShouldBeRawString:ReceiptTextParser.kt:ReceiptTextParser$"(?:(US\\\$|USD|U\\\$S|CLP|\\\$)\\s*)?(\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d{1,2})?|\\d{2,8}(?:[.,]\\d{1,2})?)"</ID>
+    <ID>StringShouldBeRawString:ReceiptTextParser.kt:ReceiptTextParser$"(?&lt;!\\w)(?:S\\.A\\.|S\\s+A|SPA|LTDA\\.?|LIMITADA|E\\.I\\.R\\.L\\.?|SOCIEDAD\\s+ANONIMA)(?!\\w)"</ID>
+    <ID>StringShouldBeRawString:ReceiptTextParser.kt:ReceiptTextParser$"[^\\p{L}\\p{N}\\s&amp;'/.\\-]"</ID>
+    <ID>StringShouldBeRawString:ReceiptTextParser.kt:ReceiptTextParser$"\\b(20\\d{2})[/\\-.](\\d{1,2})[/\\-.](\\d{1,2})\\b"</ID>
+    <ID>StringShouldBeRawString:ReceiptTextParser.kt:ReceiptTextParser$"\\b(\\d{1,2})[/\\-.](\\d{1,2})[/\\-.](\\d{2,4})\\b"</ID>
+    <ID>StringShouldBeRawString:ReceiptTextParser.kt:ReceiptTextParser$"\\b(\\d{1,2})\\s+(?:de\\s+)?([a-záéíóúñ]{3,10})\\s+(?:de\\s+)?(20\\d{2})\\b"</ID>
+    <ID>StringShouldBeRawString:ReceiptTextParser.kt:ReceiptTextParser$"\\b\\d{1,2}:\\d{2}(?::\\d{2})?\\b"</ID>
+    <ID>StringShouldBeRawString:ReceiptTextParser.kt:ReceiptTextParser$"\\b\\d{1,2}[.,]\\d{3}[.,]\\d{3}-[\\dkK]\\b"</ID>
+    <ID>StringShouldBeRawString:ReceiptTextParser.kt:ReceiptTextParser$"^\\d{1,3}(\\.\\d{3})+$"</ID>
+    <ID>StringShouldBeRawString:SheetsRowMapper.kt:SheetsRowMapper$"=SUMPRODUCT(" + "(Movimientos!\$E\$2:\$E=INDEX(A:A${argSeparator}ROW()))*" + "(TO_TEXT(Movimientos!\$C\$2:\$C)=TO_TEXT(INDEX(C:C${argSeparator}ROW())))*" + "(Movimientos!\$N\$2:\$N&lt;&gt;\"INGRESO\")*" + "(Movimientos!\$N\$2:\$N&lt;&gt;\"TRANSFERENCIA\")$argSeparator" + "Movimientos!\$J\$2:\$J)"</ID>
+    <ID>StringShouldBeRawString:SheetsRowMapper.kt:SheetsRowMapper$"^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})$"</ID>
+    <ID>StringShouldBeRawString:SheetsRowMapper.kt:SheetsRowMapper$"^(\\d{4})[-/](\\d{2})[-/](\\d{2}).*$"</ID>
+    <ID>StringShouldBeRawString:StatementCategorizer.kt:StatementCategorizer$"\\(600\\)\\s*686\\s*0888.*"</ID>
+    <ID>StringShouldBeRawString:ValidationUtils.kt:ValidationUtils$"^[+-]?[1-9]\\d{0,2}(\\.\\d{3})+$"</ID>
+    <ID>ThrowsCount:ConfiguracionViewModel.kt:ConfiguracionViewModel$fun resetAllData</ID>
+    <ID>ThrowsCount:HouseholdConfigRepository.kt:HouseholdConfigRepository$suspend fun createHouseholdSpreadsheet: CreateSpreadsheetResult</ID>
+    <ID>ThrowsCount:HouseholdConfigRepository.kt:HouseholdConfigRepository$suspend fun linkExistingSpreadsheet</ID>
+    <ID>ThrowsCount:MainActivity.kt:MainActivity$override fun onCreate</ID>
+    <ID>TooManyFunctions:AuthOnboardingViewModel.kt:AuthOnboardingViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:ConfiguracionViewModel.kt:ConfiguracionViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:CrossTabNavigationRepository.kt:CrossTabNavigationRepository</ID>
+    <ID>TooManyFunctions:DatosViewModel.kt:DatosViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:DividirCuentaViewModel.kt:DividirCuentaViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:GoogleAuthManager.kt:GoogleAuthManager</ID>
+    <ID>TooManyFunctions:NuevoGastoViewModel.kt:NuevoGastoViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:PendingMovimientoDao.kt:PendingMovimientoDao</ID>
+    <ID>TooManyFunctions:PreferencesRepository.kt:PreferencesRepository</ID>
+    <ID>TooManyFunctions:SheetsRepository.kt:SheetsRepository</ID>
+    <ID>TooManyFunctions:SheetsRepository.kt:SheetsRepository$Companion</ID>
+    <ID>TooManyFunctions:SheetsRowMapper.kt:SheetsRowMapper</ID>
+    <ID>UseCheckOrError:HouseholdConfigRepository.kt:HouseholdConfigRepository$throw IllegalStateException( "Otro integrante se vinculó al mismo tiempo. Intenta vincular nuevamente." )</ID>
+    <ID>UseCheckOrError:HouseholdConfigRepository.kt:HouseholdConfigRepository$throw IllegalStateException("Google Sheets no devolvió spreadsheetId.")</ID>
+    <ID>UseCheckOrError:SheetsApiExecutor.kt:SheetsApiExecutor$throw IllegalStateException( "La pestaña $sheetTitle ya existe con columnas distintas. " + "Renómbrala en Google Sheets e intenta nuevamente." )</ID>
+    <ID>UseCheckOrError:SheetsApiExecutor.kt:SheetsApiExecutor$throw IllegalStateException("No se encontró la hoja $sheetTitle.")</ID>
+    <ID>UseCheckOrError:SheetsRepository.kt:SheetsRepository$throw IllegalStateException( "No se pudo confirmar que todas las filas se copiaron en " + "$targetSheetTitle. No se modificó Movimientos; intenta nuevamente." )</ID>
+    <ID>UseCheckOrError:SheetsRepository.kt:SheetsRepository$throw IllegalStateException("El registro ya no existe en la planilla.")</ID>
+    <ID>UseCheckOrError:StatementFileReader.kt:StatementFileReader$throw IllegalStateException("No se pudo abrir el archivo seleccionado.")</ID>
+    <ID>UseCheckOrError:StatementFileReader.kt:StatementFileReader$throw IllegalStateException(ENCRYPTED_PDF_MESSAGE)</ID>
+    <ID>UseCheckOrError:StatementFileReader.kt:StatementFileReader$throw IllegalStateException(tooLargeMessage)</ID>
+  </CurrentIssues>
+</SmellBaseline>

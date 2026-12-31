@@ -22,8 +22,11 @@ En Windows PowerShell 5.1 (con `JAVA_HOME = C:\Program Files\Android\Android Stu
 ## 4. Smoke test en emulador
 - Instalar `app-direct-release.apk` en emulador activo (`adb install -r`), verificar `versionCode`/`versionName`/`targetSdk` con `dumpsys package cl.cuadracasa.app`, probar pantalla principal + rotación y revisar `logcat` (0 crashes / 0 errores R8).
 
-## 5. Notas de versión
+## 5. Notas de versión, página web y ficha de Play Store (obligatorio en cada subida de versión)
 - Preparar texto plano (<= 500 caracteres) para `es-419` (y bloque `<es-419>...</es-419>` si se pega manual).
+- Actualizar la página web (`docs/index.html`): badge y footer con `vX.Y.Z`, título "Ya disponible en CuadraCasa vX.Y" y tarjetas de funciones nuevas o cambiadas (bancos PDF soportados, utilidades, apariencia, etc.).
+- Revisar `docs/privacidad.html` (y `docs/terminos.html` si aplica) si la versión agrega datos locales, permisos, servicios externos o analítica; actualizar fecha de "Última actualización".
+- Actualizar `docs/playstore_listing_es_CL.md`: "¿QUÉ INCLUYE CUADRACASA vX.Y?", viñetas de funciones, "Novedades en vX.Y.Z" (= notas de versión) y largos de caracteres (título <= 30, breve <= 80, completa <= 4.000, novedades <= 500).
 
 ## 6. Commit, tag, GitHub Release y Google Play (solo cuando el usuario confirme)
 - Excluir `.idea/*` y archivos locales (`local.properties`, keystores, JSON de cuenta de servicio).

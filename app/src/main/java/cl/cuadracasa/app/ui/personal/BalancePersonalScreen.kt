@@ -236,7 +236,7 @@ fun BalancePersonalScreen(
                     if (isExpanded &&
                         visibleSections.firstOrNull() == BalancePersonalSection.FLUJO_BANCO
                     ) {
-                        item(key = "personal_FLUJO_BANCO") {
+                        item(key = "personal_FLUJO_BANCO", contentType = "section_card") {
                             renderSection(BalancePersonalSection.FLUJO_BANCO)
                         }
                         val remaining = visibleSections.drop(1)
@@ -246,7 +246,10 @@ fun BalancePersonalScreen(
                             BalancePersonalSection.CATEGORIAS
                         )
                         if (remaining.size == 1) {
-                            item(key = "personal_${remaining.first().name}") {
+                            item(
+                                key = "personal_${remaining.first().name}",
+                                contentType = "section_card"
+                            ) {
                                 renderSection(remaining.first())
                             }
                         } else if (remaining.size >= 2) {
@@ -263,7 +266,10 @@ fun BalancePersonalScreen(
                             } else {
                                 remaining.filterIndexed { index, _ -> index % 2 == 1 }
                             }
-                            item(key = "personal_expanded_columns") {
+                            item(
+                                key = "personal_expanded_columns",
+                                contentType = "expanded_columns"
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -290,7 +296,7 @@ fun BalancePersonalScreen(
                         }
                     } else {
                         visibleSections.forEach { section ->
-                            item(key = "personal_${section.name}") {
+                            item(key = "personal_${section.name}", contentType = "section_card") {
                                 renderSection(section)
                             }
                         }

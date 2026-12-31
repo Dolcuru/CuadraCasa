@@ -138,6 +138,8 @@
     <string name="onboarding_login_loading_a11y">Cargando sesión</string>
     <string name="onboarding_login_sign_in_google">Iniciar sesión con Google</string>
     <string name="onboarding_login_explore_demo">Explorar con datos de ejemplo</string>
+    <string name="onboarding_analytics_optin_title">Ayudar a mejorar CuadraCasa con estadísticas anónimas</string>
+    <string name="onboarding_analytics_optin_subtitle">Opcional y desactivado por defecto. Envía solo 7 eventos de navegación (nunca montos, comercios, correos ni IDs). Puedes cambiarlo en Ajustes.</string>
     <string name="onboarding_login_privacy_policy">Política de Privacidad</string>
     <string name="onboarding_login_connected_member_fallback">Integrante conectado</string>
     <string name="onboarding_login_missing_email_error">Sin correo verificado. Es obligatorio para registrar gastos o vincularte.</string>
@@ -703,7 +705,7 @@
     <string name="settings_link_copied">Enlace de la planilla copiado.</string>
     <string name="settings_copy_link">Copiar enlace</string>
     <string name="settings_analytics_title">Estadísticas anónimas de uso</string>
-    <string name="settings_analytics_subtitle">Envía solo 7 eventos anónimos de navegación (ej. paso del modo ejemplo a conectar Google Sheets o abrir la guía CSV). Nunca envía montos, comercios, correos ni IDs de planilla.</string>
+    <string name="settings_analytics_subtitle">Opcional (desactivado por defecto). Envía solo 7 eventos anónimos de navegación (ej. paso del modo ejemplo a conectar Google Sheets o abrir la guía CSV). Nunca envía montos, comercios, correos ni IDs de planilla.</string>
     <string name="settings_reset_card_title">Reiniciar aplicación</string>
     <string name="settings_reset_card_subtitle">Borra todos los datos de la planilla y del dispositivo para partir de 0 con la aplicación.</string>
     <string name="settings_reset_card_button">Borrar todos los datos y partir de 0</string>

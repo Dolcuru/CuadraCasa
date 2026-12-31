@@ -215,52 +215,54 @@ class ArchiveHistoryCoordinator @Inject constructor(
 
                 syncScheduler.cancelSync()
 
-                // Relectura en vivo (anti-TOCTOU) antes de tocar la planilla
-                val pendingCount = pendingMovimientoDao.countPending()
-                val syncActive =
-                    syncStatusRepository.syncStatus.first() == SyncStatus.SINCRONIZANDO
-                val integrantes = householdConfigRepository.getConfiguracion(spreadsheetId)
-                val allMovimientos = sheetsRepository.getMovimientos(spreadsheetId)
+                val result = sheetsRepository.withWriteLock {
+                    // Relectura en vivo (anti-TOCTOU) antes de tocar la planilla
+                    val pendingCount = pendingMovimientoDao.countPending()
+                    val syncActive =
+                        syncStatusRepository.syncStatus.first() == SyncStatus.SINCRONIZANDO
+                    val integrantes = householdConfigRepository.getConfiguracion(spreadsheetId)
+                    val allMovimientos = sheetsRepository.getMovimientos(spreadsheetId)
 
-                cachedPendingCount = pendingCount
-                cachedSyncActive = syncActive
-                cachedIntegrantes = integrantes
-                cachedMovimientos = allMovimientos
+                    cachedPendingCount = pendingCount
+                    cachedSyncActive = syncActive
+                    cachedIntegrantes = integrantes
+                    cachedMovimientos = allMovimientos
 
-                selectJob?.cancel()
-                val livePlan = withContext(defaultDispatcher) {
-                    ArchiveHistoryPlanner.plan(
-                        allMovimientos = allMovimientos,
-                        integrantes = integrantes,
-                        pendingCount = pendingCount,
-                        isSyncInProgress = syncActive,
-                        selectedCutoffYear = selectedYear
-                    )
-                }
-                if (!livePlan.canArchive) {
-                    _state.update {
-                        it.copy(
-                            isArchiving = false,
-                            progressStep = null,
-                            plan = livePlan,
-                            errorMessage = "La planilla cambió antes de archivar. " +
-                                "Revisa los requisitos actualizados."
+                    selectJob?.cancel()
+                    val livePlan = withContext(defaultDispatcher) {
+                        ArchiveHistoryPlanner.plan(
+                            allMovimientos = allMovimientos,
+                            integrantes = integrantes,
+                            pendingCount = pendingCount,
+                            isSyncInProgress = syncActive,
+                            selectedCutoffYear = selectedYear
                         )
                     }
-                    return@launchWithReauthRetry
-                }
-
-                val result = sheetsRepository.archiveMovimientosToHistorySheet(
-                    spreadsheetId = spreadsheetId,
-                    targetSheetTitle = requireNotNull(livePlan.targetSheetTitle),
-                    movimientosToArchive = livePlan.movimientosToArchive,
-                    fetchIntegrantes = {
-                        householdConfigRepository.getConfiguracion(spreadsheetId)
-                    },
-                    onProgress = { step ->
-                        _state.update { it.copy(progressStep = step) }
+                    if (!livePlan.canArchive) {
+                        _state.update {
+                            it.copy(
+                                isArchiving = false,
+                                progressStep = null,
+                                plan = livePlan,
+                                errorMessage = "La planilla cambió antes de archivar. " +
+                                    "Revisa los requisitos actualizados."
+                            )
+                        }
+                        return@withWriteLock null
                     }
-                )
+
+                    sheetsRepository.archiveMovimientosToHistorySheet(
+                        spreadsheetId = spreadsheetId,
+                        targetSheetTitle = requireNotNull(livePlan.targetSheetTitle),
+                        movimientosToArchive = livePlan.movimientosToArchive,
+                        fetchIntegrantes = {
+                            householdConfigRepository.getConfiguracion(spreadsheetId)
+                        },
+                        onProgress = { step ->
+                            _state.update { it.copy(progressStep = step) }
+                        }
+                    )
+                } ?: return@launchWithReauthRetry
                 reset()
                 onCompleted()
 

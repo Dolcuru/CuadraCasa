@@ -119,12 +119,54 @@ class ReceiptImageAnalyzer @Inject constructor(
     }
 
     /**
-     * Copia una imagen o PDF recibido vía ACTION_SEND a cache/receipts/ para que el permiso
-     * temporal del Intent no expire antes de terminar la lectura en la pestaña Registrar.
+     * Copia una imagen o PDF recibido vía ACTION_SEND a cache/receipts/ en una sola lectura
+     * para que el permiso temporal del Intent no expire antes de terminar la lectura en Registrar.
      */
     suspend fun copySharedImageToTempFile(sourceUri: Uri): Uri? = withContext(ioDispatcher) {
-        val extension = if (isPdfUri(sourceUri)) ".pdf" else ".img"
-        copyUriToTempFile(sourceUri, prefix = "shared_", extension = extension)?.let(Uri::fromFile)
+        runCatching {
+            val dir = File(context.cacheDir, RECEIPTS_CACHE_DIR).apply { mkdirs() }
+            cleanupStaleTempFiles(dir)
+            val mimeType = runCatching { context.contentResolver.getType(sourceUri) }.getOrNull()
+            val isPdfHint = mimeType.equals(PDF_MIME_TYPE, ignoreCase = true) ||
+                sourceUri.path?.endsWith(".pdf", ignoreCase = true) == true
+            val copied = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                val headerBuf = ByteArray(PDF_MAGIC_HEADER.length)
+                var headerLen = 0
+                while (headerLen < headerBuf.size) {
+                    val read = input.read(headerBuf, headerLen, headerBuf.size - headerLen)
+                    if (read < 0) break
+                    headerLen += read
+                }
+                val header = headerBuf.copyOf(headerLen)
+                val extension = if (isPdfHint || header.decodeToString() == PDF_MAGIC_HEADER) {
+                    ".pdf"
+                } else {
+                    ".img"
+                }
+                val dest = File(dir, "shared_${UUID.randomUUID()}$extension")
+                val ok = FileOutputStream(dest).use { output ->
+                    val buffer = ByteArray(8_192)
+                    var total = header.size.toLong()
+                    if (total > MAX_SHARED_IMAGE_BYTES) return@use false
+                    if (header.isNotEmpty()) output.write(header)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > MAX_SHARED_IMAGE_BYTES) return@use false
+                        output.write(buffer, 0, read)
+                    }
+                    true
+                }
+                if (ok) {
+                    dest
+                } else {
+                    dest.delete()
+                    null
+                }
+            }
+            copied?.let(Uri::fromFile)
+        }.getOrNull()
     }
 
     private suspend fun analyzeImage(
@@ -204,7 +246,7 @@ class ReceiptImageAnalyzer @Inject constructor(
             }
 
             if (renderer == null) {
-                tempPdfFile = copyUriToTempFile(pdfUri, prefix = tempPrefix, extension = ".pdf")
+                tempPdfFile = copyUriToTempFile(pdfUri, prefix = tempPrefix)
                     ?: return null
                 pfd = runCatching {
                     ParcelFileDescriptor.open(tempPdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -328,17 +370,22 @@ class ReceiptImageAnalyzer @Inject constructor(
         return runCatching {
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 val header = ByteArray(PDF_MAGIC_HEADER.length)
-                val read = stream.read(header)
-                read == header.size && header.decodeToString() == PDF_MAGIC_HEADER
+                var headerLen = 0
+                while (headerLen < header.size) {
+                    val read = stream.read(header, headerLen, header.size - headerLen)
+                    if (read < 0) break
+                    headerLen += read
+                }
+                headerLen == header.size && header.decodeToString() == PDF_MAGIC_HEADER
             } ?: false
         }.getOrDefault(false)
     }
 
-    private fun copyUriToTempFile(sourceUri: Uri, prefix: String, extension: String): File? {
+    private fun copyUriToTempFile(sourceUri: Uri, prefix: String): File? {
         return runCatching {
             val dir = File(context.cacheDir, RECEIPTS_CACHE_DIR).apply { mkdirs() }
             cleanupStaleTempFiles(dir)
-            val dest = File(dir, "$prefix${UUID.randomUUID()}$extension")
+            val dest = File(dir, "$prefix${UUID.randomUUID()}.pdf")
             val copied = context.contentResolver.openInputStream(sourceUri)?.use { input ->
                 FileOutputStream(dest).use { output ->
                     val buffer = ByteArray(8_192)
@@ -546,32 +593,7 @@ class ReceiptImageAnalyzer @Inject constructor(
     }.getOrNull()
 
     private fun cleanupReceiptCacheIfTemp(uri: Uri) {
-        val receiptsDir = File(context.cacheDir, RECEIPTS_CACHE_DIR)
-        val candidateFile = when (uri.scheme) {
-            "file" -> uri.path?.let(::File)
-
-            "content" -> {
-                val lastSegment = uri.lastPathSegment
-                if (!lastSegment.isNullOrBlank() &&
-                    uri.authority == "${context.packageName}.fileprovider"
-                ) {
-                    File(receiptsDir, lastSegment)
-                } else {
-                    null
-                }
-            }
-
-            else -> null
-        } ?: return
-
-        runCatching {
-            val canonicalDir = receiptsDir.canonicalPath.trimEnd(File.separatorChar) +
-                File.separatorChar
-            val canonicalFile = candidateFile.canonicalPath
-            if (canonicalFile.startsWith(canonicalDir) && candidateFile.exists()) {
-                candidateFile.delete()
-            }
-        }
+        deleteTempReceiptUri(context, uri)
     }
 
     private fun buildGeminiPrompt(availableCategories: List<String>): String {
@@ -641,6 +663,35 @@ class ReceiptImageAnalyzer @Inject constructor(
             val width = (safeW * scale).roundToInt().coerceIn(1, MAX_PDF_BITMAP_DIMENSION)
             val height = (safeH * scale).roundToInt().coerceIn(1, MAX_PDF_BITMAP_DIMENSION)
             return width to height
+        }
+
+        internal fun deleteTempReceiptUri(context: Context, uri: Uri) {
+            val receiptsDir = File(context.cacheDir, RECEIPTS_CACHE_DIR)
+            val candidateFile = when (uri.scheme) {
+                "file" -> uri.path?.let(::File)
+
+                "content" -> {
+                    val lastSegment = uri.lastPathSegment
+                    if (!lastSegment.isNullOrBlank() &&
+                        uri.authority == "${context.packageName}.fileprovider"
+                    ) {
+                        File(receiptsDir, lastSegment)
+                    } else {
+                        null
+                    }
+                }
+
+                else -> null
+            } ?: return
+
+            runCatching {
+                val canonicalDir = receiptsDir.canonicalPath.trimEnd(File.separatorChar) +
+                    File.separatorChar
+                val canonicalFile = candidateFile.canonicalPath
+                if (canonicalFile.startsWith(canonicalDir) && candidateFile.exists()) {
+                    candidateFile.delete()
+                }
+            }
         }
     }
 }

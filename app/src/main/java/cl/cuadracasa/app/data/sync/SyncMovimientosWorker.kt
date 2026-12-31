@@ -94,95 +94,118 @@ class SyncMovimientosWorker @AssistedInject constructor(
         syncStatusRepository.setSyncStatus(SyncStatus.SINCRONIZANDO)
 
         try {
-            // 1. Leer Movimientos!A2:N una sola vez al inicio para deduplicación y recálculo final.
-            val allMovimientos = when (
-                val step = executeStep("lectura de Movimientos") {
-                    sheetsRepository.getMovimientos(spreadsheetId).toMutableList()
-                }
-            ) {
-                is SyncStepOutcome.Success -> step.value
-                is SyncStepOutcome.Terminal -> return step.result
-            }
-
-            val existingByUuid = LinkedHashMap<String, Movimiento>(allMovimientos.size)
-            for (mov in allMovimientos) {
-                val key = mov.idUuid.trim().lowercase(Locale.ROOT)
-                if (key.isNotBlank()) {
-                    existingByUuid[key] = mov
-                }
-            }
-
-            val batchSize = if (runAttemptCount > 0) RETRY_BATCH_SIZE else INITIAL_BATCH_SIZE
-
-            // 2. Bucle de sincronización por lotes
-            while (true) {
-                val batch = pendingMovimientoDao.getPendingBatch(batchSize)
-                if (batch.isEmpty()) break
-
-                val plan = planPendingBatchWithRemote(batch, existingByUuid)
-                for (unchanged in plan.unchangedInSheetEntities) {
-                    deletePendingIfUnchanged(unchanged)
+            val terminalResult = sheetsRepository.withWriteLock {
+                // 1. Leer Movimientos!A2:N una sola vez al inicio para deduplicación y recálculo final.
+                val allMovimientos = when (
+                    val step = executeStep("lectura de Movimientos") {
+                        sheetsRepository.getMovimientos(spreadsheetId).toMutableList()
+                    }
+                ) {
+                    is SyncStepOutcome.Success -> step.value
+                    is SyncStepOutcome.Terminal -> return@withWriteLock step.result
                 }
 
-                for (modified in plan.modifiedInSheetEntities) {
-                    val outcome = propagateInFlightUpdate(
-                        spreadsheetId = spreadsheetId,
-                        latest = modified,
-                        existingByUuid = existingByUuid,
-                        allMovimientos = allMovimientos
-                    )
-                    if (outcome != null) return outcome
+                val existingByUuid = LinkedHashMap<String, Movimiento>(allMovimientos.size)
+                for (mov in allMovimientos) {
+                    val key = mov.idUuid.trim().lowercase(Locale.ROOT)
+                    if (key.isNotBlank()) {
+                        existingByUuid[key] = mov
+                    }
                 }
 
-                if (plan.toSendEntities.isNotEmpty()) {
-                    val toSendDomain = plan.toSendEntities.map { it.toDomain() }
-                    when (
-                        val step = executeStep("append en Movimientos") {
-                            sheetsRepository.appendMovimientos(spreadsheetId, toSendDomain)
-                        }
-                    ) {
-                        is SyncStepOutcome.Success -> Unit
-                        is SyncStepOutcome.Terminal -> return step.result
+                val batchSize = if (runAttemptCount > 0) RETRY_BATCH_SIZE else INITIAL_BATCH_SIZE
+
+                // 2. Bucle de sincronización por lotes
+                while (true) {
+                    val batch = pendingMovimientoDao.getPendingBatch(batchSize)
+                    if (batch.isEmpty()) break
+
+                    val plan = planPendingBatchWithRemote(batch, existingByUuid)
+                    for (unchanged in plan.unchangedInSheetEntities) {
+                        deletePendingIfUnchanged(unchanged)
                     }
 
-                    toSendDomain.forEach { mov ->
-                        val key = mov.idUuid.trim().lowercase(Locale.ROOT)
-                        if (key.isNotBlank()) {
-                            existingByUuid[key] = mov
-                        }
-                        allMovimientos.add(mov)
-                    }
-
-                    // Primero limpia todos los hermanos no modificados para no re-procesarlos
-                    // si falla una propagación de edición en vuelo.
-                    val editedInFlightUuids = mutableListOf<String>()
-                    for (entity in plan.toSendEntities) {
-                        if (deletePendingIfUnchanged(entity) == 0) {
-                            editedInFlightUuids.add(entity.idUuid)
-                        }
-                    }
-
-                    for (editedUuid in editedInFlightUuids) {
-                        val latest = pendingMovimientoDao.getByUuid(editedUuid) ?: continue
+                    for (modified in plan.modifiedInSheetEntities) {
                         val outcome = propagateInFlightUpdate(
                             spreadsheetId = spreadsheetId,
-                            latest = latest,
+                            latest = modified,
                             existingByUuid = existingByUuid,
                             allMovimientos = allMovimientos
                         )
-                        if (outcome != null) return outcome
+                        if (outcome != null) return@withWriteLock outcome
                     }
 
-                    if (batch.size == batchSize) {
-                        delay(BATCH_DELAY_MS)
+                    if (plan.toSendEntities.isNotEmpty()) {
+                        val toSendDomain = plan.toSendEntities.map { it.toDomain() }
+                        when (
+                            val step = executeStep("append en Movimientos") {
+                                sheetsRepository.appendMovimientos(spreadsheetId, toSendDomain)
+                            }
+                        ) {
+                            is SyncStepOutcome.Success -> Unit
+                            is SyncStepOutcome.Terminal -> return@withWriteLock step.result
+                        }
+
+                        toSendDomain.forEach { mov ->
+                            val key = mov.idUuid.trim().lowercase(Locale.ROOT)
+                            if (key.isNotBlank()) {
+                                existingByUuid[key] = mov
+                            }
+                            allMovimientos.add(mov)
+                        }
+
+                        // Primero limpia todos los hermanos no modificados para no re-procesarlos
+                        // si falla una propagación de edición en vuelo.
+                        val editedInFlightUuids = mutableListOf<String>()
+                        for (entity in plan.toSendEntities) {
+                            if (deletePendingIfUnchanged(entity) == 0) {
+                                editedInFlightUuids.add(entity.idUuid)
+                            }
+                        }
+
+                        for (editedUuid in editedInFlightUuids) {
+                            val latest = pendingMovimientoDao.getByUuid(editedUuid)
+                            if (latest == null) {
+                                // El usuario eliminó el pendiente mientras se subía: borra la fila remota.
+                                when (
+                                    val step = executeStep(
+                                        "eliminación de movimiento cancelado en vuelo"
+                                    ) {
+                                        sheetsRepository.deleteMovimiento(spreadsheetId, editedUuid)
+                                    }
+                                ) {
+                                    is SyncStepOutcome.Success -> {
+                                        val normKey = editedUuid.trim().lowercase(Locale.ROOT)
+                                        existingByUuid.remove(normKey)
+                                        allMovimientos.removeAll {
+                                            it.idUuid.trim().lowercase(Locale.ROOT) == normKey
+                                        }
+                                    }
+
+                                    is SyncStepOutcome.Terminal -> return@withWriteLock step.result
+                                }
+                                continue
+                            }
+                            val outcome = propagateInFlightUpdate(
+                                spreadsheetId = spreadsheetId,
+                                latest = latest,
+                                existingByUuid = existingByUuid,
+                                allMovimientos = allMovimientos
+                            )
+                            if (outcome != null) return@withWriteLock outcome
+                        }
+
+                        if (batch.size == batchSize) {
+                            delay(BATCH_DELAY_MS)
+                        }
                     }
                 }
-            }
 
-            // 3. Recalcular y sobrescribir Liquidacion!A2:D30 (solo dentro del Worker)
-            val liquidacionResult = recalculateAndWriteLiquidacion(spreadsheetId, allMovimientos)
-            if (liquidacionResult != null) {
-                return liquidacionResult
+                // 3. Recalcular y sobrescribir Liquidacion!A2:D30 (solo dentro del Worker)
+                recalculateAndWriteLiquidacion(spreadsheetId, allMovimientos)
+            }
+            if (terminalResult != null) {
+                return terminalResult
             }
 
             // 4. Siempre volver a INACTIVO antes de re-encolar para no dejar bloqueada la UI si se corta la red
@@ -324,29 +347,6 @@ class SyncMovimientosWorker @AssistedInject constructor(
 
         internal fun shouldRetry(runAttemptCount: Int): Boolean =
             runAttemptCount < MAX_RETRY_ATTEMPTS
-
-        internal fun planPendingBatch(
-            batch: List<PendingMovimientoEntity>,
-            existingUuids: Set<String>
-        ): PendingBatchPlan {
-            val normalizedExisting = existingUuids
-                .map { it.trim().lowercase(Locale.ROOT) }
-                .filter { it.isNotBlank() }
-                .toHashSet()
-            val alreadyInSheet = mutableListOf<String>()
-            val toSend = mutableListOf<PendingMovimientoEntity>()
-            for (entity in batch) {
-                if (entity.idUuid.trim().lowercase(Locale.ROOT) in normalizedExisting) {
-                    alreadyInSheet.add(entity.idUuid)
-                } else {
-                    toSend.add(entity)
-                }
-            }
-            return PendingBatchPlan(
-                alreadyInSheetUuids = alreadyInSheet,
-                toSendEntities = toSend
-            )
-        }
 
         internal fun planPendingBatchWithRemote(
             batch: List<PendingMovimientoEntity>,

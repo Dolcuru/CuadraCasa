@@ -140,4 +140,15 @@ class ConfiguracionTest {
             calls
         )
     }
+
+    @Test
+    fun `SPREADSHEET_ID_REGEX acepta IDs validos y rechaza cadenas malformadas`() {
+        val regex = cl.cuadracasa.app.ui.settings.ConfiguracionViewModel.SPREADSHEET_ID_REGEX
+        assertTrue(regex.matches("1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"))
+        assertTrue(regex.matches("abc_123-XYZ"))
+        assertFalse(regex.matches("id?foo=bar"))
+        assertFalse(regex.matches("../secret"))
+        assertFalse(regex.matches("has space"))
+        assertFalse(regex.matches(""))
+    }
 }

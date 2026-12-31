@@ -55,27 +55,36 @@ class BankNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (!::serviceScope.isInitialized) return
-        val packageName = sbn?.packageName ?: return
-        if (!SupportedBank.isKnownBankPackage(packageName)) return
-        if (sbn.isOngoing) return
-        val notification = sbn.notification ?: return
-        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+        if (!::serviceScope.isInitialized || sbn == null || sbn.isOngoing) return
+        val packageName = sbn.packageName
+        val notification = sbn.notification
+        if (packageName == null || notification == null) return
+        if (!isEligibleBankNotification(packageName, notification)) return
 
         if (preferencesLoaded) {
-            val bank = SupportedBank.findEnabledForPackage(packageName, enabledBankIds) ?: return
-            serviceScope.launch {
-                processNotification(bank, notification, sbn.postTime)
+            SupportedBank.findEnabledForPackage(packageName, enabledBankIds)?.let { bank ->
+                serviceScope.launch {
+                    processNotification(bank, notification, sbn.postTime)
+                }
             }
         } else {
             serviceScope.launch {
                 val ids = preferencesRepository.getEnabledBankNotificationIds()
                 enabledBankIds = ids
                 preferencesLoaded = true
-                val bank = SupportedBank.findEnabledForPackage(packageName, ids) ?: return@launch
-                processNotification(bank, notification, sbn.postTime)
+                SupportedBank.findEnabledForPackage(packageName, ids)?.let { bank ->
+                    processNotification(bank, notification, sbn.postTime)
+                }
             }
         }
+    }
+
+    private fun isEligibleBankNotification(
+        packageName: String,
+        notification: Notification
+    ): Boolean {
+        val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        return SupportedBank.isKnownBankPackage(packageName) && !isGroupSummary
     }
 
     private suspend fun processNotification(
@@ -85,9 +94,15 @@ class BankNotificationListenerService : NotificationListenerService() {
     ) {
         val (title, text) = runCatching {
             val extras = notification.extras ?: return
-            val extractedTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
-            val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
-            val shortText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+            val extractedTitle = extras.getCharSequence(Notification.EXTRA_TITLE)
+                ?.toString()
+                ?.take(MAX_NOTIFICATION_TEXT_LENGTH)
+            val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                ?.toString()
+                ?.take(MAX_NOTIFICATION_TEXT_LENGTH)
+            val shortText = extras.getCharSequence(Notification.EXTRA_TEXT)
+                ?.toString()
+                ?.take(MAX_NOTIFICATION_TEXT_LENGTH)
             extractedTitle to (bigText?.takeIf { it.isNotBlank() } ?: shortText)
         }.getOrNull() ?: return
 
@@ -124,5 +139,6 @@ class BankNotificationListenerService : NotificationListenerService() {
 
     companion object {
         private const val RETENTION_MILLIS = 14L * 24L * 60L * 60L * 1000L
+        private const val MAX_NOTIFICATION_TEXT_LENGTH = 1_000
     }
 }

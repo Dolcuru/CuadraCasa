@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -255,7 +257,9 @@ fun PresupuestoScreen(
                                 onCategoryClick = onCategoryClick,
                                 onEditItem = { editingItemRowNumber = it.rowNumber }
                             )
-                            item { Spacer(modifier = Modifier.height(16.dp)) }
+                            item(key = "presupuesto_left_spacer", contentType = "spacer") {
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
                         }
                         LazyColumn(
                             modifier = Modifier.weight(0.42f),
@@ -266,7 +270,9 @@ fun PresupuestoScreen(
                                 uiState = uiState,
                                 selectedMonthLabel = selectedMonthLabel
                             )
-                            item { Spacer(modifier = Modifier.height(16.dp)) }
+                            item(key = "presupuesto_right_spacer", contentType = "spacer") {
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
                         }
                     } else {
                         LazyColumn(
@@ -284,7 +290,9 @@ fun PresupuestoScreen(
                                 uiState = uiState,
                                 selectedMonthLabel = selectedMonthLabel
                             )
-                            item { Spacer(modifier = Modifier.height(16.dp)) }
+                            item(key = "presupuesto_left_spacer", contentType = "spacer") {
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
                         }
                         LazyColumn(
                             modifier = Modifier.weight(0.58f),
@@ -297,7 +305,9 @@ fun PresupuestoScreen(
                                 onCategoryClick = onCategoryClick,
                                 onEditItem = { editingItemRowNumber = it.rowNumber }
                             )
-                            item { Spacer(modifier = Modifier.height(16.dp)) }
+                            item(key = "presupuesto_right_spacer", contentType = "spacer") {
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
                         }
                     }
                 }
@@ -330,7 +340,9 @@ fun PresupuestoScreen(
                             )
                         }
                     }
-                    item { Spacer(modifier = Modifier.height(16.dp)) }
+                    item(key = "presupuesto_bottom_spacer", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
                 }
             }
         }
@@ -343,7 +355,7 @@ private fun LazyListScope.presupuestoHeaderItems(
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit
 ) {
-    item(key = "presupuesto_header") {
+    item(key = "presupuesto_header", contentType = "header") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -387,7 +399,9 @@ private fun LazyListScope.presupuestoHeaderItems(
     }
 
     uiState.errorMessage?.let { error ->
-        item(key = "presupuesto_error") { ErrorBannerCard(message = error) }
+        item(key = "presupuesto_error", contentType = "error_banner") {
+            ErrorBannerCard(message = error)
+        }
     }
 }
 
@@ -395,7 +409,7 @@ private fun LazyListScope.presupuestoSummaryCardItem(
     uiState: PresupuestoUiState,
     selectedMonthLabel: String
 ) {
-    item(key = "presupuesto_summary_card") {
+    item(key = "presupuesto_summary_card", contentType = "summary_card") {
         val totalProgress = if (uiState.totalPresupuestado > 0L) {
             (uiState.totalGastado.toFloat() / uiState.totalPresupuestado.toFloat())
                 .coerceIn(0f, 1f)
@@ -644,22 +658,29 @@ private fun PresupuestoCategoryCard(
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column(
+        Row(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = cardClickLabel,
+                        onClick = onCardClick
+                    )
+                    .semantics(mergeDescendants = true) {}
+                    .padding(end = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable(onClickLabel = cardClickLabel, onClick = onCardClick)
-                        .padding(end = 8.dp),
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -698,35 +719,7 @@ private fun PresupuestoCategoryCard(
                         }
                     }
                 }
-                if (isSaving) {
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .semantics {
-                                contentDescription = savingCategoryA11y
-                            },
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    IconButton(onClick = onEditClick, enabled = editEnabled) {
-                        Icon(
-                            Icons.Default.Edit,
-                            contentDescription = stringResource(
-                                R.string.budget_edit_category_a11y,
-                                item.categoria
-                            )
-                        )
-                    }
-                }
-            }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.small)
-                    .clickable(onClickLabel = cardClickLabel, onClick = onCardClick),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
                 LinearProgressIndicator(
                     progress = { progress },
                     color = progressColor,
@@ -797,6 +790,27 @@ private fun PresupuestoCategoryCard(
                             modifier = Modifier.size(16.dp)
                         )
                     }
+                }
+            }
+            if (isSaving) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .padding(14.dp)
+                        .size(20.dp)
+                        .semantics {
+                            contentDescription = savingCategoryA11y
+                        },
+                    strokeWidth = 2.dp
+                )
+            } else {
+                IconButton(onClick = onEditClick, enabled = editEnabled) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = stringResource(
+                            R.string.budget_edit_category_a11y,
+                            item.categoria
+                        )
+                    )
                 }
             }
         }

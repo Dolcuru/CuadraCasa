@@ -34,7 +34,7 @@ Editar una planilla de Excel o Google Sheets en el celular es lento, incómodo y
 
 CuadraCasa une lo mejor de ambos mundos: la rapidez de una app nativa en tu bolsillo con la libertad y transparencia de guardar todos tus datos en tu propio Google Sheets, sin pedirte jamás claves bancarias.
 
-¿QUÉ INCLUYE CUADRACASA v2.3?
+¿QUÉ INCLUYE CUADRACASA v2.6?
 
 • Explora antes de conectar tu cuenta
 Prueba la app con un modo de ejemplo local (sin iniciar sesión ni tocar tu Drive) para ver el resumen de 12 meses, presupuestos y saldos antes de crear o vincular tu planilla.
@@ -45,17 +45,20 @@ Toma una foto, elige una imagen o comparte un PDF hacia CuadraCasa. Se analiza 1
 • Alertas locales de bancos chilenos y Billetera de Google (opcional)
 Actívalo solo si quieres en Ajustes: captura avisos de compra de Itaú, BCI, Banco de Chile, Santander, BancoEstado, Falabella, Scotiabank, MACH, Tenpo y Billetera de Google para sugerirte rellenar el gasto. Apagado por defecto, 100% local y sin entregar claves bancarias.
 
-• Importación de cartolas (PDF Itaú/BCI y CSV otros bancos)
-Sube cartolas en PDF nativo de Banco Itaú o Banco BCI (Tarjeta de Crédito y Cuenta Corriente), o archivos CSV de Santander, Banco de Chile, BancoEstado, Falabella, Scotiabank y más (con guía paso a paso integrada). El soporte de PDF nativo para otros bancos está en desarrollo y se incluirá en futuras actualizaciones. Omite pagos de tarjeta, traspasos propios y duplicados.
+• Importación de cartolas (PDF Itaú/BCI/Banco de Chile y CSV otros bancos)
+Sube cartolas en PDF nativo de Banco Itaú, Banco BCI o Banco de Chile (Tarjeta de Crédito y Cuenta Corriente), o archivos CSV de Santander, BancoEstado, Falabella, Scotiabank y más (con guía paso a paso integrada). El soporte de PDF nativo para otros bancos está en desarrollo y se incluirá en futuras actualizaciones. Omite pagos de tarjeta, traspasos propios y duplicados.
 
 • Liquidación del hogar y balance personal
-Divide gastos en partes iguales, por porcentaje o individuales entre hasta 11 integrantes y administra múltiples hogares. Ve en un segundo cuánto pagó cada persona, tu balance personal y qué transferencias saldan el mes.
+Divide gastos en partes iguales, por porcentaje o individuales entre hasta 11 integrantes y administra múltiples hogares. Ve en un segundo cuánto pagó cada persona, tu balance personal y qué transferencias saldan el mes, cuadrando exacto al peso.
+
+• Dividir cuenta desde la boleta
+Escanea la boleta del restaurante o supermercado (o ingresa los ítems a mano), reparte en partes iguales o por ítem con propina y descuentos, y comparte el cobro listo para WhatsApp. Todo en tu teléfono.
 
 • Presupuesto mensual y evolución de 12 meses
 Define topes por categoría con alertas de ritmo de gasto, compara ingresos vs. gastos en un gráfico anual interactivo y toca cualquier cifra para ir al detalle.
 
 • Pensada para el día a día en Chile
-Modo offline-first (registra sin señal en el supermercado o el metro y sincroniza al volver internet), widget de inicio, CLP y USD con dólar automático, plantillas de gastos frecuentes y Material You en modo claro u oscuro.
+Modo offline-first (registra sin señal en el supermercado o el metro y sincroniza al volver internet), widget de inicio, CLP y USD con dólar automático, plantillas de gastos frecuentes, Material You y 10 paletas de color en modo claro u oscuro.
 
 PRIVACIDAD SIN LETRA CHICA
 
@@ -68,20 +71,22 @@ DISPONIBILIDAD ACTUAL
 CuadraCasa es una app nativa de Android actualmente en prueba abierta gratuita (Open Beta). ¿Tu pareja o familia usa iPhone o computador? Como toda la información vive en tu Google Sheets compartido, pueden revisar y editar la misma planilla directo desde la app de Google Sheets o el navegador sin perder sincronización.
 ```
 
-- **Largo:** 3.333 / 4.000 caracteres.
+- **Largo:** 3.759 / 4.000 caracteres.
 
 ---
 
 ## 4. Notas de la versión / What's New (máx. 500 caracteres)
 
 ```text
-Novedades en v2.3.0:
-• Nuevas cuentas fijas mensuales en Registrar → Cuentas fijas (arriendo, luz, agua, internet y más), 100% locales con registro en un toque y Deshacer.
-• Corrección en la fórmula de Presupuesto (SUMPRODUCT + TO_TEXT) para que Gastado muestre los montos exactos del mes, con auto-reparación en planillas existentes.
-• Migración a Navigation 3, menor tamaño de app (optimización R8) y mejoras de estabilidad.
+Novedades en v2.6.3:
+• Estadísticas anónimas ahora son opcionales (desactivadas por defecto) y se pueden revocar en Ajustes.
+• Reparto que cuadra exacto al peso, sin diferencias por redondeo.
+• Lectura más robusta de cartolas PDF y boletas.
+• App más liviana y rápida: fuente variable, perfil de arranque y menor tamaño.
+• Mejoras de accesibilidad y estabilidad.
 ```
 
-- **Largo:** 426 / 500 caracteres.
+- **Largo:** 362 / 500 caracteres.
 
 ---
 
@@ -89,16 +94,16 @@ Novedades en v2.3.0:
 
 Configuración exacta correspondiente a la analítica anónima mínima con Firebase Analytics (`AD_ID`, `SSAID`, señales publicitarias y auto-screen-reporting desactivados por código):
 
-- **¿Tu app recopila o comparte alguno de los tipos de datos de usuario obligatorios?** → **Sí** (solo recopilación de estadísticas anónimas; **no** se comparten datos con terceros).
+- **¿Tu app recopila o comparte alguno de los tipos de datos de usuario obligatorios?** → **Sí** (solo recopilación **opt-in** de estadísticas anónimas si el usuario la activa expresamente; **no** se comparten datos con terceros).
 - **¿Todos los datos recopilados están encriptados en tránsito?** → **Sí** (HTTPS/TLS).
-- **¿Ofreces una forma para que los usuarios soliciten la eliminación de sus datos / desactiven la recopilación?** → La recopilación de analítica anónima es **opcional** y puede desactivarse en cualquier momento desde **Ajustes → Estadísticas anónimas de uso**.
+- **¿Ofreces una forma para que los usuarios soliciten la eliminación de sus datos / desactiven la recopilación?** → La recopilación de analítica anónima viene **desactivada por defecto (opt-in)** en la bienvenida y en **Ajustes → Estadísticas anónimas de uso**. Al desactivarla se detiene la recopilación y se ejecuta `resetAnalyticsData()` para borrar los datos e identificador locales de Firebase Analytics.
 - **Tipos de datos a marcar:**
   1. **Actividad en la app → Interacciones con la app**
-     - Recopilado: **Sí** · Compartido: **No** · Efímero: **No** · Opcional: **Sí** (el usuario puede desactivarlo en Ajustes).
+     - Recopilado: **Sí (opt-in)** · Compartido: **No** · Efímero: **No** · Opcional: **Sí** (desactivado por defecto; el usuario decide activarlo en bienvenida o Ajustes).
      - Finalidad: **Estadísticas (Analytics)** únicamente.
      - Qué mide exactamente: 7 eventos anónimos de navegación del embudo (`onboarding_carousel_completed`, `demo_mode_started`, `connect_sheets_clicked`, `oauth_sign_in_completed`, `sheets_linked_success`, `csv_guide_opened`, `notifications_optin_enabled`), p. ej. cuántos usuarios pasan del modo de ejemplo a conectar su Google Sheets. Nunca incluye montos, comercios, correos ni IDs de planilla.
   2. **ID de dispositivo u otros IDs**
-     - Recopilado: **Sí** (App Instance ID técnico interno de Firebase Analytics; `AD_ID` y `SSAID` están desactivados y `com.google.android.gms.permission.AD_ID` se elimina del manifiesto) · Compartido: **No** · Opcional: **Sí**.
+     - Recopilado: **Sí (opt-in)** (App Instance ID técnico interno de Firebase Analytics; `AD_ID` y `SSAID` están desactivados y `com.google.android.gms.permission.AD_ID` se elimina del manifiesto) · Compartido: **No** · Opcional: **Sí**.
      - Finalidad: **Estadísticas (Analytics)** únicamente.
 - **Datos financieros / Información personal / Mensajes:** **No recopilados ni compartidos** por el desarrollador (viven únicamente en el Google Sheets del usuario).
 - **Declaración de ID de publicidad (Advertising ID):** **No** (el permiso `AD_ID` fue removido con `tools:node="remove"`).

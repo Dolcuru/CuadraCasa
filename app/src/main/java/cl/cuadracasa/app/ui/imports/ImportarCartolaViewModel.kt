@@ -411,84 +411,87 @@ class ImportarCartolaViewModel @Inject constructor(
                             "Leyendo movimientos existentes para evitar duplicados…"
                     )
                 }
-                val existingMovimientos = sheetsRepository.getMovimientos(spreadsheetId)
-                val existingUuids = existingMovimientos
-                    .map { it.idUuid.trim().lowercase(Locale.ROOT) }
-                    .filter { it.isNotBlank() }
-                    .toHashSet()
+                val (existingUuids, newMovimientos, duplicateCount) =
+                    sheetsRepository.withWriteLock {
+                        val existingMovimientos = sheetsRepository.getMovimientos(spreadsheetId)
+                        val existingIds = existingMovimientos
+                            .map { it.idUuid.trim().lowercase(Locale.ROOT) }
+                            .filter { it.isNotBlank() }
+                            .toHashSet()
 
-                val uniqueNew = toImport.filterNot {
-                    it.idUuid.trim().lowercase(Locale.ROOT) in
-                        existingUuids
-                }
-                val duplicateCount = toImport.size - uniqueNew.size
-
-                val integrantes = householdConfigRepository.getConfiguracion(spreadsheetId)
-                val effectiveMembers = integrantes.ifEmpty {
-                    listOf(Integrante(email = payerEmail, nombre = ""))
-                }
-                val newMovimientos = withContext(defaultDispatcher) {
-                    uniqueNew.map { item ->
-                        val (resolvedModo, resolvedDetalleJson) = resolveImportReparto(
-                            tipoMovimiento = item.tipoMovimiento,
-                            selectedModoReparto = modoReparto,
-                            integrantes = effectiveMembers,
-                            pagadoPorEmail = payerEmail
-                        )
-                        Movimiento(
-                            idUuid = item.idUuid,
-                            fecha = item.fechaIso,
-                            mesAnio = item.mesAnio,
-                            pagadoPor = payerEmail,
-                            categoria = item.categoria,
-                            descripcion = item.descripcion,
-                            moneda = Moneda.CLP,
-                            montoOriginal = item.montoClp.toDouble(),
-                            tipoCambio = 1.0,
-                            montoClp = item.montoClp,
-                            modoReparto = resolvedModo,
-                            detalleRepartoJson = resolvedDetalleJson,
-                            registradoPor = userEmail.ifBlank { payerEmail },
-                            tipoMovimiento = item.tipoMovimiento
-                        )
-                    }
-                }
-
-                if (newMovimientos.isNotEmpty()) {
-                    val chunks = newMovimientos.chunked(IMPORT_BATCH_SIZE)
-                    chunks.forEachIndexed { index, chunk ->
-                        _uiState.update {
-                            it.copy(
-                                importProgressText =
-                                    "Subiendo lote ${index + 1} de ${chunks.size} " +
-                                        "(${newMovimientos.size} movimientos)…"
-                            )
+                        val uniqueNew = toImport.filterNot {
+                            it.idUuid.trim().lowercase(Locale.ROOT) in existingIds
                         }
-                        sheetsRepository.appendMovimientos(spreadsheetId, chunk)
-                    }
+                        val dupCount = toImport.size - uniqueNew.size
 
-                    _uiState.update {
-                        it.copy(importProgressText = "Recalculando saldos y liquidación…")
+                        val integrantes = householdConfigRepository.getConfiguracion(spreadsheetId)
+                        val effectiveMembers = integrantes.ifEmpty {
+                            listOf(Integrante(email = payerEmail, nombre = ""))
+                        }
+                        val builtMovimientos = withContext(defaultDispatcher) {
+                            uniqueNew.map { item ->
+                                val (resolvedModo, resolvedDetalleJson) = resolveImportReparto(
+                                    tipoMovimiento = item.tipoMovimiento,
+                                    selectedModoReparto = modoReparto,
+                                    integrantes = effectiveMembers,
+                                    pagadoPorEmail = payerEmail
+                                )
+                                Movimiento(
+                                    idUuid = item.idUuid,
+                                    fecha = item.fechaIso,
+                                    mesAnio = item.mesAnio,
+                                    pagadoPor = payerEmail,
+                                    categoria = item.categoria,
+                                    descripcion = item.descripcion,
+                                    moneda = Moneda.CLP,
+                                    montoOriginal = item.montoClp.toDouble(),
+                                    tipoCambio = 1.0,
+                                    montoClp = item.montoClp,
+                                    modoReparto = resolvedModo,
+                                    detalleRepartoJson = resolvedDetalleJson,
+                                    registradoPor = userEmail.ifBlank { payerEmail },
+                                    tipoMovimiento = item.tipoMovimiento
+                                )
+                            }
+                        }
+
+                        if (builtMovimientos.isNotEmpty()) {
+                            val chunks = builtMovimientos.chunked(IMPORT_BATCH_SIZE)
+                            chunks.forEachIndexed { index, chunk ->
+                                _uiState.update {
+                                    it.copy(
+                                        importProgressText =
+                                            "Subiendo lote ${index + 1} de ${chunks.size} " +
+                                                "(${builtMovimientos.size} movimientos)…"
+                                    )
+                                }
+                                sheetsRepository.appendMovimientos(spreadsheetId, chunk)
+                            }
+
+                            _uiState.update {
+                                it.copy(importProgressText = "Recalculando saldos y liquidación…")
+                            }
+                            val (liquidacionData, rowsA2ToD30) = withContext(defaultDispatcher) {
+                                val combinedMovimientos = existingMovimientos + builtMovimientos
+                                val data = LiquidacionCalculator.calcular(
+                                    integrantes = integrantes,
+                                    movimientos = combinedMovimientos,
+                                    onWarning = { msg -> Log.w(TAG, msg) }
+                                )
+                                val rows = LiquidacionCalculator.buildSheetRowsA2ToD30(
+                                    data = data,
+                                    onWarning = { msg -> Log.w(TAG, msg) }
+                                )
+                                data to rows
+                            }
+                            sheetsRepository.overwriteLiquidacion(spreadsheetId, rowsA2ToD30)
+                            val userSaldo = liquidacionData.saldos.firstOrNull {
+                                it.integrante.equals(userEmail, ignoreCase = true)
+                            }
+                            topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
+                        }
+                        Triple(existingIds, builtMovimientos, dupCount)
                     }
-                    val (liquidacionData, rowsA2ToD30) = withContext(defaultDispatcher) {
-                        val combinedMovimientos = existingMovimientos + newMovimientos
-                        val data = LiquidacionCalculator.calcular(
-                            integrantes = integrantes,
-                            movimientos = combinedMovimientos,
-                            onWarning = { msg -> Log.w(TAG, msg) }
-                        )
-                        val rows = LiquidacionCalculator.buildSheetRowsA2ToD30(
-                            data = data,
-                            onWarning = { msg -> Log.w(TAG, msg) }
-                        )
-                        data to rows
-                    }
-                    sheetsRepository.overwriteLiquidacion(spreadsheetId, rowsA2ToD30)
-                    val userSaldo = liquidacionData.saldos.firstOrNull {
-                        it.integrante.equals(userEmail, ignoreCase = true)
-                    }
-                    topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
-                }
 
                 val uploadedIds = (
                     existingUuids + newMovimientos.map { it.idUuid.trim().lowercase(Locale.ROOT) }

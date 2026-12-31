@@ -80,7 +80,7 @@ class ResumenViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     pendingMovimientoDao: PendingMovimientoDao,
     syncStatusRepository: SyncStatusRepository,
-    private val topBarStateRepository: TopBarStateRepository,
+    topBarStateRepository: TopBarStateRepository,
     private val reauthCoordinator: ReauthCoordinator,
     @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher =
         Dispatchers.Default

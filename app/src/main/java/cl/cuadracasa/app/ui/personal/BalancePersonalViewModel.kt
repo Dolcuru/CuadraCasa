@@ -85,7 +85,7 @@ class BalancePersonalViewModel @Inject constructor(
     private val crossTabNavigationRepository: CrossTabNavigationRepository,
     syncStatusRepository: SyncStatusRepository,
     private val reauthCoordinator: ReauthCoordinator,
-    @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher =
+    @DefaultDispatcher defaultDispatcher: CoroutineDispatcher =
         Dispatchers.Default
 ) : ViewModel() {
 
@@ -200,9 +200,9 @@ class BalancePersonalViewModel @Inject constructor(
                 .drop(1)
                 .collect {
                     refreshGate.invalidate()
-                    remoteState.update {
+                    remoteState.update { current ->
                         PersonalBalanceRemoteState(
-                            loggedInUserEmail = it.loggedInUserEmail
+                            loggedInUserEmail = current.loggedInUserEmail
                         )
                     }
                     selectionState.value = PersonalBalanceSelection()

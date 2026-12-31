@@ -92,6 +92,7 @@ class MainTopBarViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect { spreadsheetId ->
+                    widgetUpdater.clearSnapshot()
                     if (!spreadsheetId.isNullOrBlank()) {
                         refreshUserBalanceSilently()
                     }

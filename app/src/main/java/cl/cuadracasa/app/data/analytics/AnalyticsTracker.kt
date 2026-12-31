@@ -31,6 +31,7 @@ enum class SheetsLinkMethod(val paramValue: String) {
 interface AnalyticsBackend {
     fun setCollectionEnabled(enabled: Boolean)
     fun logEvent(name: String, params: Map<String, String>)
+    fun resetAnalyticsData() {}
 }
 
 class FirebaseAnalyticsBackend(context: Context) : AnalyticsBackend {
@@ -51,16 +52,21 @@ class FirebaseAnalyticsBackend(context: Context) : AnalyticsBackend {
         }
         firebaseAnalytics.logEvent(name, bundle)
     }
+
+    override fun resetAnalyticsData() {
+        firebaseAnalytics.resetAnalyticsData()
+    }
 }
 
 /**
  * Emisor único de eventos anónimos de navegación.
- * Respeta el interruptor de opt-out del usuario en Ajustes y restringe los parámetros
+ * Funciona en modo opt-in (desactivado por defecto) respetando el consentimiento en
+ * bienvenida/Ajustes, purga los datos locales al desactivarse y restringe los parámetros
  * a valores cerrados (enums) para impedir cualquier fuga accidental de datos sensibles.
  */
 class AnalyticsTracker(
     private val backend: AnalyticsBackend,
-    initialCollectionEnabled: Boolean = true
+    initialCollectionEnabled: Boolean = false
 ) {
 
     @Volatile
@@ -68,8 +74,12 @@ class AnalyticsTracker(
         private set
 
     fun setCollectionEnabled(enabled: Boolean) {
+        val wasEnabled = isCollectionEnabled
         isCollectionEnabled = enabled
         backend.setCollectionEnabled(enabled)
+        if (wasEnabled && !enabled) {
+            backend.resetAnalyticsData()
+        }
     }
 
     fun logOnboardingCarouselCompleted() {

@@ -30,6 +30,9 @@ import com.google.api.services.sheets.v4.model.ValueRange
 import java.io.IOException
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -301,13 +304,6 @@ class SheetsAndSyncTest {
             registradoPor = "ana@hogar.cl"
         )
 
-        val plan = SyncMovimientosWorker.planPendingBatch(
-            batch = listOf(pending("u1"), pending("u2"), pending("u3")),
-            existingUuids = setOf("U1", "u3")
-        )
-        assertEquals(listOf("u1", "u3"), plan.alreadyInSheetUuids)
-        assertEquals(listOf("u2"), plan.toSendEntities.map { it.idUuid })
-
         // planPendingBatchWithRemote distingue filas sin cambios vs editadas en vuelo
         val u1 = pending("u1")
         val u2 = pending("u2")
@@ -319,6 +315,7 @@ class SheetsAndSyncTest {
                 "u3" to pending("u3").toDomain()
             )
         )
+        assertEquals(listOf("u1"), remotePlan.alreadyInSheetUuids)
         assertEquals(listOf("u1"), remotePlan.unchangedInSheetEntities.map { it.idUuid })
         assertEquals(listOf("u3"), remotePlan.modifiedInSheetEntities.map { it.idUuid })
         assertEquals(listOf("u2"), remotePlan.toSendEntities.map { it.idUuid })
@@ -593,4 +590,47 @@ class SheetsAndSyncTest {
                 (failedTwice as SyncStepOutcome.Terminal).result
             )
         }
+
+    @Test
+    fun `withWriteLock serializa bloques concurrentes sin solapar`() = runBlocking {
+        val repo = SheetsRepository(
+            apiExecutor = SheetsApiExecutor(
+                googleApiProvider = GoogleApiProvider(
+                    NetHttpTransport(),
+                    GsonFactory.getDefaultInstance()
+                ),
+                tokenRepository = TokenRepository()
+            )
+        )
+        var inFlight = 0
+        var maxInFlight = 0
+        val events = mutableListOf<String>()
+        coroutineScope {
+            val job1 = launch {
+                repo.withWriteLock {
+                    inFlight++
+                    if (inFlight > maxInFlight) maxInFlight = inFlight
+                    events.add("start1")
+                    delay(50)
+                    events.add("end1")
+                    inFlight--
+                }
+            }
+            val job2 = launch {
+                delay(10)
+                repo.withWriteLock {
+                    inFlight++
+                    if (inFlight > maxInFlight) maxInFlight = inFlight
+                    events.add("start2")
+                    delay(10)
+                    events.add("end2")
+                    inFlight--
+                }
+            }
+            job1.join()
+            job2.join()
+        }
+        assertEquals(1, maxInFlight)
+        assertEquals(listOf("start1", "end1", "start2", "end2"), events)
+    }
 }

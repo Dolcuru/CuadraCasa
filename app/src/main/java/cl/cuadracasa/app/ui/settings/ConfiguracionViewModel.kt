@@ -62,7 +62,7 @@ data class ArchiveHistoryUiState(
 data class ConfiguracionUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val appTheme: AppThemeOption = AppThemeOption.Default,
-    val analyticsEnabled: Boolean = true,
+    val analyticsEnabled: Boolean = false,
     val layoutConfig: AppLayoutConfig = AppLayoutConfig.Default,
     val enabledBankIds: Set<String> = emptySet(),
     val currentUserEmail: String = "",
@@ -242,7 +242,7 @@ class ConfiguracionViewModel @Inject constructor(
             emitSnackbar("Ingresa un nombre para identificar esta casa.")
             return
         }
-        if (cleanId.isBlank()) {
+        if (cleanId.isBlank() || !SPREADSHEET_ID_REGEX.matches(cleanId)) {
             emitSnackbar("Selecciona una planilla válida de Google Sheets.")
             return
         }
@@ -950,5 +950,7 @@ class ConfiguracionViewModel @Inject constructor(
             }
             return null
         }
+
+        internal val SPREADSHEET_ID_REGEX = Regex("^[a-zA-Z0-9_-]+$")
     }
 }

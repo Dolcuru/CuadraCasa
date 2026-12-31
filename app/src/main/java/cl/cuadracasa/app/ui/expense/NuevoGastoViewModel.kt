@@ -548,7 +548,7 @@ class NuevoGastoViewModel @Inject constructor(
                     val pct = parsedDetalle.entries
                         .firstOrNull { it.key.equals(member.email, ignoreCase = true) }
                         ?.value
-                    member.email to (pct?.let(::formatDecimalUs) ?: "")
+                    member.email to pct?.let(::formatDecimalUs).orEmpty()
                 }
             } else {
                 state.porcentajesInput
@@ -2040,26 +2040,6 @@ class NuevoGastoViewModel @Inject constructor(
 
     companion object {
         private const val MAX_CLP_DIGITS = 12
-
-        internal fun buildBatchSuggestionEntities(
-            suggestions: List<BankSuggestionEntity>,
-            pagadoPor: String,
-            registradoPor: String,
-            modoReparto: ModoReparto,
-            detalleRepartoJson: String,
-            usdRate: Double,
-            categoryHistory: Map<String, String>,
-            expenseCategories: List<String>
-        ): List<PendingMovimientoEntity> = BankSuggestionRepository.buildBatchSuggestionPairs(
-            suggestions = suggestions,
-            pagadoPor = pagadoPor,
-            registradoPor = registradoPor,
-            modoReparto = modoReparto,
-            detalleRepartoJson = detalleRepartoJson,
-            usdRate = usdRate,
-            categoryHistory = categoryHistory,
-            expenseCategories = expenseCategories
-        ).map { it.first }
         private const val MAX_RECENT_FINGERPRINTS = 20
 
         internal fun resolveUsdTipoCambioInput(fetchedRate: Double?, currentInput: String): String {

@@ -28,6 +28,10 @@
         android:usesCleartextTraffic="false"
         tools:targetApi="33">
 
+        <profileable
+            android:shell="true"
+            tools:targetApi="29" />
+
         <!-- Endurecimiento de privacidad de Firebase Analytics: solo 7 eventos anónimos -->
         <meta-data
             android:name="firebase_analytics_collection_enabled"

@@ -4,12 +4,6 @@ import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 
 object Routes {
-    const val LOGIN = "login"
-    const val DEMO = "demo"
-    const val CREATE_SPREADSHEET = "create_spreadsheet"
-    const val LINK_SPREADSHEET = "link_spreadsheet"
-    const val MAIN = "main"
-
     // Main navigation tabs
     const val TAB_RESUMEN = "tab_resumen"
     const val TAB_REGISTRAR = "tab_registrar"

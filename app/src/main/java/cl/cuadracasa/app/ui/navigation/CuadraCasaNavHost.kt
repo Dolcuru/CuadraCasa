@@ -1,6 +1,7 @@
 package cl.cuadracasa.app.ui.navigation
 
 import android.net.Uri
+import androidx.activity.compose.ReportDrawn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -329,7 +330,8 @@ fun CuadraCasaAppRoot(
                                     rootBackStack.replaceAll(RootKey.Main)
                                 }
                             }
-                        }
+                        },
+                        onAnalyticsEnabledChanged = onboardingViewModel::onAnalyticsEnabledChanged
                     )
                 }
 
@@ -451,6 +453,7 @@ private fun MainTabsScaffold(
 ) {
     val useNavigationRail = rememberUseNavigationRail()
     val isCompactHeight = rememberIsCompactHeight()
+    ReportDrawn()
 
     // Fija el destino inicial al entrar a Main para que cambiar la pantalla inicial en Ajustes
     // no reinicie el estado de navegación mientras el usuario sigue editando preferencias.

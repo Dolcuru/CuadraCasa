@@ -159,7 +159,7 @@ class BillSplitRepository @Inject constructor(
                     val assigned = itemObj.getAsJsonArray("asignadosIds")
                         ?.mapNotNull { a -> a.takeIf { !it.isJsonNull }?.asString }
                         ?.toSet()
-                        ?: emptySet()
+                        .orEmpty()
                     BillSplitItem(
                         id = itemId,
                         nombre = nombre,

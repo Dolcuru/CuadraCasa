@@ -815,7 +815,7 @@ fun ConfiguracionScreen(
                     }
                 }
 
-                item {
+                item(key = "settings_add_member_button", contentType = "settings_action") {
                     Button(
                         onClick = { showAddDialog = true },
                         enabled = uiState.canAddMoreMembers &&
@@ -977,6 +977,7 @@ fun ConfiguracionScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .clip(MaterialTheme.shapes.small)
                                     .toggleable(
                                         value = uiState.analyticsEnabled,
@@ -1113,7 +1114,9 @@ fun ConfiguracionScreen(
                     }
                 }
 
-                item { Spacer(modifier = Modifier.height(16.dp)) }
+                item(key = "settings_bottom_spacer", contentType = "spacer") {
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
             }
         }
     }
