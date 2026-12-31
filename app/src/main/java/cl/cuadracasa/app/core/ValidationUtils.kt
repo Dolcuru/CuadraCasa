@@ -16,6 +16,9 @@ object ValidationUtils {
         Regex("https://docs\\.google\\.com/spreadsheets/d/([a-zA-Z0-9_-]+)")
 
     private val CHILE_LOCALE: Locale = Locale.forLanguageTag("es-CL")
+    private val CLP_FORMATTER: ThreadLocal<NumberFormat> = ThreadLocal.withInitial {
+        NumberFormat.getIntegerInstance(CHILE_LOCALE)
+    }
     private val THOUSANDS_COMMA_REGEX = Regex("^[+-]?[1-9]\\d{0,2}(,\\d{3})+$")
     private val THOUSANDS_DOT_REGEX = Regex("^[+-]?[1-9]\\d{0,2}(\\.\\d{3})+$")
     private val COMBINING_MARKS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
@@ -80,7 +83,8 @@ object ValidationUtils {
 
     /** Formatea [amount] en pesos chilenos con separador de miles (ej. `\$12.500`). */
     fun formatClp(amount: Long): String {
-        val formatted = NumberFormat.getIntegerInstance(CHILE_LOCALE).format(abs(amount))
+        val formatter = CLP_FORMATTER.get() ?: NumberFormat.getIntegerInstance(CHILE_LOCALE)
+        val formatted = formatter.format(abs(amount))
         return if (amount < 0) "-\$$formatted" else "\$$formatted"
     }
 

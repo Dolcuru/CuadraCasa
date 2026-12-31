@@ -248,6 +248,20 @@ class SaldosMovimientosViewModel @Inject constructor(
         settleTransfers(uiState.value.actionableTransfers)
     }
 
+    private suspend fun loadLivePendingSettlementKeys(): Set<String> =
+        pendingMovimientoDao.getPendingBatch(100)
+            .mapNotNull { entity ->
+                if (entity.tipoMovimiento != TipoMovimiento.TRANSFERENCIA.sheetValue) {
+                    return@mapNotNull null
+                }
+                val recipient = RepartoCalculator.fromJson(entity.detalleRepartoJson)
+                    .keys
+                    .firstOrNull()
+                    ?: return@mapNotNull null
+                settlementKey(entity.pagadoPor, recipient, entity.montoClp)
+            }
+            .toSet()
+
     private fun settleTransfers(transfers: List<TransferenciaSugerida>) {
         if (remoteState.value.isSettling) return
         val state = uiState.value
@@ -257,10 +271,20 @@ class SaldosMovimientosViewModel @Inject constructor(
         remoteState.update { it.copy(isSettling = true) }
         viewModelScope.launch {
             try {
+                // Reconsulta Room antes de insertar para evitar duplicados si el usuario confirma
+                // dos veces seguidas antes de que el Flow de pendientes vuelva a emitir.
+                val livePendingKeys = loadLivePendingSettlementKeys()
+                val trulyPendingFree = pendingFree.filterNot {
+                    settlementKey(it.deudor, it.acreedor, it.montoClp) in livePendingKeys
+                }
+                if (trulyPendingFree.isEmpty()) {
+                    remoteState.update { it.copy(isSettling = false) }
+                    return@launch
+                }
                 val fechaIso = DateTimeUtils.todayIsoSantiago()
                 val mesAnio = DateTimeUtils.deriveMesAnio(fechaIso)
                 val userEmail = preferencesRepository.getUserEmail()?.trim().orEmpty()
-                val entities = pendingFree.map { t ->
+                val entities = trulyPendingFree.map { t ->
                     val receptorNombre = state.displayNameFor(t.acreedor)
                     PendingMovimientoEntity(
                         idUuid = UUID.randomUUID().toString(),
@@ -334,7 +358,7 @@ class SaldosMovimientosViewModel @Inject constructor(
                 sheetsRepository.withWriteLock {
                     val (sheetLiquidacion, movimientos, integrantes) = coroutineScope {
                         val liqDeferred = async { sheetsRepository.getLiquidacion(spreadsheetId) }
-                        val movsDeferred = async {
+                        val movsDeferred = async(defaultDispatcher) {
                             sheetsRepository.getMovimientos(spreadsheetId).sortedByDescending {
                                 it.fecha
                             }
@@ -358,9 +382,7 @@ class SaldosMovimientosViewModel @Inject constructor(
                             val missing = LiquidacionCalculator.findMissingEqualSplitMovimientos(
                                 movimientos
                             )
-                            val computed = if (resolvedIntegrantes.isNotEmpty() &&
-                                movimientos.isNotEmpty()
-                            ) {
+                            val computed = if (resolvedIntegrantes.isNotEmpty()) {
                                 LiquidacionCalculator.calcular(
                                     integrantes = resolvedIntegrantes,
                                     movimientos = movimientos,
@@ -370,7 +392,6 @@ class SaldosMovimientosViewModel @Inject constructor(
                                 sheetLiquidacion
                             }
                             val rows = if (resolvedIntegrantes.isNotEmpty() &&
-                                movimientos.isNotEmpty() &&
                                 computed != sheetLiquidacion
                             ) {
                                 LiquidacionCalculator.buildSheetRowsA2ToD30(computed)
@@ -461,7 +482,7 @@ class SaldosMovimientosViewModel @Inject constructor(
             try {
                 sheetsRepository.withWriteLock {
                     val (movimientos, integrantes) = coroutineScope {
-                        val movsDeferred = async {
+                        val movsDeferred = async(defaultDispatcher) {
                             sheetsRepository.getMovimientos(spreadsheetId).sortedByDescending {
                                 it.fecha
                             }

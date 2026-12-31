@@ -8,6 +8,7 @@ import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
 import cl.cuadracasa.app.data.sync.SyncScheduler
+import cl.cuadracasa.app.di.DefaultDispatcher
 import cl.cuadracasa.app.domain.logic.CategoryHistoryMatcher
 import cl.cuadracasa.app.domain.logic.statements.StatementCategorizer
 import cl.cuadracasa.app.domain.model.ModoReparto
@@ -17,9 +18,12 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToLong
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class RegisteredSuggestionEntry(val pendingUuid: String, val suggestion: BankSuggestionEntity)
 
@@ -44,7 +48,8 @@ class BankSuggestionRepository internal constructor(
     private val bankSuggestionDao: BankSuggestionDao,
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val onEnqueueSync: () -> Unit,
-    private val database: CuadraCasaDatabase? = null
+    private val database: CuadraCasaDatabase? = null,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
 
     @Inject
@@ -52,12 +57,14 @@ class BankSuggestionRepository internal constructor(
         database: CuadraCasaDatabase,
         bankSuggestionDao: BankSuggestionDao,
         pendingMovimientoDao: PendingMovimientoDao,
-        syncScheduler: SyncScheduler
+        syncScheduler: SyncScheduler,
+        @DefaultDispatcher defaultDispatcher: CoroutineDispatcher
     ) : this(
         bankSuggestionDao = bankSuggestionDao,
         pendingMovimientoDao = pendingMovimientoDao,
         onEnqueueSync = syncScheduler::enqueueSync,
-        database = database
+        database = database,
+        defaultDispatcher = defaultDispatcher
     )
 
     private val batchMutex = Mutex()
@@ -85,16 +92,18 @@ class BankSuggestionRepository internal constructor(
         categoryHistory: Map<String, String>,
         expenseCategories: List<String>
     ): RegisterBankSuggestionsBatchOutcome = batchMutex.withLock {
-        val pairs = buildBatchSuggestionPairs(
-            suggestions = suggestions,
-            pagadoPor = pagadoPor,
-            registradoPor = registradoPor,
-            modoReparto = modoReparto,
-            detalleRepartoJson = detalleRepartoJson,
-            usdRate = usdRate,
-            categoryHistory = categoryHistory,
-            expenseCategories = expenseCategories
-        )
+        val pairs = withContext(defaultDispatcher) {
+            buildBatchSuggestionPairs(
+                suggestions = suggestions,
+                pagadoPor = pagadoPor,
+                registradoPor = registradoPor,
+                modoReparto = modoReparto,
+                detalleRepartoJson = detalleRepartoJson,
+                usdRate = usdRate,
+                categoryHistory = categoryHistory,
+                expenseCategories = expenseCategories
+            )
+        }
         if (pairs.isEmpty()) return@withLock RegisterBankSuggestionsBatchOutcome.Empty
 
         val pendingEntities = pairs.map { (entity, _) -> entity }

@@ -5,10 +5,14 @@ import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.statements.StatementCategorizer
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.TipoMovimiento
-import com.google.gson.JsonParser
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToLong
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 
 enum class ReceiptEngine(val label: String) {
     GEMINI_NANO("Gemini Nano"),
@@ -31,6 +35,7 @@ data class ParsedReceipt(
  */
 object ReceiptTextParser {
 
+    private val lenientJson = Json { isLenient = true }
     private const val FALLBACK_DESCRIPTION = "Compra en boleta"
     private const val MAX_DESCRIPTION_LENGTH = 60
     private const val MAX_CLP_AMOUNT = 50_000_000.0
@@ -200,17 +205,16 @@ object ReceiptTextParser {
         if (start < 0 || end <= start) return null
         val jsonText = rawResponse.substring(start, end + 1)
 
-        val root = runCatching { JsonParser.parseString(jsonText) }
-            .getOrNull()
-            ?.takeIf { it.isJsonObject }
-            ?.asJsonObject
+        val root = runCatching { lenientJson.parseToJsonElement(jsonText) }
+            .getOrNull() as? JsonObject
             ?: return null
 
-        val fieldsByLowerKey = root.entrySet().associate { (k, v) -> k.lowercase(Locale.ROOT) to v }
+        val fieldsByLowerKey = root.entries.associate { (k, v) -> k.lowercase(Locale.ROOT) to v }
         fun stringField(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
-            fieldsByLowerKey[key]
-                ?.takeIf { it.isJsonPrimitive && !it.isJsonNull }
-                ?.let { runCatching { it.asString.trim() }.getOrNull() }
+            (fieldsByLowerKey[key] as? JsonPrimitive)
+                ?.takeIf { it !is JsonNull }
+                ?.content
+                ?.trim()
                 ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
         }
 
@@ -222,11 +226,12 @@ object ReceiptTextParser {
         }
 
         val montoElement = fieldsByLowerKey["monto"] ?: fieldsByLowerKey["total"] ?: return null
+        val montoPrim = montoElement as? JsonPrimitive
         val monto = when {
-            !montoElement.isJsonPrimitive || montoElement.isJsonNull -> null
+            montoPrim == null || montoPrim is JsonNull -> null
 
-            montoElement.asJsonPrimitive.isNumber -> {
-                val rawDouble = runCatching { montoElement.asDouble }.getOrNull()
+            !montoPrim.isString -> {
+                val rawDouble = montoPrim.doubleOrNull
                 if (rawDouble != null && rawDouble.isFinite()) {
                     if (moneda == Moneda.CLP) rawDouble.roundToLong().toDouble() else rawDouble
                 } else {
@@ -234,8 +239,7 @@ object ReceiptTextParser {
                 }
             }
 
-            else -> runCatching { montoElement.asString }.getOrNull()
-                ?.let { parseAmountValue(it, moneda) }
+            else -> parseAmountValue(montoPrim.content, moneda)
         } ?: return null
         if (!isPlausibleAmount(monto, moneda)) return null
 

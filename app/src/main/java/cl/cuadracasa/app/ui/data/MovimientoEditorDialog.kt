@@ -25,9 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -42,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.Constants
@@ -233,7 +229,9 @@ internal fun MovimientoEditorDialog(
                 }
             }
         ) {
-            DatePicker(state = datePickerState)
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                DatePicker(state = datePickerState)
+            }
         }
     }
 
@@ -247,9 +245,13 @@ internal fun MovimientoEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    EditorTipoOptions.forEachIndexed { index, (option, labelRes) ->
-                        SegmentedButton(
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    EditorTipoOptions.forEach { (option, labelRes) ->
+                        FilterChip(
                             selected = tipo == option,
                             onClick = {
                                 if (tipo != option) {
@@ -287,17 +289,7 @@ internal fun MovimientoEditorDialog(
                                     }
                                 }
                             },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index,
-                                EditorTipoOptions.size
-                            ),
-                            label = {
-                                Text(
-                                    text = stringResource(labelRes),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            label = { Text(text = stringResource(labelRes)) }
                         )
                     }
                 }

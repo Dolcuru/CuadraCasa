@@ -49,6 +49,7 @@ import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.ResumenMensual
 import cl.cuadracasa.app.ui.theme.rememberReducedMotionEnabled
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
 
 private val ChartGridFractions = floatArrayOf(0f, 0.5f, 1f)
@@ -255,6 +256,7 @@ private fun PairedBarChartCanvas(
             .height(170.dp)
             .semantics { contentDescription = chartDescription }
             .pointerInput(historial) {
+                if (historial.isEmpty()) return@pointerInput
                 detectTapGestures { offset ->
                     val slotWidth = size.width.toFloat() / historial.size
                     val tappedIndex = (offset.x / slotWidth)
@@ -264,6 +266,7 @@ private fun PairedBarChartCanvas(
                 }
             }
     ) {
+        if (historial.isEmpty()) return@Canvas
         val chartHeight = size.height - 8.dp.toPx()
         val topPadding = 6.dp.toPx()
         val usableHeight = (chartHeight - topPadding).coerceAtLeast(1f)
@@ -424,7 +427,10 @@ private fun SelectedMonthDetailCard(
     expenseLabel: String
 ) {
     val semanticColors = MaterialTheme.semanticColors
-    val stackMonthDetail = LocalDensity.current.fontScale >= 1.2f
+    val stackMonthDetail = rememberShouldStackCompact(
+        fontScaleThreshold = 1.2f,
+        minWidthDp = 380.dp
+    )
     val expenseColor = if (detail.gastosClp > 0L) {
         semanticColors.negative
     } else {
@@ -536,25 +542,45 @@ private fun MonthDetailColumn(
 
 @Composable
 private fun MonthDetailRow(label: String, value: String, valueColor: Color, bold: Boolean = false) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
-            color = valueColor,
-            maxLines = 1,
-            softWrap = false
-        )
+    val stackValue = LocalDensity.current.fontScale >= 1.6f
+    if (stackValue) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+                color = valueColor
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+                color = valueColor,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }
 

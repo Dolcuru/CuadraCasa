@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
@@ -73,7 +74,13 @@ fun LinkSpreadsheetScreen(
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.onboarding_link_spreadsheet_title)) },
+                    title = {
+                        Text(
+                            text = stringResource(R.string.onboarding_link_spreadsheet_title),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(

@@ -16,10 +16,15 @@ class SharedPurchaseImageRepository @Inject constructor() {
     private val _pendingImageUri = MutableStateFlow<Uri?>(null)
     val pendingImageUri: StateFlow<Uri?> = _pendingImageUri.asStateFlow()
 
-    fun submitSharedImage(uri: Uri?) {
-        if (uri != null) {
-            _pendingImageUri.value = uri
-        }
+    /**
+     * Registra una nueva imagen compartida y devuelve el URI previo reemplazado (si existía)
+     * para que el invocador pueda limpiar el archivo temporal huérfano.
+     */
+    fun submitSharedImage(uri: Uri?): Uri? {
+        if (uri == null) return null
+        val previous = _pendingImageUri.value
+        _pendingImageUri.value = uri
+        return previous?.takeIf { it != uri }
     }
 
     fun consumeSharedImage(): Uri? {
@@ -28,7 +33,9 @@ class SharedPurchaseImageRepository @Inject constructor() {
         return current
     }
 
-    fun clear() {
+    fun clear(): Uri? {
+        val previous = _pendingImageUri.value
         _pendingImageUri.value = null
+        return previous
     }
 }

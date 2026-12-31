@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +55,7 @@ import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.ui.onboarding.DrivePickerResult
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 
 @Composable
 internal fun MemberEditorDialog(
@@ -327,7 +327,10 @@ internal fun HouseholdSourcesCard(
                 }
             }
 
-            val stackHouseholdButtons = LocalDensity.current.fontScale >= 1.35f
+            val stackHouseholdButtons = rememberShouldStackCompact(
+                fontScaleThreshold = 1.25f,
+                minWidthDp = 380.dp
+            )
             val linkBtn: @Composable (Modifier) -> Unit = { mod ->
                 OutlinedButton(
                     onClick = onLinkHouseholdClick,
@@ -344,7 +347,7 @@ internal fun HouseholdSourcesCard(
                     Spacer(modifier = Modifier.size(6.dp))
                     Text(
                         text = stringResource(R.string.settings_households_link_short),
-                        maxLines = 1,
+                        maxLines = if (stackHouseholdButtons) 2 else 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -365,7 +368,7 @@ internal fun HouseholdSourcesCard(
                     Spacer(modifier = Modifier.size(6.dp))
                     Text(
                         text = stringResource(R.string.settings_households_new_short),
-                        maxLines = 1,
+                        maxLines = if (stackHouseholdButtons) 2 else 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

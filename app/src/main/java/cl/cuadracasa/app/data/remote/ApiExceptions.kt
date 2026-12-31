@@ -1,8 +1,6 @@
 package cl.cuadracasa.app.data.remote
 
 import cl.cuadracasa.app.core.Constants
-import com.google.api.client.googleapis.json.GoogleJsonResponseException
-import com.google.api.client.http.HttpResponseException
 
 class UnauthorizedException(
     message: String = "La sesión con Google expiró (401).",
@@ -35,6 +33,9 @@ class HouseholdFullException(
 class MissingEmailException(message: String = "Necesitamos tu correo para continuar.") :
     Exception(message)
 
+class MovimientoNotFoundException(message: String = "El registro ya no existe en la planilla.") :
+    Exception(message)
+
 /**
  * Resume un error para logcat sin exponer URLs con spreadsheetId, correos ni cuerpos HTTP.
  */
@@ -43,7 +44,7 @@ internal fun Throwable.safeLogSummary(): String = when (this) {
     is ApiHttpException -> "ApiHttpException(status=$statusCode)"
     is SheetAccessDeniedException -> "SheetAccessDeniedException(status=$statusCode)"
     is UnauthorizedException -> "UnauthorizedException(status=401)"
-    is GoogleJsonResponseException -> "GoogleJsonResponseException(status=$statusCode)"
-    is HttpResponseException -> "HttpResponseException(status=$statusCode)"
+    is HttpStatusException -> "HttpStatusException(status=$statusCode)"
+    is MovimientoNotFoundException -> "MovimientoNotFoundException"
     else -> this::class.java.simpleName.ifBlank { "Exception" }
 }

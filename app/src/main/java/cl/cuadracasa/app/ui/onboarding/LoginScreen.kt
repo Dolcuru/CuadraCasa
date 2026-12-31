@@ -74,6 +74,7 @@ import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.ui.components.ManualEmailDialog
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.rememberReducedMotionEnabled
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -303,7 +304,10 @@ fun LoginScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 TextButton(onClick = onRetryUserInfo) {
                                     Text(stringResource(R.string.onboarding_login_retry_profile))
                                 }
@@ -557,47 +561,93 @@ private fun SummaryPreviewSlide() {
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val stackPreviewStats = rememberShouldStackCompact()
                 Column(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text(
-                                text = stringResource(
-                                    R.string.onboarding_carousel_summary_net_label
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.onboarding_carousel_summary_net_sample
-                                ),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = semanticColors.positive
-                            )
+                    if (stackPreviewStats) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column {
+                                Text(
+                                    text = stringResource(
+                                        R.string.onboarding_carousel_summary_net_label
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.onboarding_carousel_summary_net_sample
+                                    ),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = semanticColors.positive
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = stringResource(
+                                        R.string.onboarding_carousel_summary_expenses_label
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.onboarding_carousel_summary_expenses_sample
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = semanticColors.negative
+                                )
+                            }
                         }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = stringResource(
-                                    R.string.onboarding_carousel_summary_expenses_label
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.onboarding_carousel_summary_expenses_sample
-                                ),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = semanticColors.negative
-                            )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.onboarding_carousel_summary_net_label
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.onboarding_carousel_summary_net_sample
+                                    ),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = semanticColors.positive
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.onboarding_carousel_summary_expenses_label
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.onboarding_carousel_summary_expenses_sample
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = semanticColors.negative
+                                )
+                            }
                         }
                     }
 

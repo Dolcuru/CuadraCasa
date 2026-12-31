@@ -67,6 +67,7 @@ class CuadraCasaWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Responsive(
         setOf(
             DpSize(180.dp, 70.dp),
+            DpSize(250.dp, 70.dp),
             DpSize(250.dp, 120.dp)
         )
     )
@@ -118,6 +119,7 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
     val context = LocalContext.current
     val size = LocalSize.current
     val isCompactHeight = size.height < 110.dp
+    val isNarrowCompact = size.width < 240.dp
 
     val openAppIntent = buildShortcutIntent(context, AppShortcutAction.SALDOS)
     val registerIntent = buildShortcutIntent(context, AppShortcutAction.REGISTRAR)
@@ -138,7 +140,7 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
                 .fillMaxSize()
                 .background(colors.widgetBackground)
                 .cornerRadius(20.dp)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
@@ -159,22 +161,24 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
                     text = balanceValue,
                     style = TextStyle(
                         color = balanceColor,
-                        fontSize = 18.sp,
+                        fontSize = if (isNarrowCompact) 16.sp else 18.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     maxLines = 1
                 )
             }
-            Spacer(modifier = GlanceModifier.width(8.dp))
+            Spacer(modifier = GlanceModifier.width(6.dp))
             WidgetActionPill(
-                label = "Gasto",
+                label = if (isNarrowCompact) null else "Gasto",
+                contentDescription = "Registrar gasto",
                 iconRes = R.drawable.ic_shortcut_registrar,
                 isPrimary = true,
                 onClick = actionStartActivity(registerIntent)
             )
             Spacer(modifier = GlanceModifier.width(6.dp))
             WidgetActionPill(
-                label = "Boleta",
+                label = if (isNarrowCompact) null else "Boleta",
+                contentDescription = "Escanear boleta",
                 iconRes = R.drawable.ic_shortcut_boleta,
                 isPrimary = false,
                 onClick = actionStartActivity(receiptIntent)
@@ -193,7 +197,7 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
                 .fillMaxSize()
                 .background(colors.widgetBackground)
                 .cornerRadius(22.dp)
-                .padding(14.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
@@ -224,7 +228,7 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
                 }
             }
 
-            Spacer(modifier = GlanceModifier.height(8.dp))
+            Spacer(modifier = GlanceModifier.height(4.dp))
 
             Row(
                 modifier = GlanceModifier
@@ -245,13 +249,13 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
                         text = balanceValue,
                         style = TextStyle(
                             color = balanceColor,
-                            fontSize = 18.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         maxLines = 1
                     )
                 }
-                Spacer(modifier = GlanceModifier.width(10.dp))
+                Spacer(modifier = GlanceModifier.width(8.dp))
                 Column(
                     modifier = GlanceModifier.defaultWeight(),
                     horizontalAlignment = Alignment.End
@@ -268,7 +272,7 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
                         text = formatWidgetExpense(snapshot.monthlyExpenseClp),
                         style = TextStyle(
                             color = colors.onSurface,
-                            fontSize = 18.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         maxLines = 1
@@ -276,7 +280,7 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
                 }
             }
 
-            Spacer(modifier = GlanceModifier.height(12.dp))
+            Spacer(modifier = GlanceModifier.height(8.dp))
 
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),
@@ -284,6 +288,7 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
             ) {
                 WidgetActionPill(
                     label = "Registrar",
+                    contentDescription = "Registrar gasto",
                     iconRes = R.drawable.ic_shortcut_registrar,
                     isPrimary = true,
                     modifier = GlanceModifier.defaultWeight(),
@@ -292,6 +297,7 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
                 Spacer(modifier = GlanceModifier.width(8.dp))
                 WidgetActionPill(
                     label = "Boleta",
+                    contentDescription = "Escanear boleta",
                     iconRes = R.drawable.ic_shortcut_boleta,
                     isPrimary = false,
                     modifier = GlanceModifier.defaultWeight(),
@@ -304,7 +310,8 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
 
 @Composable
 private fun WidgetActionPill(
-    label: String,
+    label: String?,
+    contentDescription: String,
     iconRes: Int,
     isPrimary: Boolean,
     onClick: androidx.glance.action.Action,
@@ -315,30 +322,32 @@ private fun WidgetActionPill(
     val fgColor = if (isPrimary) colors.onPrimary else colors.onSecondaryContainer
     Row(
         modifier = modifier
-            .height(38.dp)
+            .height(34.dp)
             .background(bgColor)
             .cornerRadius(12.dp)
             .clickable(onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = if (label == null) 9.dp else 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Image(
             provider = ImageProvider(iconRes),
-            contentDescription = null,
+            contentDescription = if (label == null) contentDescription else null,
             modifier = GlanceModifier.size(16.dp),
             colorFilter = ColorFilter.tint(fgColor)
         )
-        Spacer(modifier = GlanceModifier.width(5.dp))
-        Text(
-            text = label,
-            style = TextStyle(
-                color = fgColor,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
-            ),
-            maxLines = 1
-        )
+        if (label != null) {
+            Spacer(modifier = GlanceModifier.width(5.dp))
+            Text(
+                text = label,
+                style = TextStyle(
+                    color = fgColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                maxLines = 1
+            )
+        }
     }
 }
 

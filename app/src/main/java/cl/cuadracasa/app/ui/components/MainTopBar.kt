@@ -2,6 +2,7 @@ package cl.cuadracasa.app.ui.components
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
@@ -20,6 +22,8 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,10 +33,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -50,6 +59,7 @@ import cl.cuadracasa.app.ui.navigation.Routes
 import cl.cuadracasa.app.ui.navigation.TopBarLiveMetrics
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlin.math.roundToLong
 
@@ -102,6 +112,9 @@ fun MainTopBarSection(
         else -> null
     }
     val syncingA11y = stringResource(R.string.top_bar_syncing_a11y)
+    val hideSubtitleInBar = LocalDensity.current.fontScale >= 1.35f
+    val collapseSecondaryActions = rememberShouldStackCompact()
+    var showOverflowMenu by rememberSaveable { mutableStateOf(false) }
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -131,7 +144,7 @@ fun MainTopBarSection(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (subtitleText != null) {
+                        if (subtitleText != null && !hideSubtitleInBar) {
                             Text(
                                 text = subtitleText,
                                 style = MaterialTheme.typography.bodySmall,
@@ -216,19 +229,73 @@ fun MainTopBarSection(
                     }
 
                     if (!spreadsheetId.isNullOrBlank()) {
-                        IconButton(onClick = { onOpenSpreadsheet(spreadsheetId) }) {
-                            Icon(
-                                imageVector = CuadraCasaIcons.OpenInNew,
-                                contentDescription = stringResource(R.string.top_bar_open_sheets)
-                            )
-                        }
-                        IconButton(onClick = { onShareSpreadsheet(spreadsheetId) }) {
-                            Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = stringResource(
-                                    R.string.top_bar_share_spreadsheet
+                        if (collapseSecondaryActions) {
+                            Box {
+                                IconButton(onClick = { showOverflowMenu = true }) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = stringResource(
+                                            R.string.top_bar_more_options
+                                        )
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(stringResource(R.string.top_bar_open_sheets))
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = CuadraCasaIcons.OpenInNew,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onOpenSpreadsheet(spreadsheetId)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                stringResource(
+                                                    R.string.top_bar_share_spreadsheet
+                                                )
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Share,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onShareSpreadsheet(spreadsheetId)
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            IconButton(onClick = { onOpenSpreadsheet(spreadsheetId) }) {
+                                Icon(
+                                    imageVector = CuadraCasaIcons.OpenInNew,
+                                    contentDescription = stringResource(
+                                        R.string.top_bar_open_sheets
+                                    )
                                 )
-                            )
+                            }
+                            IconButton(onClick = { onShareSpreadsheet(spreadsheetId) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = stringResource(
+                                        R.string.top_bar_share_spreadsheet
+                                    )
+                                )
+                            }
                         }
                     }
                 }
@@ -543,7 +610,7 @@ private fun UtilityChip(
 @Preview(showBackground = true, widthDp = 360)
 @Composable
 private fun MainTopBarSectionLightPreview() {
-    CuadraCasaTheme(darkTheme = false) {
+    CuadraCasaTheme(darkTheme = false, dynamicColor = false) {
         Surface {
             MainTopBarSectionPreviewContent()
         }
@@ -554,7 +621,7 @@ private fun MainTopBarSectionLightPreview() {
 @Preview(showBackground = true, widthDp = 360, fontScale = 1.3f)
 @Composable
 private fun MainTopBarSectionDarkPreview() {
-    CuadraCasaTheme(darkTheme = true) {
+    CuadraCasaTheme(darkTheme = true, dynamicColor = false) {
         Surface {
             MainTopBarSectionPreviewContent()
         }

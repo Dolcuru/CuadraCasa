@@ -24,9 +24,6 @@ import cl.cuadracasa.app.domain.model.PresupuestoSection
 import cl.cuadracasa.app.domain.model.ResumenSection
 import cl.cuadracasa.app.domain.model.SaldosSection
 import cl.cuadracasa.app.domain.model.SectionLayout
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import java.io.IOException
 import java.util.Locale
 import javax.inject.Inject
@@ -40,6 +37,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 
 data class UsdRateCache(val rate: Double, val fetchedAtMillis: Long)
 
@@ -517,17 +525,25 @@ class PreferencesRepository @Inject constructor(
         }
     }
 
+    val cachedMembersFlow: Flow<List<Integrante>> = safeData
+        .map { prefs -> parseCachedMembers(prefs[Keys.CACHED_MEMBERS_JSON].orEmpty()) }
+        .distinctUntilChanged()
+        .flowOn(defaultDispatcher)
+
     suspend fun getCachedMembers(): List<Integrante> = withContext(defaultDispatcher) {
-        val raw = safeData.first()[Keys.CACHED_MEMBERS_JSON].orEmpty()
-        if (raw.isBlank()) return@withContext emptyList()
-        runCatching {
-            val array = JsonParser.parseString(raw).asJsonArray
+        parseCachedMembers(safeData.first()[Keys.CACHED_MEMBERS_JSON].orEmpty())
+    }
+
+    private fun parseCachedMembers(raw: String): List<Integrante> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val array = jsonParser.parseToJsonElement(raw) as? JsonArray
+                ?: return emptyList()
             array.mapNotNull { element ->
-                val obj = element.asJsonObject
-                val email = obj.get("email")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val email = obj.trimmedString("email").orEmpty()
                 if (email.isBlank()) return@mapNotNull null
-                val nombre = obj.get("nombre")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                    .orEmpty()
+                val nombre = obj.trimmedString("nombre").orEmpty()
                 Integrante(email = email, nombre = nombre)
             }.distinctBy { it.email.lowercase(Locale.ROOT) }
         }.getOrDefault(emptyList())
@@ -539,14 +555,15 @@ class PreferencesRepository @Inject constructor(
             .distinctBy { it.email.trim().lowercase(Locale.ROOT) }
         if (clean.isEmpty()) return
         withContext(defaultDispatcher) {
-            val array = JsonArray()
-            clean.forEach { member ->
-                array.add(
-                    JsonObject().apply {
-                        addProperty("email", member.email.trim())
-                        addProperty("nombre", member.nombre.trim())
-                    }
-                )
+            val array = buildJsonArray {
+                clean.forEach { member ->
+                    add(
+                        buildJsonObject {
+                            put("email", member.email.trim())
+                            put("nombre", member.nombre.trim())
+                        }
+                    )
+                }
             }
             dataStore.edit { prefs ->
                 prefs[Keys.CACHED_MEMBERS_JSON] = array.toString()
@@ -583,11 +600,22 @@ class PreferencesRepository @Inject constructor(
         private const val MAX_TRANSFER_INFO_LENGTH = 240
         private const val MAX_CATEGORY_HISTORY = 100
         internal const val LOCAL_SCOPE_KEY = "__local__"
+        private val jsonParser = Json { isLenient = true }
+
+        private fun JsonObject.trimmedString(key: String): String? =
+            (get(key) as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.trim()
+
+        private fun JsonObject.rawString(key: String): String? =
+            (get(key) as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+
+        private fun JsonObject.doubleVal(key: String): Double? =
+            (get(key) as? JsonPrimitive)?.takeIf { it !is JsonNull }?.doubleOrNull
 
         internal fun parseCategoryHistory(raw: String): Map<String, String> {
             if (raw.isBlank()) return emptyMap()
             return runCatching {
-                parseCategoryHistoryObject(JsonParser.parseString(raw).asJsonObject)
+                val obj = jsonParser.parseToJsonElement(raw) as? JsonObject ?: return emptyMap()
+                parseCategoryHistoryObject(obj)
             }.getOrDefault(emptyMap())
         }
 
@@ -596,14 +624,16 @@ class PreferencesRepository @Inject constructor(
         ): Map<String, Map<String, String>> {
             if (raw.isBlank()) return emptyMap()
             return runCatching {
-                val root = JsonParser.parseString(raw).asJsonObject
+                val root = jsonParser.parseToJsonElement(raw) as? JsonObject ?: return emptyMap()
                 val result = LinkedHashMap<String, Map<String, String>>()
-                for ((houseId, element) in root.entrySet()) {
+                for ((houseId, element) in root) {
                     val cleanId = houseId.trim()
-                    if (cleanId.isBlank() || element == null || !element.isJsonObject) continue
-                    val map = parseCategoryHistoryObject(element.asJsonObject)
-                    if (map.isNotEmpty()) {
-                        result[cleanId] = map
+                    val nested = element as? JsonObject
+                    if (cleanId.isNotBlank() && nested != null) {
+                        val map = parseCategoryHistoryObject(nested)
+                        if (map.isNotEmpty()) {
+                            result[cleanId] = map
+                        }
                     }
                 }
                 result
@@ -612,21 +642,23 @@ class PreferencesRepository @Inject constructor(
 
         internal fun serializeCategoryHistoryByHousehold(
             byHousehold: Map<String, Map<String, String>>
-        ): String {
-            val root = JsonObject()
+        ): String = buildJsonObject {
             byHousehold.forEach { (houseId, history) ->
                 if (houseId.isBlank() || history.isEmpty()) return@forEach
-                val obj = JsonObject()
-                history.forEach { (key, value) -> obj.addProperty(key, value) }
-                root.add(houseId, obj)
+                putJsonObject(houseId) {
+                    history.forEach { (key, value) -> put(key, value) }
+                }
             }
-            return root.toString()
-        }
+        }.toString()
 
         private fun parseCategoryHistoryObject(obj: JsonObject): Map<String, String> {
             val result = LinkedHashMap<String, String>()
-            for ((key, element) in obj.entrySet()) {
-                val value = element?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+            for ((key, element) in obj) {
+                val value = (element as? JsonPrimitive)
+                    ?.takeIf { it !is JsonNull }
+                    ?.content
+                    ?.trim()
+                    .orEmpty()
                 if (key.isNotBlank() && value.isNotBlank()) {
                     result[key] = value
                 }
@@ -637,7 +669,8 @@ class PreferencesRepository @Inject constructor(
         internal fun parseExpenseTemplates(raw: String): List<GastoPlantilla> {
             if (raw.isBlank()) return emptyList()
             return runCatching {
-                parseExpenseTemplatesArray(JsonParser.parseString(raw).asJsonArray)
+                val array = jsonParser.parseToJsonElement(raw) as? JsonArray ?: return emptyList()
+                parseExpenseTemplatesArray(array)
             }.getOrDefault(emptyList())
         }
 
@@ -646,14 +679,16 @@ class PreferencesRepository @Inject constructor(
         ): Map<String, List<GastoPlantilla>> {
             if (raw.isBlank()) return emptyMap()
             return runCatching {
-                val root = JsonParser.parseString(raw).asJsonObject
+                val root = jsonParser.parseToJsonElement(raw) as? JsonObject ?: return emptyMap()
                 val result = LinkedHashMap<String, List<GastoPlantilla>>()
-                for ((houseId, element) in root.entrySet()) {
+                for ((houseId, element) in root) {
                     val cleanId = houseId.trim()
-                    if (cleanId.isBlank() || element == null || !element.isJsonArray) continue
-                    val templates = parseExpenseTemplatesArray(element.asJsonArray)
-                    if (templates.isNotEmpty()) {
-                        result[cleanId] = templates
+                    val array = element as? JsonArray
+                    if (cleanId.isNotBlank() && array != null) {
+                        val templates = parseExpenseTemplatesArray(array)
+                        if (templates.isNotEmpty()) {
+                            result[cleanId] = templates
+                        }
                     }
                 }
                 result
@@ -662,42 +697,36 @@ class PreferencesRepository @Inject constructor(
 
         internal fun serializeExpenseTemplatesByHousehold(
             byHousehold: Map<String, List<GastoPlantilla>>
-        ): String {
-            val root = JsonObject()
+        ): String = buildJsonObject {
             byHousehold.forEach { (houseId, templates) ->
                 if (houseId.isBlank() || templates.isEmpty()) return@forEach
-                val array = JsonArray()
-                templates.forEach { t ->
-                    array.add(
-                        JsonObject().apply {
-                            addProperty("id", t.id)
-                            addProperty("descripcion", t.descripcion)
-                            addProperty("categoria", t.categoria)
-                            addProperty("moneda", t.moneda)
-                            addProperty("montoOriginal", t.montoOriginal)
-                            addProperty("modoReparto", t.modoReparto)
-                        }
-                    )
+                putJsonArray(houseId) {
+                    templates.forEach { t ->
+                        add(
+                            buildJsonObject {
+                                put("id", t.id)
+                                put("descripcion", t.descripcion)
+                                put("categoria", t.categoria)
+                                put("moneda", t.moneda)
+                                put("montoOriginal", t.montoOriginal)
+                                put("modoReparto", t.modoReparto)
+                            }
+                        )
+                    }
                 }
-                root.add(houseId, array)
             }
-            return root.toString()
-        }
+        }.toString()
 
         private fun parseExpenseTemplatesArray(array: JsonArray): List<GastoPlantilla> =
             array.mapNotNull { element ->
-                val obj = element.asJsonObject
-                val id = obj.get("id")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
-                val desc = obj.get("descripcion")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                    .orEmpty()
-                val cat = obj.get("categoria")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                    .orEmpty()
-                val monto = obj.get("montoOriginal")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val id = obj.trimmedString("id").orEmpty()
+                val desc = obj.trimmedString("descripcion").orEmpty()
+                val cat = obj.trimmedString("categoria").orEmpty()
+                val monto = obj.doubleVal("montoOriginal") ?: 0.0
                 if (id.isBlank() || desc.isBlank() || monto <= 0.0) return@mapNotNull null
-                val moneda = obj.get("moneda")?.takeIf { !it.isJsonNull }?.asString
-                    ?: Moneda.CLP.code
-                val modo = obj.get("modoReparto")?.takeIf { !it.isJsonNull }?.asString
-                    ?: ModoReparto.PERSONAL.sheetValue
+                val moneda = obj.rawString("moneda") ?: Moneda.CLP.code
+                val modo = obj.rawString("modoReparto") ?: ModoReparto.PERSONAL.sheetValue
                 GastoPlantilla(
                     id = id,
                     descripcion = desc,
@@ -711,45 +740,43 @@ class PreferencesRepository @Inject constructor(
         internal fun parseSavedHouseholds(raw: String): List<HogarOrigen> {
             if (raw.isBlank()) return emptyList()
             return runCatching {
-                val array = JsonParser.parseString(raw).asJsonArray
+                val array = jsonParser.parseToJsonElement(raw) as? JsonArray ?: return emptyList()
                 array.mapNotNull { element ->
-                    val obj = element.asJsonObject
-                    val id = obj.get("spreadsheetId")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                        .orEmpty()
+                    val obj = element as? JsonObject ?: return@mapNotNull null
+                    val id = obj.trimmedString("spreadsheetId").orEmpty()
                     if (id.isBlank()) return@mapNotNull null
-                    val name = obj.get("nombre")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                        .orEmpty().ifBlank { HogarOrigen.DEFAULT_NAME }
+                    val name = obj.trimmedString("nombre").orEmpty()
+                        .ifBlank { HogarOrigen.DEFAULT_NAME }
                     HogarOrigen(spreadsheetId = id, nombre = name)
                 }.distinctBy { it.spreadsheetId }
             }.getOrDefault(emptyList())
         }
 
-        internal fun serializeSavedHouseholds(households: List<HogarOrigen>): String {
-            val array = JsonArray()
-            households.forEach { house ->
-                array.add(
-                    JsonObject().apply {
-                        addProperty("spreadsheetId", house.spreadsheetId.trim())
-                        addProperty("nombre", house.nombre.trim())
-                    }
-                )
-            }
-            return array.toString()
-        }
+        internal fun serializeSavedHouseholds(households: List<HogarOrigen>): String =
+            buildJsonArray {
+                households.forEach { house ->
+                    add(
+                        buildJsonObject {
+                            put("spreadsheetId", house.spreadsheetId.trim())
+                            put("nombre", house.nombre.trim())
+                        }
+                    )
+                }
+            }.toString()
 
         internal fun parseLayoutConfig(raw: String): AppLayoutConfig {
             if (raw.isBlank()) return AppLayoutConfig.Default
             return runCatching {
-                val obj = JsonParser.parseString(raw).asJsonObject
-                val startTab = AppNavTab.fromNameOrRoute(
-                    obj.get("startTab")?.takeIf { !it.isJsonNull }?.asString
-                ) ?: AppNavTab.RESUMEN
+                val obj = jsonParser.parseToJsonElement(raw) as? JsonObject
+                    ?: return AppLayoutConfig.Default
+                val startTab = AppNavTab.fromNameOrRoute(obj.rawString("startTab"))
+                    ?: AppNavTab.RESUMEN
                 val tabOrder = parseEnumList(
-                    obj.getAsJsonArray("tabOrder"),
+                    obj["tabOrder"] as? JsonArray,
                     AppNavTab.entries
                 ).ifEmpty { AppNavTab.entries }
                 val barTabSet = parseEnumList(
-                    obj.getAsJsonArray("barTabs"),
+                    obj["barTabs"] as? JsonArray,
                     AppNavTab.entries
                 ).toSet().ifEmpty { AppLayoutConfig.Default.barTabSet }
 
@@ -758,19 +785,19 @@ class PreferencesRepository @Inject constructor(
                     tabOrder = tabOrder,
                     barTabSet = barTabSet,
                     resumenSections = parseSectionLayout(
-                        obj.getAsJsonObject("resumen"),
+                        obj["resumen"] as? JsonObject,
                         ResumenSection.entries
                     ),
                     saldosSections = parseSectionLayout(
-                        obj.getAsJsonObject("saldos"),
+                        obj["saldos"] as? JsonObject,
                         SaldosSection.entries
                     ),
                     presupuestoSections = parseSectionLayout(
-                        obj.getAsJsonObject("presupuesto"),
+                        obj["presupuesto"] as? JsonObject,
                         PresupuestoSection.entries
                     ),
                     balancePersonalSections = parseSectionLayout(
-                        obj.getAsJsonObject("balancePersonal"),
+                        obj["balancePersonal"] as? JsonObject,
                         BalancePersonalSection.entries
                     )
                 ).normalized()
@@ -779,14 +806,14 @@ class PreferencesRepository @Inject constructor(
 
         internal fun serializeLayoutConfig(config: AppLayoutConfig): String {
             val normalized = config.normalized()
-            return JsonObject().apply {
-                addProperty("startTab", normalized.startTab.name)
-                add("tabOrder", serializeEnumList(normalized.tabOrder))
-                add("barTabs", serializeEnumList(normalized.barTabs))
-                add("resumen", serializeSectionLayout(normalized.resumenSections))
-                add("saldos", serializeSectionLayout(normalized.saldosSections))
-                add("presupuesto", serializeSectionLayout(normalized.presupuestoSections))
-                add("balancePersonal", serializeSectionLayout(normalized.balancePersonalSections))
+            return buildJsonObject {
+                put("startTab", normalized.startTab.name)
+                put("tabOrder", serializeEnumList(normalized.tabOrder))
+                put("barTabs", serializeEnumList(normalized.barTabs))
+                put("resumen", serializeSectionLayout(normalized.resumenSections))
+                put("saldos", serializeSectionLayout(normalized.saldosSections))
+                put("presupuesto", serializeSectionLayout(normalized.presupuestoSections))
+                put("balancePersonal", serializeSectionLayout(normalized.balancePersonalSections))
             }.toString()
         }
 
@@ -795,28 +822,29 @@ class PreferencesRepository @Inject constructor(
             entries: List<T>
         ): SectionLayout<T> {
             if (obj == null) return SectionLayout(entries)
-            val order = parseEnumList(obj.getAsJsonArray("order"), entries).ifEmpty { entries }
-            val hidden = parseEnumList(obj.getAsJsonArray("hidden"), entries).toSet()
+            val order = parseEnumList(obj["order"] as? JsonArray, entries).ifEmpty { entries }
+            val hidden = parseEnumList(obj["hidden"] as? JsonArray, entries).toSet()
             return SectionLayout(order = order, hidden = hidden).normalized(entries)
         }
 
         private fun <T : Enum<T>> serializeSectionLayout(layout: SectionLayout<T>): JsonObject =
-            JsonObject().apply {
-                add("order", serializeEnumList(layout.order))
-                add("hidden", serializeEnumList(layout.hidden.toList()))
+            buildJsonObject {
+                put("order", serializeEnumList(layout.order))
+                put("hidden", serializeEnumList(layout.hidden.toList()))
             }
 
         private fun <T : Enum<T>> parseEnumList(array: JsonArray?, entries: List<T>): List<T> {
             if (array == null) return emptyList()
             val byName = entries.associateBy { it.name }
             return array.mapNotNull { el ->
-                val name = el?.takeIf { !it.isJsonNull }?.asString?.trim() ?: return@mapNotNull null
+                val name = (el as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.trim()
+                    ?: return@mapNotNull null
                 byName[name]
             }
         }
 
-        private fun <T : Enum<T>> serializeEnumList(items: List<T>): JsonArray = JsonArray().apply {
-            items.forEach { add(it.name) }
+        private fun <T : Enum<T>> serializeEnumList(items: List<T>): JsonArray = buildJsonArray {
+            items.forEach { add(JsonPrimitive(it.name)) }
         }
     }
 }

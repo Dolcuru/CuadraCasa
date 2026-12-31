@@ -4,12 +4,17 @@ import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.ParsedReceiptDetailed
 import cl.cuadracasa.app.domain.model.ParsedReceiptItem
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 
 /**
  * Parser puro (100% local, sin dependencias Android) para extraer ítems individuales,
@@ -206,10 +211,13 @@ object ReceiptItemsParser {
             Regex("""(?<![A-Z0-9])${Regex.escape(pattern)}(?![A-Z0-9])""") to friendlyName
         }
 
-    private fun JsonObject.stringOrNull(key: String): String? =
-        get(key)?.takeIf { it.isJsonPrimitive && !it.isJsonNull }
-            ?.let { runCatching { it.asString.trim() }.getOrNull() }
-            ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+    private val lenientJson = Json { isLenient = true }
+
+    private fun JsonObject.stringOrNull(key: String): String? = (get(key) as? JsonPrimitive)
+        ?.takeIf { it !is JsonNull }
+        ?.content
+        ?.trim()
+        ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
 
     fun parseGeminiItemsJson(rawResponse: String): ParsedReceiptDetailed? {
         val start = rawResponse.indexOf('{')
@@ -217,10 +225,8 @@ object ReceiptItemsParser {
         if (start < 0 || end <= start) return null
         val jsonStr = rawResponse.substring(start, end + 1)
 
-        val root = runCatching { JsonParser.parseString(jsonStr) }
-            .getOrNull()
-            ?.takeIf { it.isJsonObject }
-            ?.asJsonObject
+        val root = runCatching { lenientJson.parseToJsonElement(jsonStr) }
+            .getOrNull() as? JsonObject
             ?: return null
 
         val comercio = root.stringOrNull("comercio")
@@ -231,20 +237,19 @@ object ReceiptItemsParser {
         val fechaIso = root.stringOrNull("fecha")
             ?.let { rawDate -> runCatching { LocalDate.parse(rawDate).toString() }.getOrNull() }
 
-        val rawItems = root.get("items")?.takeIf { it.isJsonArray }?.asJsonArray
+        val rawItems = root["items"] as? JsonArray
         val items = mutableListOf<ParsedReceiptItem>()
         if (rawItems != null) {
             for (element in rawItems) {
-                if (!element.isJsonObject) continue
-                val obj = element.asJsonObject
+                val obj = element as? JsonObject ?: continue
                 val nombre = obj.stringOrNull("nombre")
                     ?: obj.stringOrNull("descripcion")
                     ?: continue
                 val cleanName = cleanItemName(nombre)
                 if (cleanName.isBlank()) continue
-                val cantidad = obj.get("cantidad")
-                    ?.takeIf { it.isJsonPrimitive && !it.isJsonNull }
-                    ?.let { runCatching { it.asInt }.getOrNull() }
+                val cantidad = (obj["cantidad"] as? JsonPrimitive)
+                    ?.takeIf { it !is JsonNull }
+                    ?.intOrNull
                     ?.coerceIn(1, MAX_QUANTITY)
                     ?: 1
                 val priceClp = readClpField(obj, "precio")
@@ -668,13 +673,12 @@ object ReceiptItemsParser {
     }
 
     private fun readClpField(obj: JsonObject, key: String): Long? {
-        val el = obj.get(key) ?: return null
-        if (!el.isJsonPrimitive || el.isJsonNull) return null
-        val prim = el.asJsonPrimitive
-        if (prim.isNumber) {
-            return runCatching { prim.asDouble.takeIf { it.isFinite() }?.roundToLong() }.getOrNull()
+        val prim = obj[key] as? JsonPrimitive ?: return null
+        if (prim is JsonNull) return null
+        if (!prim.isString) {
+            return prim.doubleOrNull?.takeIf { it.isFinite() }?.roundToLong()
         }
-        val str = runCatching { prim.asString }.getOrNull()?.trim().orEmpty()
+        val str = prim.content.trim()
         if (str.isBlank()) return null
         val negative = str.startsWith("-")
         val parsed = ReceiptTextParser.parseAmountValue(str, Moneda.CLP)?.roundToLong()

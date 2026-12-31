@@ -1,14 +1,28 @@
 package cl.cuadracasa.app.ui.theme
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
@@ -27,6 +41,109 @@ fun rememberUseNavigationRail(): Boolean = currentWindowAdaptiveInfoV2()
 fun rememberIsCompactHeight(): Boolean = !currentWindowAdaptiveInfoV2()
     .windowSizeClass
     .isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND)
+
+/**
+ * Devuelve `true` cuando el tamaño de letra del sistema o el ancho efectivo de ventana
+ * (p. ej. zoom de pantalla alto / teléfonos compactos de 320 dp) requiere apilar filas
+ * o botones lado a lado para evitar recortes o texto en columnas angostas.
+ */
+@Composable
+fun rememberShouldStackCompact(
+    fontScaleThreshold: Float = 1.35f,
+    minWidthDp: Dp = 360.dp
+): Boolean {
+    val fontScale = LocalDensity.current.fontScale
+    val widthDp = LocalWindowInfo.current.containerDpSize.width
+    return fontScale >= fontScaleThreshold || widthDp < minWidthDp
+}
+
+/**
+ * Escala el estilo de montos héroe CLP para evitar truncamiento con puntos suspensivos
+ * cuando el usuario activa tamaño de letra muy grande o zoom de pantalla alto.
+ */
+@Composable
+fun rememberHeroAmountTextStyle(): TextStyle {
+    val fontScale = LocalDensity.current.fontScale
+    val widthDp = LocalWindowInfo.current.containerDpSize.width
+    return when {
+        fontScale >= 1.75f || (fontScale >= 1.35f && widthDp < 360.dp) ->
+            MaterialTheme.typography.headlineSmall
+
+        fontScale >= 1.35f || widthDp < 360.dp ->
+            MaterialTheme.typography.headlineMedium
+
+        else -> MaterialTheme.typography.displaySmall
+    }
+}
+
+/**
+ * Selector segmentado que pasa automáticamente a una fila envolvente (`FlowRow`) de
+ * `FilterChip` cuando el tamaño de letra o el zoom de pantalla harían ilegible o truncado
+ * un `SingleChoiceSegmentedButtonRow`.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun <T> AdaptiveSegmentedSelector(
+    options: List<T>,
+    selectedOption: T,
+    onSelect: (T) -> Unit,
+    labelFor: @Composable (T) -> String,
+    modifier: Modifier = Modifier,
+    forceCompact: Boolean = false,
+    fontScaleThreshold: Float = 1.35f,
+    minWidthDp: Dp = 360.dp,
+    iconFor: (@Composable (T) -> Unit)? = null
+) {
+    val useChips = forceCompact || rememberShouldStackCompact(
+        fontScaleThreshold = fontScaleThreshold,
+        minWidthDp = minWidthDp
+    )
+    if (useChips) {
+        FlowRow(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            options.forEach { option ->
+                val selected = option == selectedOption
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelect(option) },
+                    leadingIcon = if (iconFor != null) {
+                        { iconFor(option) }
+                    } else {
+                        null
+                    },
+                    label = { Text(text = labelFor(option)) }
+                )
+            }
+        }
+    } else {
+        SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = option == selectedOption,
+                    onClick = { onSelect(option) },
+                    shape = SegmentedButtonDefaults.itemShape(
+                        index = index,
+                        count = options.size
+                    ),
+                    icon = if (iconFor != null) {
+                        { iconFor(option) }
+                    } else {
+                        { SegmentedButtonDefaults.Icon(active = option == selectedOption) }
+                    }
+                ) {
+                    Text(
+                        text = labelFor(option),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
 
 val LocalReducedMotionEnabled = staticCompositionLocalOf { false }
 

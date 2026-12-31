@@ -7,6 +7,7 @@ import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.analytics.AnalyticsTracker
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.local.AppThemeOption
+import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.ThemeMode
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
@@ -91,6 +92,7 @@ class ConfiguracionViewModel @Inject constructor(
     private val recurringExpenseDao: RecurringExpenseDao,
     private val syncScheduler: SyncScheduler,
     private val topBarStateRepository: TopBarStateRepository,
+    private val crossTabNavigationRepository: CrossTabNavigationRepository,
     private val analyticsTracker: AnalyticsTracker,
     private val reauthCoordinator: ReauthCoordinator,
     private val archiveHistoryCoordinator: ArchiveHistoryCoordinator,
@@ -189,14 +191,16 @@ class ConfiguracionViewModel @Inject constructor(
                     return@launchWithReauthRetry
                 }
 
+                syncScheduler.cancelSync()
+                topBarStateRepository.clear()
+                crossTabNavigationRepository.clear()
+                archiveHistoryCoordinator.reset()
                 householdConfigRepository.linkExistingSpreadsheet(
                     spreadsheetId = target.spreadsheetId,
                     userEmail = email,
                     userName = name,
                     houseName = target.nombre
                 )
-                topBarStateRepository.clear()
-                archiveHistoryCoordinator.reset()
                 val members = householdConfigRepository.getConfiguracion(target.spreadsheetId)
                 refreshGate.markLoaded(householdConfigRepository.configVersion)
                 _uiState.update {
@@ -272,14 +276,16 @@ class ConfiguracionViewModel @Inject constructor(
                     return@launchWithReauthRetry
                 }
 
+                syncScheduler.cancelSync()
+                topBarStateRepository.clear()
+                crossTabNavigationRepository.clear()
+                archiveHistoryCoordinator.reset()
                 householdConfigRepository.linkExistingSpreadsheet(
                     spreadsheetId = cleanId,
                     userEmail = email,
                     userName = userName,
                     houseName = cleanName
                 )
-                topBarStateRepository.clear()
-                archiveHistoryCoordinator.reset()
                 val members = householdConfigRepository.getConfiguracion(cleanId)
                 refreshGate.markLoaded(householdConfigRepository.configVersion)
                 _uiState.update {
@@ -350,14 +356,16 @@ class ConfiguracionViewModel @Inject constructor(
                     return@launchWithReauthRetry
                 }
 
+                syncScheduler.cancelSync()
+                topBarStateRepository.clear()
+                crossTabNavigationRepository.clear()
+                archiveHistoryCoordinator.reset()
                 val result = householdConfigRepository.createHouseholdSpreadsheet(
                     creatorEmail = email,
                     creatorName = userName,
                     additionalEmails = emptyList(),
                     houseName = cleanName
                 )
-                topBarStateRepository.clear()
-                archiveHistoryCoordinator.reset()
                 val members = householdConfigRepository.getConfiguracion(result.spreadsheetId)
                 refreshGate.markLoaded(householdConfigRepository.configVersion)
                 _uiState.update {
@@ -844,13 +852,17 @@ class ConfiguracionViewModel @Inject constructor(
         ) {
             _uiState.update { it.copy(isSaving = true, errorMessage = null) }
             syncScheduler.cancelSync()
+            topBarStateRepository.clear()
+            crossTabNavigationRepository.clear()
             try {
                 val spreadsheetId = preferencesRepository.getSpreadsheetId()
                 if (!spreadsheetId.isNullOrBlank()) {
-                    try {
-                        householdConfigRepository.resetSpreadsheetData(spreadsheetId)
-                    } catch (e: SheetAccessDeniedException) {
-                        if (e.statusCode != 404) throw e
+                    sheetsRepository.withWriteLock {
+                        try {
+                            householdConfigRepository.resetSpreadsheetData(spreadsheetId)
+                        } catch (e: SheetAccessDeniedException) {
+                            if (e.statusCode != 404) throw e
+                        }
                     }
                 }
                 archiveHistoryCoordinator.reset()

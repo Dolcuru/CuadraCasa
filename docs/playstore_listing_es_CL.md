@@ -34,7 +34,7 @@ Editar una planilla de Excel o Google Sheets en el celular es lento, incómodo y
 
 CuadraCasa une lo mejor de ambos mundos: la rapidez de una app nativa en tu bolsillo con la libertad y transparencia de guardar todos tus datos en tu propio Google Sheets, sin pedirte jamás claves bancarias.
 
-¿QUÉ INCLUYE CUADRACASA v2.6?
+¿QUÉ INCLUYE CUADRACASA v2.7?
 
 • Explora antes de conectar tu cuenta
 Prueba la app con un modo de ejemplo local (sin iniciar sesión ni tocar tu Drive) para ver el resumen de 12 meses, presupuestos y saldos antes de crear o vincular tu planilla.
@@ -71,22 +71,21 @@ DISPONIBILIDAD ACTUAL
 CuadraCasa es una app nativa de Android actualmente en prueba abierta gratuita (Open Beta). ¿Tu pareja o familia usa iPhone o computador? Como toda la información vive en tu Google Sheets compartido, pueden revisar y editar la misma planilla directo desde la app de Google Sheets o el navegador sin perder sincronización.
 ```
 
-- **Largo:** 3.759 / 4.000 caracteres.
+- **Largo:** 3.827 / 4.000 caracteres.
 
 ---
 
 ## 4. Notas de la versión / What's New (máx. 500 caracteres)
 
 ```text
-Novedades en v2.6.3:
-• Estadísticas anónimas ahora son opcionales (desactivadas por defecto) y se pueden revocar en Ajustes.
-• Reparto que cuadra exacto al peso, sin diferencias por redondeo.
-• Lectura más robusta de cartolas PDF y boletas.
-• App más liviana y rápida: fuente variable, perfil de arranque y menor tamaño.
-• Mejoras de accesibilidad y estabilidad.
+Novedades en v2.7.0:
+• Mejor adaptación con letra grande (hasta 200%) y zoom de pantalla en todas las pantallas y tarjetas.
+• Sincronización más liviana, rápida y confiable con Google Sheets (menor tamaño de app).
+• Widget de inicio mejorado con actualización automática en segundo plano.
+• Correcciones en escaneo de boletas (orientación EXIF), importación CSV, dólar con separador de miles y propina al dividir cuentas.
 ```
 
-- **Largo:** 362 / 500 caracteres.
+- **Largo:** 439 / 500 caracteres.
 
 ---
 
@@ -105,6 +104,9 @@ Configuración exacta correspondiente a la analítica anónima mínima con Fireb
   2. **ID de dispositivo u otros IDs**
      - Recopilado: **Sí (opt-in)** (App Instance ID técnico interno de Firebase Analytics; `AD_ID` y `SSAID` están desactivados y `com.google.android.gms.permission.AD_ID` se elimina del manifiesto) · Compartido: **No** · Opcional: **Sí**.
      - Finalidad: **Estadísticas (Analytics)** únicamente.
+  3. **Información y rendimiento de la app → Diagnósticos (SDK ML Kit OCR local)**
+     - Recopilado: **Sí (técnico del SDK Google Play Services / ML Kit Text Recognition)** · Compartido: **No** · Efímero: **Sí** · Opcional: **No** (cuando el usuario usa el escaneo de boletas).
+     - Finalidad: **Funcionamiento de la app / Estadísticas técnicas de OCR** (latencia y códigos de error del SDK; nunca envía imágenes ni texto de boletas).
 - **Datos financieros / Información personal / Mensajes:** **No recopilados ni compartidos** por el desarrollador (viven únicamente en el Google Sheets del usuario).
 - **Declaración de ID de publicidad (Advertising ID):** **No** (el permiso `AD_ID` fue removido con `tools:node="remove"`).
 

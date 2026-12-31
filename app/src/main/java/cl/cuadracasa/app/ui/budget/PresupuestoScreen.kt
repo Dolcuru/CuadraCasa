@@ -3,6 +3,7 @@ package cl.cuadracasa.app.ui.budget
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -72,7 +73,9 @@ import cl.cuadracasa.app.ui.components.CenteredLoadingState
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.rememberHeroAmountTextStyle
 import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -453,14 +456,16 @@ private fun LazyListScope.presupuestoSummaryCardItem(
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
+            val stackTotals = rememberShouldStackCompact(fontScaleThreshold = 1.25f)
             Column(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = when {
@@ -476,8 +481,7 @@ private fun LazyListScope.presupuestoSummaryCardItem(
                             else ->
                                 stringResource(R.string.budget_available_month, selectedMonthLabel)
                         },
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.weight(1f)
+                        style = MaterialTheme.typography.labelLarge
                     )
                     if (uiState.totalPresupuestado > 0L) {
                         Text(
@@ -493,8 +497,8 @@ private fun LazyListScope.presupuestoSummaryCardItem(
                     } else {
                         ValidationUtils.formatClp(uiState.totalDisponible)
                     },
-                    style = MaterialTheme.typography.displaySmall,
-                    maxLines = 1,
+                    style = rememberHeroAmountTextStyle(),
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 uiState.monthPace?.let { pace ->
@@ -523,36 +527,64 @@ private fun LazyListScope.presupuestoSummaryCardItem(
                             }
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.budget_budgeted_label),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            ValidationUtils.formatClp(uiState.totalPresupuestado),
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                if (stackTotals) {
                     Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.End
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            stringResource(R.string.budget_spent_label),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            ValidationUtils.formatClp(uiState.totalGastado),
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column {
+                            Text(
+                                stringResource(R.string.budget_budgeted_label),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                ValidationUtils.formatClp(uiState.totalPresupuestado),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        Column {
+                            Text(
+                                stringResource(R.string.budget_spent_label),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                ValidationUtils.formatClp(uiState.totalGastado),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.budget_budgeted_label),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                ValidationUtils.formatClp(uiState.totalPresupuestado),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            Text(
+                                stringResource(R.string.budget_spent_label),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                ValidationUtils.formatClp(uiState.totalGastado),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -677,19 +709,19 @@ private fun PresupuestoCategoryCard(
                     .padding(end = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = item.categoria,
                         style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (isOverBudget) {
                         Surface(

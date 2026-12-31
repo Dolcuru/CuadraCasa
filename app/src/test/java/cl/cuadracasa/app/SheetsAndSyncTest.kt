@@ -24,9 +24,6 @@ import cl.cuadracasa.app.domain.model.TipoMovimiento
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
-import com.google.api.client.http.javanet.NetHttpTransport
-import com.google.api.client.json.gson.GsonFactory
-import com.google.api.services.sheets.v4.model.ValueRange
 import java.io.IOException
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CancellationException
@@ -34,6 +31,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -359,8 +357,8 @@ class SheetsAndSyncTest {
         runBlocking {
             val executor = SheetsApiExecutor(
                 googleApiProvider = GoogleApiProvider(
-                    NetHttpTransport(),
-                    GsonFactory.getDefaultInstance()
+                    FakeHttpClientTransport(),
+                    Json { ignoreUnknownKeys = true }
                 ),
                 tokenRepository = TokenRepository()
             )
@@ -484,24 +482,38 @@ class SheetsAndSyncTest {
     }
 
     @Test
-    fun `GoogleApiProvider construye clientes Sheets y Drive con google-http-client 2x`() {
-        val gsonFactory = GsonFactory.getDefaultInstance()
-        val provider = GoogleApiProvider(NetHttpTransport(), gsonFactory)
+    fun `GoogleApiProvider construye clientes REST Sheets y Drive sobre HttpClientTransport`() =
+        runBlocking {
+            val json = Json {
+                ignoreUnknownKeys = true
+                isLenient = true
+                explicitNulls = false
+            }
+            val transport = FakeHttpClientTransport { req ->
+                if (req.method == "GET") {
+                    cl.cuadracasa.app.data.remote.HttpResponse(
+                        200,
+                        """{"range":"Movimientos!A1:B2","values":[["2026-12-22","Supermercado"]]}"""
+                    )
+                } else {
+                    cl.cuadracasa.app.data.remote.HttpResponse(200, "{}")
+                }
+            }
+            val provider = GoogleApiProvider(transport, json)
 
-        val sheets = provider.sheets("test-token")
-        val drive = provider.drive("test-token")
+            val sheets = provider.sheets("test-token")
+            val drive = provider.drive("test-token")
 
-        assertEquals("CuadraCasa", sheets.applicationName)
-        assertEquals("CuadraCasa", drive.applicationName)
-
-        val payload = ValueRange().setRange("Movimientos!A1:B2").setValues(
-            listOf(listOf("2026-12-22", "Supermercado"))
-        )
-        val json = gsonFactory.toString(payload)
-        val decoded = gsonFactory.fromString(json, ValueRange::class.java)
-        assertEquals("Movimientos!A1:B2", decoded.range)
-        assertEquals(listOf(listOf("2026-12-22", "Supermercado")), decoded.getValues())
-    }
+            val rows = sheets.getValues("sheet-1", "Movimientos!A1:B2")
+            assertEquals(listOf(listOf<Any>("2026-12-22", "Supermercado")), rows)
+            drive.deleteFile("sheet-1")
+            assertEquals(2, transport.recordedRequests.size)
+            assertEquals(
+                "Bearer test-token",
+                transport.recordedRequests[0].headers["Authorization"]
+            )
+            assertEquals("DELETE", transport.recordedRequests[1].method)
+        }
 
     @Test
     fun `SyncMovimientosWorker resolveMissingTokenOutcome distingue reintento y reautorizacion`() {
@@ -596,8 +608,8 @@ class SheetsAndSyncTest {
         val repo = SheetsRepository(
             apiExecutor = SheetsApiExecutor(
                 googleApiProvider = GoogleApiProvider(
-                    NetHttpTransport(),
-                    GsonFactory.getDefaultInstance()
+                    FakeHttpClientTransport(),
+                    Json { ignoreUnknownKeys = true }
                 ),
                 tokenRepository = TokenRepository()
             )

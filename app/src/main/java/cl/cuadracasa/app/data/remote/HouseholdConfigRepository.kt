@@ -8,15 +8,6 @@ import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.di.IoDispatcher
 import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.domain.model.Integrante
-import com.google.api.services.drive.Drive
-import com.google.api.services.drive.model.Permission
-import com.google.api.services.sheets.v4.model.BatchClearValuesRequest
-import com.google.api.services.sheets.v4.model.BatchUpdateValuesRequest
-import com.google.api.services.sheets.v4.model.Sheet
-import com.google.api.services.sheets.v4.model.SheetProperties
-import com.google.api.services.sheets.v4.model.Spreadsheet
-import com.google.api.services.sheets.v4.model.SpreadsheetProperties
-import com.google.api.services.sheets.v4.model.ValueRange
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -89,22 +80,18 @@ class HouseholdConfigRepository @Inject constructor(
         val spreadsheetTitle = HogarOrigen.buildSpreadsheetTitle(houseName)
 
         val createdSpreadsheet = apiExecutor.executeApi {
-            val spreadsheet = Spreadsheet()
-                .setProperties(SpreadsheetProperties().setTitle(spreadsheetTitle))
-                .setSheets(
-                    listOf(
-                        Constants.SHEET_MOVIMIENTOS,
-                        Constants.SHEET_PRESUPUESTO,
-                        Constants.SHEET_LIQUIDACION,
-                        Constants.SHEET_CONFIGURACION
-                    ).map { title ->
-                        Sheet().setProperties(SheetProperties().setTitle(title))
-                    }
+            sheets.createSpreadsheet(
+                title = spreadsheetTitle,
+                sheetTitles = listOf(
+                    Constants.SHEET_MOVIMIENTOS,
+                    Constants.SHEET_PRESUPUESTO,
+                    Constants.SHEET_LIQUIDACION,
+                    Constants.SHEET_CONFIGURACION
                 )
-            sheets.spreadsheets().create(spreadsheet).execute()
+            )
         }
         val createdId = createdSpreadsheet.spreadsheetId
-            ?: throw IllegalStateException("Google Sheets no devolvió spreadsheetId.")
+            ?: error("Google Sheets no devolvió spreadsheetId.")
         val formulaArgSeparator = SheetsRepository.formulaArgSeparatorForLocale(
             createdSpreadsheet.properties?.locale
         )
@@ -118,31 +105,20 @@ class HouseholdConfigRepository @Inject constructor(
                     buildConfiguracionDataRows(initialMembers)
                 val categoryRows =
                     buildCategoryRows(Constants.DEFAULT_CATEGORIES, Constants.INCOME_CATEGORIES)
-                val rawBatch = BatchUpdateValuesRequest()
-                    .setValueInputOption("RAW")
-                    .setData(
-                        listOf(
-                            ValueRange()
-                                .setRange("${Constants.SHEET_MOVIMIENTOS}!A1:N1")
-                                .setValues(listOf(Constants.MOVIMIENTOS_HEADERS)),
-                            ValueRange()
-                                .setRange(
-                                    "${Constants.SHEET_CONFIGURACION}!A1:C" +
-                                        "${Constants.CONFIGURACION_LAST_ROW}"
-                                )
-                                .setValues(configRows),
-                            ValueRange()
-                                .setRange(
-                                    "${Constants.SHEET_CONFIGURACION}!E1:F" +
-                                        "${1 + Constants.MAX_CATEGORIES_PER_TYPE}"
-                                )
-                                .setValues(categoryRows),
-                            ValueRange()
-                                .setRange("${Constants.SHEET_LIQUIDACION}!A1:D1")
-                                .setValues(listOf(Constants.LIQUIDACION_HEADERS))
-                        )
+                sheets.batchUpdateValues(
+                    spreadsheetId = createdId,
+                    valueInputOption = "RAW",
+                    data = listOf(
+                        "${Constants.SHEET_MOVIMIENTOS}!A1:N1" to
+                            listOf(Constants.MOVIMIENTOS_HEADERS),
+                        "${Constants.SHEET_CONFIGURACION}!A1:C" +
+                            "${Constants.CONFIGURACION_LAST_ROW}" to configRows,
+                        "${Constants.SHEET_CONFIGURACION}!E1:F" +
+                            "${1 + Constants.MAX_CATEGORIES_PER_TYPE}" to categoryRows,
+                        "${Constants.SHEET_LIQUIDACION}!A1:D1" to
+                            listOf(Constants.LIQUIDACION_HEADERS)
                     )
-                sheets.spreadsheets().values().batchUpdate(createdId, rawBatch).execute()
+                )
 
                 val currentMonth = DateTimeUtils.currentMonthSantiago()
                 val nowUtc = DateTimeUtils.nowUtcIso()
@@ -158,19 +134,14 @@ class HouseholdConfigRepository @Inject constructor(
                         )
                     )
                 }
-                val userEnteredBatch = BatchUpdateValuesRequest()
-                    .setValueInputOption("USER_ENTERED")
-                    .setData(
-                        listOf(
-                            ValueRange()
-                                .setRange(
-                                    "${Constants.SHEET_PRESUPUESTO}!A1:G" +
-                                        "${1 + Constants.DEFAULT_CATEGORIES.size}"
-                                )
-                                .setValues(presupuestoRows)
-                        )
+                sheets.batchUpdateValues(
+                    spreadsheetId = createdId,
+                    valueInputOption = "USER_ENTERED",
+                    data = listOf(
+                        "${Constants.SHEET_PRESUPUESTO}!A1:G" +
+                            "${1 + Constants.DEFAULT_CATEGORIES.size}" to presupuestoRows
                     )
-                sheets.spreadsheets().values().batchUpdate(createdId, userEnteredBatch).execute()
+                )
             }
         } catch (error: Throwable) {
             Log.e(
@@ -180,7 +151,7 @@ class HouseholdConfigRepository @Inject constructor(
             )
             try {
                 withContext(NonCancellable + ioDispatcher) {
-                    drive.files().delete(createdId).execute()
+                    drive.deleteFile(createdId)
                 }
             } catch (deleteError: Exception) {
                 Log.e(
@@ -237,10 +208,7 @@ class HouseholdConfigRepository @Inject constructor(
                 }.distinctBy { it.email.lowercase(Locale.ROOT) }
 
             repeat(2) { attempt ->
-                val allRows = sheets.spreadsheets().values().get(spreadsheetId, range)
-                    .execute()
-                    .getValues()
-                    .orEmpty()
+                val allRows = sheets.getValues(spreadsheetId, range)
 
                 var alreadyMember = false
                 var firstEmptySheetRow: Int? = null
@@ -260,20 +228,14 @@ class HouseholdConfigRepository @Inject constructor(
                 if (alreadyMember) return@executeApi extractMembers(allRows)
 
                 val targetRow = firstEmptySheetRow ?: throw HouseholdFullException()
-                val body = ValueRange().setValues(listOf(listOf(cleanEmail, displayName, 0)))
-                sheets.spreadsheets().values()
-                    .update(
-                        spreadsheetId,
-                        "${Constants.SHEET_CONFIGURACION}!A$targetRow:C$targetRow",
-                        body
-                    )
-                    .setValueInputOption("RAW")
-                    .execute()
+                sheets.updateValues(
+                    spreadsheetId = spreadsheetId,
+                    range = "${Constants.SHEET_CONFIGURACION}!A$targetRow:C$targetRow",
+                    values = listOf(listOf(cleanEmail, displayName, 0)),
+                    valueInputOption = "RAW"
+                )
 
-                val verifiedRows = sheets.spreadsheets().values().get(spreadsheetId, range)
-                    .execute()
-                    .getValues()
-                    .orEmpty()
+                val verifiedRows = sheets.getValues(spreadsheetId, range)
                 val isStored = (2..Constants.CONFIGURACION_LAST_ROW).any { sheetRow ->
                     verifiedRows.getOrNull(sheetRow - 1)
                         ?.getOrNull(0)?.toString()?.trim()
@@ -281,7 +243,7 @@ class HouseholdConfigRepository @Inject constructor(
                 }
                 if (isStored) return@executeApi extractMembers(verifiedRows)
                 if (attempt == 1) {
-                    throw IllegalStateException(
+                    error(
                         "Otro integrante se vinculó al mismo tiempo. Intenta vincular nuevamente."
                     )
                 }
@@ -301,13 +263,11 @@ class HouseholdConfigRepository @Inject constructor(
     suspend fun getConfiguracion(spreadsheetId: String): List<Integrante> {
         val sheets = apiExecutor.sheets()
         val members = apiExecutor.executeApi {
-            val response = sheets.spreadsheets().values()
-                .get(
-                    spreadsheetId,
-                    "${Constants.SHEET_CONFIGURACION}!A2:C${Constants.CONFIGURACION_LAST_ROW}"
-                )
-                .execute()
-            response.getValues().orEmpty().mapNotNull { row ->
+            val rows = sheets.getValues(
+                spreadsheetId = spreadsheetId,
+                range = "${Constants.SHEET_CONFIGURACION}!A2:C${Constants.CONFIGURACION_LAST_ROW}"
+            )
+            rows.mapNotNull { row ->
                 val email = row.getOrNull(0)?.toString()?.trim().orEmpty()
                 if (email.isBlank()) return@mapNotNull null
                 val nombre = row.getOrNull(1)?.toString()?.trim().orEmpty()
@@ -334,15 +294,12 @@ class HouseholdConfigRepository @Inject constructor(
         val drive = apiExecutor.drive()
 
         apiExecutor.executeApi {
-            val body = ValueRange().setValues(rows)
-            sheets.spreadsheets().values()
-                .update(
-                    spreadsheetId,
-                    "${Constants.SHEET_CONFIGURACION}!A2:C${Constants.CONFIGURACION_LAST_ROW}",
-                    body
-                )
-                .setValueInputOption("RAW")
-                .execute()
+            sheets.updateValues(
+                spreadsheetId = spreadsheetId,
+                range = "${Constants.SHEET_CONFIGURACION}!A2:C${Constants.CONFIGURACION_LAST_ROW}",
+                values = rows,
+                valueInputOption = "RAW"
+            )
         }
         bumpConfigVersion()
 
@@ -399,10 +356,10 @@ class HouseholdConfigRepository @Inject constructor(
         val sheets = apiExecutor.sheets()
         val endRow = 1 + Constants.MAX_CATEGORIES_PER_TYPE
         return apiExecutor.executeApi {
-            val response = sheets.spreadsheets().values()
-                .get(spreadsheetId, "${Constants.SHEET_CONFIGURACION}!E2:F$endRow")
-                .execute()
-            val rows = response.getValues().orEmpty()
+            val rows = sheets.getValues(
+                spreadsheetId = spreadsheetId,
+                range = "${Constants.SHEET_CONFIGURACION}!E2:F$endRow"
+            )
             val gastos = rows.mapNotNull { row ->
                 row.getOrNull(0)?.toString()?.trim()?.takeIf { it.isNotBlank() }
             }.distinctBy { it.lowercase(Locale.ROOT) }
@@ -426,11 +383,12 @@ class HouseholdConfigRepository @Inject constructor(
         val sheets = apiExecutor.sheets()
         val endRow = 1 + Constants.MAX_CATEGORIES_PER_TYPE
         apiExecutor.executeApi {
-            val body = ValueRange().setValues(rows)
-            sheets.spreadsheets().values()
-                .update(spreadsheetId, "${Constants.SHEET_CONFIGURACION}!E1:F$endRow", body)
-                .setValueInputOption("RAW")
-                .execute()
+            sheets.updateValues(
+                spreadsheetId = spreadsheetId,
+                range = "${Constants.SHEET_CONFIGURACION}!E1:F$endRow",
+                values = rows,
+                valueInputOption = "RAW"
+            )
         }
         bumpConfigVersion()
     }
@@ -512,39 +470,30 @@ class HouseholdConfigRepository @Inject constructor(
         )
 
         apiExecutor.executeApi {
-            val clearRequest = BatchClearValuesRequest().setRanges(
-                listOf(
+            sheets.batchClearValues(
+                spreadsheetId = spreadsheetId,
+                ranges = listOf(
                     "${Constants.SHEET_MOVIMIENTOS}!A2:N",
                     "${Constants.SHEET_PRESUPUESTO}!A2:G",
                     "${Constants.SHEET_LIQUIDACION}!A2:D",
                     "${Constants.SHEET_CONFIGURACION}!A2:C${Constants.CONFIGURACION_LAST_ROW}"
                 )
             )
-            sheets.spreadsheets().values().batchClear(spreadsheetId, clearRequest).execute()
-
-            val resetCategoriesBatch = BatchUpdateValuesRequest()
-                .setValueInputOption("RAW")
-                .setData(
-                    listOf(
-                        ValueRange()
-                            .setRange(
-                                "${Constants.SHEET_CONFIGURACION}!E1:F" +
-                                    "${1 + Constants.MAX_CATEGORIES_PER_TYPE}"
-                            )
-                            .setValues(defaultCategoryRows)
-                    )
+            sheets.batchUpdateValues(
+                spreadsheetId = spreadsheetId,
+                valueInputOption = "RAW",
+                data = listOf(
+                    "${Constants.SHEET_CONFIGURACION}!E1:F" +
+                        "${1 + Constants.MAX_CATEGORIES_PER_TYPE}" to defaultCategoryRows
                 )
-            sheets.spreadsheets().values().batchUpdate(
-                spreadsheetId,
-                resetCategoriesBatch
-            ).execute()
+            )
         }
         bumpConfigVersion()
         sheetsRepository.notifyDataSourceChanged()
     }
 
     private suspend fun shareEmailsBestEffort(
-        drive: Drive,
+        drive: GoogleDriveRestClient,
         spreadsheetId: String,
         emails: List<String>
     ): List<String> {
@@ -557,11 +506,12 @@ class HouseholdConfigRepository @Inject constructor(
         for (email in uniqueEmails) {
             try {
                 withContext(ioDispatcher) {
-                    val permission = Permission()
-                        .setType("user")
-                        .setRole("writer")
-                        .setEmailAddress(email)
-                    drive.permissions().create(spreadsheetId, permission).execute()
+                    drive.createPermission(
+                        fileId = spreadsheetId,
+                        emailAddress = email,
+                        role = "writer",
+                        type = "user"
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e

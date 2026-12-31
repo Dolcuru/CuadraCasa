@@ -76,6 +76,7 @@ import cl.cuadracasa.app.ui.components.MovimientoCard
 import cl.cuadracasa.app.ui.summary.formatSignedClp
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlinx.coroutines.launch
 
@@ -259,13 +260,15 @@ fun SaldosMovimientosScreen(
             onDismissRequest = { showEqualSplitConfirm = false },
             title = { Text(stringResource(R.string.saldos_equal_split_title)) },
             text = {
-                Text(
-                    text = stringResource(
-                        R.string.saldos_equal_split_message,
-                        membersLabel,
-                        countLabel
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = stringResource(
+                            R.string.saldos_equal_split_message,
+                            membersLabel,
+                            countLabel
+                        )
                     )
-                )
+                }
             },
             confirmButton = {
                 TextButton(
@@ -433,17 +436,16 @@ private fun LazyListScope.saldosHeaderItems(
     onRequestEqualSplitConfirm: () -> Unit
 ) {
     item(key = "saldos_header", contentType = "header") {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = stringResource(R.string.saldos_header_title),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { heading() }
+                modifier = Modifier.semantics { heading() }
             )
             if (uiState.liquidacion.saldos.isNotEmpty() ||
                 uiState.liquidacion.transferencias.isNotEmpty()
@@ -732,6 +734,7 @@ private fun LazyListScope.saldosIntegrantesSectionItems(
 
                             else -> stringResource(R.string.demo_saldos_tag_even)
                         }
+                        val stackMemberRow = rememberShouldStackCompact()
                         val memberName = uiState.displayNameFor(saldo.integrante)
                         Column(
                             modifier = Modifier
@@ -748,18 +751,24 @@ private fun LazyListScope.saldosIntegrantesSectionItems(
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = memberName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
+                            if (stackMemberRow) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = memberName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                                 Text(
                                     text = stringResource(
                                         R.string.demo_saldos_tag_amount,
@@ -767,29 +776,15 @@ private fun LazyListScope.saldosIntegrantesSectionItems(
                                         formatSignedClp(saldo.saldoNetoClp)
                                     ),
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = saldoColor,
-                                    maxLines = 1,
-                                    softWrap = false
+                                    color = saldoColor
                                 )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
                                 Text(
                                     text = stringResource(
                                         R.string.demo_saldos_paid,
                                         ValidationUtils.formatClp(saldo.pagadoClp)
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
                                     text = stringResource(
@@ -797,10 +792,63 @@ private fun LazyListScope.saldosIntegrantesSectionItems(
                                         ValidationUtils.formatClp(saldo.correspondeClp)
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.End,
-                                    modifier = Modifier.weight(1f)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = memberName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.demo_saldos_tag_amount,
+                                            saldoTag,
+                                            formatSignedClp(saldo.saldoNetoClp)
+                                        ),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = saldoColor,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.demo_saldos_paid,
+                                            ValidationUtils.formatClp(saldo.pagadoClp)
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.demo_saldos_share,
+                                            ValidationUtils.formatClp(saldo.correspondeClp)
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                         }
                     }

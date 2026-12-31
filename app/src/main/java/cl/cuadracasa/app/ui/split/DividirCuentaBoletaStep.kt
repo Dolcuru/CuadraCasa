@@ -34,9 +34,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,6 +60,7 @@ import cl.cuadracasa.app.domain.model.BillSplitItem
 import cl.cuadracasa.app.domain.model.BillSplitMode
 import cl.cuadracasa.app.domain.model.ExtraDistributionMode
 import cl.cuadracasa.app.ui.common.AmountOutlinedTextField
+import cl.cuadracasa.app.ui.theme.AdaptiveSegmentedSelector
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlin.math.abs
@@ -241,26 +239,16 @@ internal fun BoletaStepContent(
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.semantics { heading() }
     )
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        val modes = listOf(
-            BillSplitMode.IGUALES to R.string.split_mode_equal,
-            BillSplitMode.POR_ITEM to R.string.split_mode_by_item
-        )
-        modes.forEachIndexed { index, (mode, labelRes) ->
-            SegmentedButton(
-                selected = uiState.draft.mode == mode,
-                onClick = { onModeSelected(mode) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                label = {
-                    Text(
-                        text = stringResource(labelRes),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            )
-        }
-    }
+    val modes = listOf(
+        BillSplitMode.IGUALES to R.string.split_mode_equal,
+        BillSplitMode.POR_ITEM to R.string.split_mode_by_item
+    )
+    AdaptiveSegmentedSelector(
+        options = modes,
+        selectedOption = modes.first { it.first == uiState.draft.mode },
+        onSelect = { (mode, _) -> onModeSelected(mode) },
+        labelFor = { (_, labelRes) -> stringResource(labelRes) }
+    )
 
     if (uiState.draft.mode == BillSplitMode.IGUALES) {
         AmountOutlinedTextField(
@@ -277,17 +265,16 @@ internal fun BoletaStepContent(
         )
     } else {
         // Lista de ítems de la boleta
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = stringResource(R.string.split_items_heading),
                 style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { heading() }
+                modifier = Modifier.semantics { heading() }
             )
             TextButton(
                 onClick = onOpenAddItem,
@@ -299,11 +286,7 @@ internal fun BoletaStepContent(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.size(4.dp))
-                Text(
-                    text = stringResource(R.string.split_add_item_action),
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Text(text = stringResource(R.string.split_add_item_action))
             }
         }
 
@@ -592,9 +575,10 @@ private fun ReceiptItemEditRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = ValidationUtils.formatClp(item.precioTotalClp),

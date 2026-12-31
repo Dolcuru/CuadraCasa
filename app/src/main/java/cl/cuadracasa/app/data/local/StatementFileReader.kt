@@ -155,6 +155,10 @@ class StatementFileReader @Inject constructor(
         }
     }
 
+    suspend fun clearStatementsCache() = withContext(ioDispatcher) {
+        clearStatementsCache(context)
+    }
+
     companion object {
         internal const val STATEMENTS_CACHE_DIR = "statements"
         internal const val MAX_STATEMENT_FILE_BYTES = 25L * 1024L * 1024L

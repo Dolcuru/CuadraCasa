@@ -99,7 +99,10 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             val tempCopy = receiptImageAnalyzer.copySharedImageToTempFile(sharedUri)
             if (tempCopy != null) {
-                sharedPurchaseImageRepository.submitSharedImage(tempCopy)
+                val replaced = sharedPurchaseImageRepository.submitSharedImage(tempCopy)
+                if (replaced != null) {
+                    receiptImageAnalyzer.deleteShareableImageAsync(replaced.toString())
+                }
                 crossTabNavigationRepository.requestShortcutAction(AppShortcutAction.REGISTRAR)
             }
         }

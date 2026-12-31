@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,9 +33,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,7 +51,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -71,8 +68,10 @@ import cl.cuadracasa.app.ui.expense.ReceiptSourceBottomSheet
 import cl.cuadracasa.app.ui.expense.createTempReceiptUri
 import cl.cuadracasa.app.ui.expense.deleteTempReceiptUri
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import cl.cuadracasa.app.ui.theme.AdaptiveSegmentedSelector
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.rememberReducedMotionEnabled
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -261,7 +260,9 @@ fun DividirCuentaScreen(
                 }
             }
         ) {
-            DatePicker(state = pickerState)
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                DatePicker(state = pickerState)
+            }
         }
     }
 
@@ -459,10 +460,11 @@ internal fun DividirCuentaContent(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
                 ) {
                     AssistChip(
                         onClick = onOpenHistory,
@@ -494,25 +496,12 @@ internal fun DividirCuentaContent(
                     }
                 }
 
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    DIVIDIR_CUENTA_STEPS.forEachIndexed { index, (step, labelRes) ->
-                        SegmentedButton(
-                            selected = uiState.currentStep == step,
-                            onClick = { onSelectStep(step) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = DIVIDIR_CUENTA_STEPS.size
-                            ),
-                            label = {
-                                Text(
-                                    text = stringResource(labelRes),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        )
-                    }
-                }
+                AdaptiveSegmentedSelector(
+                    options = DIVIDIR_CUENTA_STEPS,
+                    selectedOption = DIVIDIR_CUENTA_STEPS.first { it.first == uiState.currentStep },
+                    onSelect = { (step, _) -> onSelectStep(step) },
+                    labelFor = { (_, labelRes) -> stringResource(labelRes) }
+                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -620,7 +609,14 @@ internal fun DividirCuentaContent(
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        val stackBottomBar = LocalDensity.current.fontScale >= 1.35f
+                        val stackBottomBar = rememberShouldStackCompact(
+                            fontScaleThreshold = 1.25f,
+                            minWidthDp = 380.dp
+                        )
+                        val stackActionButtons = rememberShouldStackCompact(
+                            fontScaleThreshold = 1.45f,
+                            minWidthDp = 360.dp
+                        )
                         val totalBlock: @Composable (Modifier) -> Unit = { mod ->
                             Column(modifier = mod) {
                                 Text(
@@ -692,7 +688,7 @@ internal fun DividirCuentaContent(
                             ) {
                                 Text(
                                     text = nextLabel,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -705,15 +701,22 @@ internal fun DividirCuentaContent(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 totalBlock(Modifier.fillMaxWidth())
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                if (stackActionButtons &&
+                                    uiState.currentStep == DividirCuentaStep.REPARTO
                                 ) {
-                                    if (uiState.currentStep == DividirCuentaStep.REPARTO) {
-                                        backButton(Modifier.weight(1f))
+                                    nextButton(Modifier.fillMaxWidth())
+                                    backButton(Modifier.fillMaxWidth())
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (uiState.currentStep == DividirCuentaStep.REPARTO) {
+                                            backButton(Modifier.weight(1f))
+                                        }
+                                        nextButton(Modifier.weight(1f))
                                     }
-                                    nextButton(Modifier.weight(1f))
                                 }
                             }
                         } else {

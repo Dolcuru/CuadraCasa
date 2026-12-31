@@ -27,9 +27,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -56,6 +53,7 @@ import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import cl.cuadracasa.app.ui.theme.AdaptiveSegmentedSelector
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import kotlinx.coroutines.launch
 
@@ -190,25 +188,14 @@ fun CategoriasScreen(
                     }
 
                     item(key = "categories_tipo_selector", contentType = "selector") {
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            CategoriasTipoOptions.forEachIndexed { index, (tipo, labelRes) ->
-                                SegmentedButton(
-                                    selected = uiState.selectedTipo == tipo,
-                                    onClick = { viewModel.onTipoSelected(tipo) },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = index,
-                                        count = CategoriasTipoOptions.size
-                                    ),
-                                    label = {
-                                        Text(
-                                            text = stringResource(labelRes),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                )
-                            }
-                        }
+                        AdaptiveSegmentedSelector(
+                            options = CategoriasTipoOptions,
+                            selectedOption = CategoriasTipoOptions.first {
+                                it.first == uiState.selectedTipo
+                            },
+                            onSelect = { (tipo, _) -> viewModel.onTipoSelected(tipo) },
+                            labelFor = { (_, labelRes) -> stringResource(labelRes) }
+                        )
                     }
 
                     if (uiState.isSaving) {

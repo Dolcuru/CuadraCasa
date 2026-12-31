@@ -48,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -64,6 +63,7 @@ import cl.cuadracasa.app.domain.model.BillSplitMode
 import cl.cuadracasa.app.domain.model.BillSplitPrefillScope
 import cl.cuadracasa.app.domain.model.BillSplitRecord
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
 
 @Composable
@@ -137,6 +137,7 @@ internal fun CobroStepContent(
         modifier = Modifier.semantics { heading() }
     )
 
+    val stackRow = rememberShouldStackCompact()
     calc.shares.forEach { share ->
         val isPayer = payer?.id == share.participant.id
         Card(
@@ -151,7 +152,6 @@ internal fun CobroStepContent(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                val stackRow = LocalDensity.current.fontScale >= 1.35f
                 val participantInfoRow: @Composable (Modifier) -> Unit = { mod ->
                     Row(
                         modifier = mod,
@@ -426,7 +426,10 @@ internal fun CobroStepContent(
     }
 
     // Acciones finales claras (verbo + objeto)
-    val stackShareButtons = LocalDensity.current.fontScale >= 1.35f
+    val stackShareButtons = rememberShouldStackCompact(
+        fontScaleThreshold = 1.25f,
+        minWidthDp = 380.dp
+    )
     if (stackShareButtons) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -639,7 +642,9 @@ internal fun BillSplitHistorySheet(
             onDismissRequest = { pendingDeleteId = null },
             title = { Text(stringResource(R.string.split_history_delete_title)) },
             text = {
-                Text(stringResource(R.string.split_history_delete_message, target.titulo))
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.split_history_delete_message, target.titulo))
+                }
             },
             confirmButton = {
                 TextButton(

@@ -47,7 +47,6 @@ import cl.cuadracasa.app.widget.CuadraCasaWidgetPrefsKeys
 import cl.cuadracasa.app.widget.CuadraCasaWidgetSnapshot
 import cl.cuadracasa.app.widget.WidgetSnapshotDispatcher
 import cl.cuadracasa.app.widget.toWidgetSnapshotOrNull
-import com.google.api.client.http.javanet.NetHttpTransport
 import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
@@ -291,7 +290,7 @@ class CoroutinesAndRepositoriesTest {
         prefsRepo.saveUsdRateCache(rate = 945.5, fetchedAtMillis = System.currentTimeMillis())
 
         val client = MindicadorClient(
-            httpTransport = NetHttpTransport(),
+            httpTransport = FakeHttpClientTransport(),
             preferencesRepository = prefsRepo,
             ioDispatcher = testDispatcher
         )
@@ -300,6 +299,21 @@ class CoroutinesAndRepositoriesTest {
         assertEquals(945.5, requireNotNull(result.rate), 0.0001)
         assertTrue(result.fromCache)
         assertFalse(result.isStaleFallback)
+
+        val freshTransport = FakeHttpClientTransport.staticResponse(
+            statusCode = 200,
+            body = """{"serie":[{"fecha":"2026-12-30","valor":961.25}]}"""
+        )
+        val liveClient = MindicadorClient(
+            httpTransport = freshTransport,
+            preferencesRepository = prefsRepo,
+            ioDispatcher = testDispatcher
+        )
+        val live = liveClient.getUsdToClpRate(forceRefresh = true)
+        assertEquals(961.25, requireNotNull(live.rate), 0.0001)
+        assertFalse(live.fromCache)
+        assertFalse(live.isStaleFallback)
+        assertEquals(1, freshTransport.recordedRequests.size)
     }
 
     // --- RecurringExpenseRepository ---

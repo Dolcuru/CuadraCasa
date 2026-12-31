@@ -10,9 +10,6 @@ import cl.cuadracasa.app.domain.model.BillSplitMode
 import cl.cuadracasa.app.domain.model.BillSplitParticipant
 import cl.cuadracasa.app.domain.model.BillSplitRecord
 import cl.cuadracasa.app.domain.model.ExtraDistributionMode
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
@@ -20,6 +17,17 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 @Singleton
 class BillSplitRepository @Inject constructor(
@@ -58,153 +66,132 @@ class BillSplitRepository @Inject constructor(
     }
 
     companion object {
-        internal fun serializeDraft(draft: BillSplitDraft): String {
-            val root = JsonObject().apply {
-                addProperty("id", draft.id)
-                addProperty("titulo", draft.titulo)
-                addProperty("fechaIso", draft.fechaIso)
-                addProperty("mode", draft.mode.name)
-                addProperty("manualTotalClp", draft.manualTotalClp)
-                if (draft.scannedTotalClp != null) {
-                    addProperty("scannedTotalClp", draft.scannedTotalClp)
-                }
-                if (draft.payerId != null) {
-                    addProperty("payerId", draft.payerId)
-                }
-                if (draft.tipPercent != null) {
-                    addProperty("tipPercent", draft.tipPercent)
-                }
-                addProperty("customTipClp", draft.customTipClp)
-                addProperty("adjustmentClp", draft.adjustmentClp)
-                addProperty("extraDistributionMode", draft.extraDistributionMode.name)
-                addProperty("createdAt", draft.createdAt)
+        private val jsonParser = Json { isLenient = true }
 
-                val itemsArr = JsonArray()
+        internal fun serializeDraft(draft: BillSplitDraft): String = buildJsonObject {
+            put("id", draft.id)
+            put("titulo", draft.titulo)
+            put("fechaIso", draft.fechaIso)
+            put("mode", draft.mode.name)
+            put("manualTotalClp", draft.manualTotalClp)
+            draft.scannedTotalClp?.let { put("scannedTotalClp", it) }
+            draft.payerId?.let { put("payerId", it) }
+            draft.tipPercent?.let { put("tipPercent", it) }
+            put("customTipClp", draft.customTipClp)
+            put("adjustmentClp", draft.adjustmentClp)
+            put("extraDistributionMode", draft.extraDistributionMode.name)
+            put("createdAt", draft.createdAt)
+            putJsonArray("items") {
                 for (item in draft.items) {
-                    itemsArr.add(
-                        JsonObject().apply {
-                            addProperty("id", item.id)
-                            addProperty("nombre", item.nombre)
-                            addProperty("cantidad", item.cantidad)
-                            addProperty("precioTotalClp", item.precioTotalClp)
+                    add(
+                        buildJsonObject {
+                            put("id", item.id)
+                            put("nombre", item.nombre)
+                            put("cantidad", item.cantidad)
+                            put("precioTotalClp", item.precioTotalClp)
                             if (item.descuentoAplicadoClp > 0L) {
-                                addProperty("descuentoAplicadoClp", item.descuentoAplicadoClp)
+                                put("descuentoAplicadoClp", item.descuentoAplicadoClp)
                             }
-                            val assignedArr = JsonArray()
-                            item.asignadosIds.forEach { assignedArr.add(it) }
-                            add("asignadosIds", assignedArr)
+                            putJsonArray("asignadosIds") {
+                                item.asignadosIds.forEach { add(JsonPrimitive(it)) }
+                            }
                         }
                     )
                 }
-                add("items", itemsArr)
-
-                val participantsArr = JsonArray()
-                for (p in draft.participants) {
-                    participantsArr.add(
-                        JsonObject().apply {
-                            addProperty("id", p.id)
-                            addProperty("nombre", p.nombre)
-                            if (!p.householdEmail.isNullOrBlank()) {
-                                addProperty("householdEmail", p.householdEmail)
-                            }
-                            addProperty("isPagado", p.isPagado)
-                        }
-                    )
-                }
-                add("participants", participantsArr)
             }
-            return root.toString()
-        }
+            putJsonArray("participants") {
+                for (p in draft.participants) {
+                    add(
+                        buildJsonObject {
+                            put("id", p.id)
+                            put("nombre", p.nombre)
+                            if (!p.householdEmail.isNullOrBlank()) {
+                                put("householdEmail", p.householdEmail)
+                            }
+                            put("isPagado", p.isPagado)
+                        }
+                    )
+                }
+            }
+        }.toString()
 
         internal fun deserializeDraft(raw: String): BillSplitDraft? {
             if (raw.isBlank()) return null
             return runCatching {
-                val obj = JsonParser.parseString(raw).asJsonObject
-                val id = obj.get("id")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                val obj = jsonParser.parseToJsonElement(raw) as? JsonObject ?: return null
+                val id = obj.str("id").orEmpty()
                 if (id.isBlank()) return null
-                val titulo = obj.get("titulo")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-                val fechaIso = obj.get("fechaIso")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-                val modeName = obj.get("mode")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                val modeName = obj.str("mode").orEmpty()
                 val mode = BillSplitMode.entries.firstOrNull { it.name == modeName }
                     ?: BillSplitMode.POR_ITEM
-                val manualTotalClp = obj.get("manualTotalClp")
-                    ?.takeIf { !it.isJsonNull }?.asLong ?: 0L
-                val scannedTotalClp = obj.get("scannedTotalClp")
-                    ?.takeIf { !it.isJsonNull }?.asLong
-                val payerId = obj.get("payerId")?.takeIf { !it.isJsonNull }?.asString
-                val tipPercent = obj.get("tipPercent")?.takeIf { !it.isJsonNull }?.asInt
-                val customTipClp = obj.get("customTipClp")
-                    ?.takeIf { !it.isJsonNull }?.asLong ?: 0L
-                val adjustmentClp = obj.get("adjustmentClp")
-                    ?.takeIf { !it.isJsonNull }?.asLong ?: 0L
-                val extraModeName = obj.get("extraDistributionMode")
-                    ?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                val extraModeName = obj.str("extraDistributionMode").orEmpty()
                 val extraMode = ExtraDistributionMode.entries
                     .firstOrNull { it.name == extraModeName }
                     ?: ExtraDistributionMode.PROPORCIONAL
-                val createdAt = obj.get("createdAt")?.takeIf { !it.isJsonNull }?.asLong ?: 0L
-
-                val items = obj.getAsJsonArray("items")?.mapNotNull { el ->
-                    if (!el.isJsonObject) return@mapNotNull null
-                    val itemObj = el.asJsonObject
-                    val itemId = itemObj.get("id")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-                    val nombre = itemObj.get("nombre")
-                        ?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-                    if (itemId.isBlank() || nombre.isBlank()) return@mapNotNull null
-                    val cantidad = itemObj.get("cantidad")?.takeIf { !it.isJsonNull }?.asInt ?: 1
-                    val precio = itemObj.get("precioTotalClp")
-                        ?.takeIf { !it.isJsonNull }?.asLong ?: 0L
-                    val descuentoAplicado = itemObj.get("descuentoAplicadoClp")
-                        ?.takeIf { !it.isJsonNull }?.asLong ?: 0L
-                    val assigned = itemObj.getAsJsonArray("asignadosIds")
-                        ?.mapNotNull { a -> a.takeIf { !it.isJsonNull }?.asString }
-                        ?.toSet()
-                        .orEmpty()
-                    BillSplitItem(
-                        id = itemId,
-                        nombre = nombre,
-                        cantidad = cantidad.coerceAtLeast(1),
-                        precioTotalClp = precio.coerceAtLeast(0L),
-                        descuentoAplicadoClp = descuentoAplicado.coerceAtLeast(0L),
-                        asignadosIds = assigned
-                    )
-                }.orEmpty()
-
-                val participants = obj.getAsJsonArray("participants")?.mapNotNull { el ->
-                    if (!el.isJsonObject) return@mapNotNull null
-                    val pObj = el.asJsonObject
-                    val pId = pObj.get("id")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-                    val pName = pObj.get("nombre")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-                    if (pId.isBlank() || pName.isBlank()) return@mapNotNull null
-                    val email = pObj.get("householdEmail")?.takeIf { !it.isJsonNull }?.asString
-                    val isPagado = pObj.get("isPagado")?.takeIf { !it.isJsonNull }?.asBoolean
-                        ?: false
-                    BillSplitParticipant(
-                        id = pId,
-                        nombre = pName,
-                        householdEmail = email,
-                        isPagado = isPagado
-                    )
-                }.orEmpty()
-
                 BillSplitDraft(
                     id = id,
-                    titulo = titulo,
-                    fechaIso = fechaIso,
+                    titulo = obj.str("titulo").orEmpty(),
+                    fechaIso = obj.str("fechaIso").orEmpty(),
                     mode = mode,
-                    manualTotalClp = manualTotalClp,
-                    scannedTotalClp = scannedTotalClp,
-                    items = items,
-                    participants = participants,
-                    payerId = payerId,
-                    tipPercent = tipPercent,
-                    customTipClp = customTipClp,
-                    adjustmentClp = adjustmentClp,
+                    manualTotalClp = obj.longVal("manualTotalClp") ?: 0L,
+                    scannedTotalClp = obj.longVal("scannedTotalClp"),
+                    items = parseItems(obj["items"] as? JsonArray),
+                    participants = parseParticipants(obj["participants"] as? JsonArray),
+                    payerId = obj.str("payerId"),
+                    tipPercent = obj.intVal("tipPercent"),
+                    customTipClp = obj.longVal("customTipClp") ?: 0L,
+                    adjustmentClp = obj.longVal("adjustmentClp") ?: 0L,
                     extraDistributionMode = extraMode,
-                    createdAt = createdAt
+                    createdAt = obj.longVal("createdAt") ?: 0L
                 )
             }.getOrNull()
         }
+
+        private fun parseItems(array: JsonArray?): List<BillSplitItem> = array?.mapNotNull { el ->
+            val itemObj = el as? JsonObject ?: return@mapNotNull null
+            val itemId = itemObj.str("id").orEmpty()
+            val nombre = itemObj.str("nombre").orEmpty()
+            if (itemId.isBlank() || nombre.isBlank()) return@mapNotNull null
+            val assigned = (itemObj["asignadosIds"] as? JsonArray)
+                ?.mapNotNull { a -> (a as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content }
+                ?.toSet()
+                .orEmpty()
+            BillSplitItem(
+                id = itemId,
+                nombre = nombre,
+                cantidad = (itemObj.intVal("cantidad") ?: 1).coerceAtLeast(1),
+                precioTotalClp = (itemObj.longVal("precioTotalClp") ?: 0L).coerceAtLeast(0L),
+                descuentoAplicadoClp = (itemObj.longVal("descuentoAplicadoClp") ?: 0L)
+                    .coerceAtLeast(0L),
+                asignadosIds = assigned
+            )
+        }.orEmpty()
+
+        private fun parseParticipants(array: JsonArray?): List<BillSplitParticipant> =
+            array?.mapNotNull { el ->
+                val pObj = el as? JsonObject ?: return@mapNotNull null
+                val pId = pObj.str("id").orEmpty()
+                val pName = pObj.str("nombre").orEmpty()
+                if (pId.isBlank() || pName.isBlank()) return@mapNotNull null
+                BillSplitParticipant(
+                    id = pId,
+                    nombre = pName,
+                    householdEmail = pObj.str("householdEmail"),
+                    isPagado = pObj.boolVal("isPagado") ?: false
+                )
+            }.orEmpty()
+
+        private fun JsonObject.str(key: String): String? =
+            (get(key) as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+
+        private fun JsonObject.longVal(key: String): Long? =
+            (get(key) as? JsonPrimitive)?.takeIf { it !is JsonNull }?.longOrNull
+
+        private fun JsonObject.intVal(key: String): Int? =
+            (get(key) as? JsonPrimitive)?.takeIf { it !is JsonNull }?.intOrNull
+
+        private fun JsonObject.boolVal(key: String): Boolean? =
+            (get(key) as? JsonPrimitive)?.takeIf { it !is JsonNull }?.booleanOrNull
 
         private fun entityToRecord(entity: BillSplitEntity): BillSplitRecord? {
             val draft = deserializeDraft(entity.payloadJson) ?: return null

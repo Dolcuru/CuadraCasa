@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val currentRequestGoogleAuth by rememberUpdatedState(requestGoogleAuth)
 
-                SideEffect(triggerFollowUpDriveAuth) {
+                LaunchedEffect(triggerFollowUpDriveAuth) {
                     if (triggerFollowUpDriveAuth) {
                         triggerFollowUpDriveAuth = false
                         currentRequestGoogleAuth(AuthScopeMode.DRIVE_FILE, true, false) {}

@@ -3,106 +3,36 @@ package cl.cuadracasa.app.ui.expense
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.room.withTransaction
-import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
-import cl.cuadracasa.app.core.runCatchingNonFatal
-import cl.cuadracasa.app.data.auth.ReauthCoordinator
-import cl.cuadracasa.app.data.local.BankSuggestionRepository
-import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
-import cl.cuadracasa.app.data.local.PreferencesRepository
-import cl.cuadracasa.app.data.local.RecurringExpenseRepository
-import cl.cuadracasa.app.data.local.RegisterAllDueOutcome
-import cl.cuadracasa.app.data.local.RegisterBankSuggestionsBatchOutcome
-import cl.cuadracasa.app.data.local.RegisterRecurringOutcome
-import cl.cuadracasa.app.data.local.RegisteredSuggestionEntry
-import cl.cuadracasa.app.data.local.SaveRecurringOutcome
-import cl.cuadracasa.app.data.local.SharedPurchaseImageRepository
-import cl.cuadracasa.app.data.local.SharedPurchaseTextRepository
-import cl.cuadracasa.app.data.local.UndoBankSuggestionsBatchOutcome
 import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
-import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
-import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
-import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
-import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
-import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
-import cl.cuadracasa.app.data.remote.MindicadorClient
-import cl.cuadracasa.app.data.remote.UnauthorizedException
-import cl.cuadracasa.app.data.sync.SyncScheduler
 import cl.cuadracasa.app.domain.logic.AmountExpressionEvaluator
-import cl.cuadracasa.app.domain.logic.BankNotificationParser
 import cl.cuadracasa.app.domain.logic.CategoryHistoryMatcher
 import cl.cuadracasa.app.domain.logic.EvaluatedRecurringExpense
-import cl.cuadracasa.app.domain.logic.RepartoCalculator
-import cl.cuadracasa.app.domain.model.BillSplitExpensePrefill
 import cl.cuadracasa.app.domain.model.GastoPlantilla
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
-import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
-import cl.cuadracasa.app.ui.common.RefreshGate
-import cl.cuadracasa.app.ui.common.formatUserFacingError
-import cl.cuadracasa.app.ui.common.launchWithReauthRetry
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.time.YearMonth
-import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
-import kotlin.math.roundToLong
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-sealed interface RecurringUndoAction {
-    val message: String
-
-    data class UndoRegister(
-        override val message: String,
-        val entityId: String,
-        val previousAppliedMesAnio: String?,
-        val pendingUuid: String
-    ) : RecurringUndoAction
-
-    data class UndoSkip(
-        override val message: String,
-        val entityId: String,
-        val previousSkippedMesAnio: String?
-    ) : RecurringUndoAction
-}
-
-data class BankSuggestionsBatchUndo(
-    val message: String,
-    val entries: List<RegisteredSuggestionEntry>
-)
-
 @HiltViewModel
 class NuevoGastoViewModel @Inject constructor(
-    private val database: CuadraCasaDatabase,
-    private val householdConfigRepository: HouseholdConfigRepository,
-    private val preferencesRepository: PreferencesRepository,
-    private val mindicadorClient: MindicadorClient,
-    private val pendingMovimientoDao: PendingMovimientoDao,
-    private val bankSuggestionRepository: BankSuggestionRepository,
-    private val recurringExpenseRepository: RecurringExpenseRepository,
-    private val sharedPurchaseTextRepository: SharedPurchaseTextRepository,
-    private val sharedPurchaseImageRepository: SharedPurchaseImageRepository,
-    private val receiptImageAnalyzer: ReceiptImageAnalyzer,
-    private val crossTabNavigationRepository: CrossTabNavigationRepository,
-    private val syncScheduler: SyncScheduler,
-    private val reauthCoordinator: ReauthCoordinator
+    private val householdCoordinator: ExpenseHouseholdCoordinator,
+    private val saveCoordinator: SaveMovimientoCoordinator,
+    private val intakeCoordinator: ExpenseIntakeCoordinator,
+    private val bankSuggestionsCoordinator: BankSuggestionsCoordinator,
+    private val recurringCoordinator: RecurringExpenseCoordinator
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(NuevoGastoUiState())
@@ -123,303 +53,69 @@ class NuevoGastoViewModel @Inject constructor(
     val bankSuggestionsUndoEvents: Flow<BankSuggestionsBatchUndo> =
         _bankSuggestionsUndoEvents.receiveAsFlow()
 
-    val autoPasteRequest: StateFlow<Boolean> = crossTabNavigationRepository.autoPasteRequest
+    val autoPasteRequest: StateFlow<Boolean> = intakeCoordinator.autoPasteRequest
+    val openReceiptScannerRequest: StateFlow<Boolean> = intakeCoordinator.openReceiptScannerRequest
 
-    private val registeringRecurringIds = mutableSetOf<String>()
-    private var isRegisteringAllRecurring = false
-
-    fun consumeAutoPasteRequest(): Boolean =
-        crossTabNavigationRepository.consumeAutoPasteFromClipboard()
-
-    val openReceiptScannerRequest: StateFlow<Boolean> =
-        crossTabNavigationRepository.openReceiptScannerRequest
-
-    fun consumeOpenReceiptScannerRequest(): Boolean =
-        crossTabNavigationRepository.consumeOpenReceiptScanner()
-
-    private val refreshGate = RefreshGate()
     private var userPickedDate: Boolean = false
     private var userSelectedCategoryManually: Boolean = false
     private var categoryHistory: Map<String, String> = emptyMap()
-    private val recentSavedFingerprints = LinkedHashSet<String>()
 
     init {
-        viewModelScope.launch {
-            val cachedMembers = preferencesRepository.getCachedMembers()
-            if (cachedMembers.isNotEmpty()) {
-                _uiState.update { state ->
-                    if (state.integrantes.isNotEmpty()) return@update state
-                    val defaultPayer = when {
-                        cachedMembers.any {
-                            it.email.equals(state.pagadoPorEmail, ignoreCase = true)
-                        } -> state.pagadoPorEmail
-
-                        cachedMembers.any {
-                            it.email.equals(state.userEmail, ignoreCase = true)
-                        } -> cachedMembers.first {
-                            it.email.equals(state.userEmail, ignoreCase = true)
-                        }.email
-
-                        else -> cachedMembers.first().email
-                    }
-                    val defaultPercentages = if (state.porcentajesInput.isEmpty()) {
-                        equalPorcentajesInput(cachedMembers, defaultPayer)
-                    } else {
-                        state.porcentajesInput
-                    }
-                    state.copy(
-                        integrantes = cachedMembers,
-                        pagadoPorEmail = defaultPayer,
-                        porcentajesInput = defaultPercentages
-                    )
-                }
-            }
-        }
-        viewModelScope.launch {
-            combine(
-                preferencesRepository.userEmailFlow,
-                preferencesRepository.userNameFlow
-            ) { email, name -> email.orEmpty() to name.orEmpty() }
-                .collect { (email, name) ->
-                    _uiState.update { state ->
-                        val updatedPayer = state.pagadoPorEmail.ifBlank { email }
-                        state.copy(
-                            userEmail = email,
-                            userName = name,
-                            pagadoPorEmail = updatedPayer
-                        )
-                    }
-                }
-        }
-        viewModelScope.launch {
-            val savedModo = preferencesRepository.getLastModoReparto()
-            _uiState.update { state ->
-                if (state.modoReparto == savedModo) state else state.copy(modoReparto = savedModo)
-            }
-        }
-        viewModelScope.launch {
-            preferencesRepository.expenseTemplatesFlow.collect { templates ->
-                _uiState.update { it.copy(expenseTemplates = templates) }
-            }
-        }
-        viewModelScope.launch {
-            preferencesRepository.categoryHistoryFlow.collect { history ->
-                categoryHistory = history
-            }
-        }
-        viewModelScope.launch {
-            sharedPurchaseTextRepository.pendingText.collect { pending ->
-                if (!pending.isNullOrBlank()) {
-                    val text = sharedPurchaseTextRepository.consumeSharedText()
-                    if (!text.isNullOrBlank()) {
-                        importPurchaseText(text)
-                    }
-                }
-            }
-        }
-        viewModelScope.launch {
-            sharedPurchaseImageRepository.pendingImageUri.collect { pendingUri ->
-                if (pendingUri != null) {
-                    val uri = sharedPurchaseImageRepository.consumeSharedImage()
-                    if (uri != null) {
-                        scanReceiptImage(uri)
-                    }
-                }
-            }
-        }
-        viewModelScope.launch {
-            crossTabNavigationRepository.duplicateMovimientoRequest.collect { pending ->
-                if (pending != null) {
-                    val mov = crossTabNavigationRepository.consumeDuplicateMovimiento()
-                    if (mov != null) {
-                        applyDuplicateMovimiento(mov)
-                    }
-                }
-            }
-        }
-        viewModelScope.launch {
-            crossTabNavigationRepository.billSplitPrefillRequest.collect { pending ->
-                if (pending != null) {
-                    val prefill = crossTabNavigationRepository.consumeBillSplitPrefill()
-                    if (prefill != null) {
-                        applyBillSplitPrefill(prefill)
-                    }
-                }
-            }
-        }
-        viewModelScope.launch {
-            recurringExpenseRepository.observeSummaryForActiveHousehold().collect { summary ->
-                _uiState.update { it.copy(recurringSummary = summary) }
-            }
-        }
-        viewModelScope.launch {
-            preferencesRepository.spreadsheetIdFlow
-                .distinctUntilChanged()
-                .drop(1)
-                .collect {
-                    refreshGate.invalidate()
-                    recentSavedFingerprints.clear()
-                    val cached = preferencesRepository.getCachedMembers()
-                    _uiState.update { state ->
-                        val defaultPayer = cached.firstOrNull {
-                            it.email.equals(state.userEmail, ignoreCase = true)
-                        }?.email
-                            ?: state.userEmail.ifBlank { cached.firstOrNull()?.email.orEmpty() }
-                        state.copy(
-                            integrantes = cached,
-                            pagadoPorEmail = defaultPayer,
-                            transferRecipientEmails = emptySet(),
-                            transferRecipientAmounts = emptyMap(),
-                            porcentajesInput = emptyMap(),
-                            expenseCategories = Constants.DEFAULT_CATEGORIES,
-                            incomeCategories = Constants.INCOME_CATEGORIES,
-                            membersError = null
-                        )
-                    }
-                }
-        }
-        viewModelScope.launch {
-            bankSuggestionRepository.observeAll().collect { suggestions ->
-                _uiState.update { state ->
-                    val keptAppliedId = state.appliedSuggestionId?.takeIf { id ->
-                        suggestions.any { it.id == id }
-                    }
-                    state.copy(
-                        bankSuggestions = suggestions,
-                        appliedSuggestionId = keptAppliedId
-                    )
-                }
-            }
-        }
+        householdCoordinator.observeHouseholdFlows(
+            scope = viewModelScope,
+            updateState = _uiState::update,
+            onCategoryHistoryChanged = { categoryHistory = it },
+            onHouseholdSwitched = saveCoordinator::clearRecentFingerprints
+        )
+        observeIntakeEvents()
+        observeLocalAssistants()
     }
 
+    fun consumeAutoPasteRequest(): Boolean = intakeCoordinator.consumeAutoPasteRequest()
+
+    fun consumeOpenReceiptScannerRequest(): Boolean =
+        intakeCoordinator.consumeOpenReceiptScannerRequest()
+
     fun importPurchaseText(rawText: String) {
-        val clean = rawText.trim()
-        if (clean.isBlank()) {
-            emitSnackbar("El portapapeles está vacío.")
-            return
-        }
-        val parsed = BankNotificationParser.parseFreeText(clean)
-        if (parsed == null) {
-            emitSnackbar("No se reconoció un monto de compra en el texto.")
-            return
-        }
-        userPickedDate = true
-        userSelectedCategoryManually = false
-        val formattedAmountInput = if (parsed.moneda == Moneda.CLP) {
-            parsed.montoOriginal.roundToLong().toString()
-        } else {
-            formatDecimalUs(parsed.montoOriginal)
-        }
-        _uiState.update { state ->
-            val suggested = CategoryHistoryMatcher.suggestCategory(
-                description = parsed.descripcion,
-                history = categoryHistory,
-                availableCategories = state.expenseCategories
-            )
-            val expenseCategory = suggested ?: if (state.tipoMovimiento == TipoMovimiento.GASTO &&
-                state.expenseCategories.any { it.equals(state.categoria, ignoreCase = true) }
-            ) {
-                state.categoria
-            } else {
-                state.expenseCategories.firstOrNull() ?: Constants.DEFAULT_CATEGORIES.first()
-            }
-            state.copy(
-                tipoMovimiento = TipoMovimiento.GASTO,
-                categoria = expenseCategory,
-                fechaIso = parsed.fechaIso,
-                descripcion = parsed.descripcion,
-                montoInput = formattedAmountInput,
-                appliedSuggestionId = null,
-                validationError = null
-            )
-        }
-        onMonedaSelected(parsed.moneda)
-        val displayAmount = if (parsed.moneda == Moneda.USD) {
-            "US$${formatDecimalUs(parsed.montoOriginal)}"
-        } else {
-            ValidationUtils.formatClp(parsed.montoOriginal.roundToLong())
-        }
-        emitSnackbar("Compra cargada: ${parsed.descripcion} · $displayAmount")
+        applyIntakeResult(
+            intakeCoordinator.parsePurchaseText(rawText, _uiState.value, categoryHistory)
+        )
     }
 
     fun scanReceiptImage(uri: Uri) {
         if (_uiState.value.isScanningReceipt) return
         viewModelScope.launch {
             _uiState.update {
-                it.copy(
-                    isScanningReceipt = true,
-                    receiptScanBadge = null,
-                    validationError = null
-                )
+                it.copy(isScanningReceipt = true, receiptScanBadge = null, validationError = null)
             }
-            val categories = _uiState.value.expenseCategories
-            val parsed = receiptImageAnalyzer.analyze(
-                imageUri = uri,
-                availableCategories = categories
-            )
-            if (parsed == null) {
+            val parsed = try {
+                intakeCoordinator.analyzeReceiptImage(uri, _uiState.value.expenseCategories)
+            } finally {
                 _uiState.update { it.copy(isScanningReceipt = false) }
-                _snackbarMessages.trySend(
+            }
+            if (parsed == null) {
+                emitSnackbar(
                     "No se reconoció un total claro en la boleta. " +
                         "Prueba con mejor luz o ingrésalo manualmente."
                 )
                 return@launch
             }
-
-            if (parsed.fechaIso != null) {
-                userPickedDate = true
-            }
-            userSelectedCategoryManually = false
-
-            val formattedAmountInput = if (parsed.moneda == Moneda.CLP) {
-                parsed.montoOriginal.roundToLong().toString().take(MAX_CLP_DIGITS)
-            } else {
-                formatDecimalUs(parsed.montoOriginal)
-            }
-
-            _uiState.update { state ->
-                val historyCategory = CategoryHistoryMatcher.suggestCategory(
-                    description = parsed.descripcion,
-                    history = categoryHistory,
-                    availableCategories = state.expenseCategories
+            var appliedResult: IntakeApplyResult.Applied? = null
+            _uiState.update { latestState ->
+                val applied = intakeCoordinator.applyParsedReceipt(
+                    parsed = parsed,
+                    state = latestState,
+                    categoryHistory = categoryHistory
                 )
-                val resolvedCategory = historyCategory
-                    ?: parsed.suggestedCategory?.takeIf { suggested ->
-                        state.expenseCategories.any { it.equals(suggested, ignoreCase = true) }
-                    }
-                    ?: if (state.tipoMovimiento == TipoMovimiento.GASTO &&
-                        state.expenseCategories.any {
-                            it.equals(state.categoria, ignoreCase = true)
-                        }
-                    ) {
-                        state.categoria
-                    } else {
-                        state.expenseCategories.firstOrNull()
-                            ?: Constants.DEFAULT_CATEGORIES.first()
-                    }
-                state.copy(
-                    tipoMovimiento = TipoMovimiento.GASTO,
-                    categoria = resolvedCategory,
-                    fechaIso = parsed.fechaIso ?: state.fechaIso,
-                    descripcion = parsed.descripcion,
-                    montoInput = formattedAmountInput,
-                    appliedSuggestionId = null,
-                    isScanningReceipt = false,
-                    receiptScanBadge = "Boleta leída con ${parsed.engine.label} · " +
-                        "Revisa antes de guardar",
-                    validationError = null
-                )
+                appliedResult = applied
+                applied.updatedState
             }
-            onMonedaSelected(parsed.moneda)
-            val displayAmount = if (parsed.moneda == Moneda.USD) {
-                "US$${formatDecimalUs(parsed.montoOriginal)}"
-            } else {
-                ValidationUtils.formatClp(parsed.montoOriginal.roundToLong())
+            appliedResult?.let { applied ->
+                if (applied.userPickedDate) userPickedDate = true
+                userSelectedCategoryManually = applied.userSelectedCategoryManually
+                onMonedaSelected(applied.targetMoneda)
+                emitSnackbar(applied.snackbarMessage)
             }
-            _snackbarMessages.trySend(
-                "Boleta detectada: ${parsed.descripcion} · $displayAmount"
-            )
         }
     }
 
@@ -444,240 +140,43 @@ class NuevoGastoViewModel @Inject constructor(
             modoReparto = state.modoReparto.sheetValue
         )
         viewModelScope.launch {
-            preferencesRepository.saveExpenseTemplate(plantilla)
-            _snackbarMessages.trySend("Plantilla \"$desc\" guardada.")
+            householdCoordinator.saveExpenseTemplate(plantilla)
+            emitSnackbar("Plantilla \"$desc\" guardada.")
         }
     }
 
     fun applyTemplate(plantilla: GastoPlantilla) {
         userSelectedCategoryManually = true
-        val targetMoneda = Moneda.fromCode(plantilla.moneda)
-        val formattedAmount = if (targetMoneda == Moneda.CLP) {
-            plantilla.montoOriginal.roundToLong().toString()
-        } else {
-            formatDecimalUs(plantilla.montoOriginal)
-        }
-        val parsedModo = ModoReparto.fromSheetValue(plantilla.modoReparto)
-            .takeIf { it in ModoReparto.selectableModes } ?: _uiState.value.modoReparto
-
-        _uiState.update { state ->
-            val matchedCategory = state.expenseCategories.firstOrNull {
-                it.equals(plantilla.categoria, ignoreCase = true)
-            } ?: state.expenseCategories.firstOrNull() ?: Constants.DEFAULT_CATEGORIES.first()
-
-            val pctMap = if (parsedModo == ModoReparto.PORCENTAJE &&
-                state.porcentajesInput.isEmpty() &&
-                state.integrantes.isNotEmpty()
-            ) {
-                equalPorcentajesInput(state.integrantes, state.pagadoPorEmail)
-            } else {
-                state.porcentajesInput
-            }
-            state.copy(
-                tipoMovimiento = TipoMovimiento.GASTO,
-                categoria = matchedCategory,
-                descripcion = plantilla.descripcion,
-                montoInput = formattedAmount,
-                modoReparto = parsedModo,
-                porcentajesInput = pctMap,
-                appliedSuggestionId = null,
-                validationError = null
-            )
-        }
+        val (updated, targetMoneda) = applyTemplateToUiState(
+            state = _uiState.value,
+            plantilla = plantilla
+        )
+        _uiState.value = updated
         onMonedaSelected(targetMoneda)
     }
 
     fun deleteTemplate(templateId: String) {
         viewModelScope.launch {
-            preferencesRepository.deleteExpenseTemplate(templateId)
-            _snackbarMessages.trySend("Plantilla eliminada.")
+            householdCoordinator.deleteExpenseTemplate(templateId)
+            emitSnackbar("Plantilla eliminada.")
         }
-    }
-
-    private fun applyDuplicateMovimiento(mov: Movimiento) {
-        userPickedDate = false
-        userSelectedCategoryManually = true
-        val today = DateTimeUtils.todayIsoSantiago()
-        val formattedAmount = if (mov.moneda == Moneda.CLP) {
-            mov.montoOriginal.roundToLong().toString().take(MAX_CLP_DIGITS)
-        } else {
-            formatDecimalUs(mov.montoOriginal)
-        }
-        val parsedDetalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
-        val normalizedModo = when (mov.modoReparto) {
-            ModoReparto.INGRESO -> ModoReparto.PERSONAL
-            ModoReparto.CIEN_COMUN -> ModoReparto.IGUALES
-            ModoReparto.TRANSFERENCIA -> ModoReparto.IGUALES
-            else -> mov.modoReparto
-        }
-
-        _uiState.update { state ->
-            val targetCategories = when (mov.tipoMovimiento) {
-                TipoMovimiento.INGRESO -> state.incomeCategories
-                TipoMovimiento.TRANSFERENCIA -> listOf(Constants.CATEGORY_TRANSFERENCIA)
-                TipoMovimiento.GASTO -> state.expenseCategories
-            }
-            val matchedCategory = if (mov.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
-                Constants.CATEGORY_TRANSFERENCIA
-            } else {
-                targetCategories.firstOrNull { it.equals(mov.categoria, ignoreCase = true) }
-                    ?: mov.categoria.ifBlank { targetCategories.firstOrNull().orEmpty() }
-            }
-            val payer = state.integrantes.firstOrNull {
-                it.email.equals(mov.pagadoPor, ignoreCase = true)
-            }?.email ?: mov.pagadoPor.ifBlank { state.pagadoPorEmail }
-
-            val recipients = if (mov.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
-                val fromDetalle = parsedDetalle.keys
-                    .filterNot { it.equals(payer, ignoreCase = true) }
-                    .toSet()
-                resolveTransferRecipients(
-                    members = state.integrantes,
-                    payerEmail = payer,
-                    currentRecipients = fromDetalle,
-                    autoSelectSingle = true
-                )
-            } else {
-                state.transferRecipientEmails
-            }
-
-            val pctMap = if (normalizedModo == ModoReparto.PORCENTAJE &&
-                parsedDetalle.isNotEmpty()
-            ) {
-                state.integrantes.associate { member ->
-                    val pct = parsedDetalle.entries
-                        .firstOrNull { it.key.equals(member.email, ignoreCase = true) }
-                        ?.value
-                    member.email to pct?.let(::formatDecimalUs).orEmpty()
-                }
-            } else {
-                state.porcentajesInput
-            }
-
-            state.copy(
-                tipoMovimiento = mov.tipoMovimiento,
-                fechaIso = today,
-                pagadoPorEmail = payer,
-                transferRecipientEmails = recipients,
-                transferRecipientAmounts = emptyMap(),
-                categoria = matchedCategory,
-                descripcion = mov.descripcion,
-                montoInput = formattedAmount,
-                modoReparto = if (mov.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
-                    state.modoReparto
-                } else {
-                    normalizedModo
-                },
-                porcentajesInput = pctMap,
-                appliedSuggestionId = null,
-                validationError = null
-            )
-        }
-        onMonedaSelected(mov.moneda)
-        emitSnackbar("Movimiento copiado con fecha de hoy. Revisa y guarda.")
-    }
-
-    private fun applyBillSplitPrefill(prefill: BillSplitExpensePrefill) {
-        userPickedDate = prefill.fechaIso.isNotBlank()
-        userSelectedCategoryManually = false
-        val formattedAmount = prefill.montoClp.coerceAtLeast(0L).toString().take(MAX_CLP_DIGITS)
-        val safeDate = prefill.fechaIso.ifBlank { DateTimeUtils.todayIsoSantiago() }
-
-        _uiState.update { state ->
-            val suggested = CategoryHistoryMatcher.suggestCategory(
-                description = prefill.descripcion,
-                history = categoryHistory,
-                availableCategories = state.expenseCategories
-            )
-            val resolvedCategory = suggested
-                ?: if (state.tipoMovimiento == TipoMovimiento.GASTO &&
-                    state.expenseCategories.any { it.equals(state.categoria, ignoreCase = true) }
-                ) {
-                    state.categoria
-                } else {
-                    state.expenseCategories.firstOrNull() ?: Constants.DEFAULT_CATEGORIES.first()
-                }
-            val payer = state.integrantes.firstOrNull {
-                it.email.equals(prefill.pagadoPorEmail, ignoreCase = true)
-            }?.email ?: prefill.pagadoPorEmail.ifBlank { state.pagadoPorEmail }
-
-            val pctMap = if (prefill.modoReparto == ModoReparto.PORCENTAJE &&
-                prefill.porcentajesPorEmail.isNotEmpty()
-            ) {
-                if (state.integrantes.isNotEmpty()) {
-                    state.integrantes.associate { member ->
-                        val pct = prefill.porcentajesPorEmail.entries
-                            .firstOrNull { it.key.equals(member.email, ignoreCase = true) }
-                            ?.value ?: 0.0
-                        member.email to formatDecimalUs(pct)
-                    }
-                } else {
-                    prefill.porcentajesPorEmail.mapValues { (_, v) -> formatDecimalUs(v) }
-                }
-            } else {
-                state.porcentajesInput
-            }
-
-            state.copy(
-                tipoMovimiento = TipoMovimiento.GASTO,
-                fechaIso = safeDate,
-                pagadoPorEmail = payer,
-                categoria = resolvedCategory,
-                descripcion = prefill.descripcion,
-                montoInput = formattedAmount,
-                modoReparto = prefill.modoReparto,
-                porcentajesInput = pctMap,
-                appliedSuggestionId = null,
-                receiptScanBadge = null,
-                validationError = null
-            )
-        }
-        onMonedaSelected(Moneda.CLP)
-        emitSnackbar(
-            "Cuenta cargada: ${prefill.descripcion} · ${ValidationUtils.formatClp(
-                prefill.montoClp
-            )}"
-        )
     }
 
     fun applyBankSuggestion(suggestion: BankSuggestionEntity) {
         userPickedDate = true
         userSelectedCategoryManually = false
-        val targetMoneda = Moneda.fromCode(suggestion.moneda)
-        val formattedAmount = if (targetMoneda == Moneda.CLP) {
-            suggestion.montoOriginal.roundToLong().toString()
-        } else {
-            formatDecimalUs(suggestion.montoOriginal)
-        }
-        _uiState.update { state ->
-            val suggested = CategoryHistoryMatcher.suggestCategory(
-                description = suggestion.descripcion,
-                history = categoryHistory,
-                availableCategories = state.expenseCategories
-            )
-            val expenseCategory = suggested ?: if (state.tipoMovimiento == TipoMovimiento.GASTO &&
-                state.expenseCategories.any { it.equals(state.categoria, ignoreCase = true) }
-            ) {
-                state.categoria
-            } else {
-                state.expenseCategories.firstOrNull() ?: Constants.DEFAULT_CATEGORIES.first()
-            }
-            state.copy(
-                tipoMovimiento = TipoMovimiento.GASTO,
-                categoria = expenseCategory,
-                fechaIso = suggestion.fechaIso,
-                descripcion = suggestion.descripcion,
-                montoInput = formattedAmount,
-                appliedSuggestionId = suggestion.id,
-                validationError = null
-            )
-        }
+        val (updatedState, targetMoneda) = bankSuggestionsCoordinator.buildAppliedState(
+            state = _uiState.value,
+            suggestion = suggestion,
+            categoryHistory = categoryHistory
+        )
+        _uiState.value = updatedState
         onMonedaSelected(targetMoneda)
     }
 
     fun dismissBankSuggestion(suggestionId: Long) {
         viewModelScope.launch {
-            bankSuggestionRepository.dismiss(suggestionId)
+            bankSuggestionsCoordinator.dismiss(suggestionId)
             _uiState.update { state ->
                 if (state.appliedSuggestionId == suggestionId) {
                     state.copy(appliedSuggestionId = null)
@@ -689,150 +188,48 @@ class NuevoGastoViewModel @Inject constructor(
     }
 
     fun restoreBankSuggestion(suggestion: BankSuggestionEntity) {
-        viewModelScope.launch {
-            bankSuggestionRepository.restore(suggestion)
-        }
+        viewModelScope.launch { bankSuggestionsCoordinator.restore(suggestion) }
     }
 
     fun registerAllBankSuggestions() {
         val state = _uiState.value
         if (state.isSaving || state.bankSuggestions.size < 2) return
-        if (state.userEmail.isBlank()) {
-            _uiState.update {
-                it.copy(
-                    validationError = "Necesitas un correo configurado para registrar movimientos.",
-                    showManualEmailDialog = true
-                )
-            }
-            return
-        }
-
-        val pagadoPor = state.pagadoPorEmail.ifBlank { state.userEmail }.trim()
-        val modoReparto = if (state.integrantes.isEmpty()) {
-            ModoReparto.PERSONAL
-        } else {
-            state.modoReparto.takeIf { it in ModoReparto.selectableModes } ?: ModoReparto.IGUALES
-        }
-
-        val porcentajesManuales = if (modoReparto == ModoReparto.PORCENTAJE) {
-            state.integrantes.associate { member ->
-                val raw = state.porcentajesInput[member.email].orEmpty().replace(",", ".").trim()
-                member.email to (raw.toDoubleOrNull() ?: 0.0)
-            }
-        } else {
-            emptyMap()
-        }
-
-        val detalleReparto = try {
-            RepartoCalculator.calcularDetalleReparto(
-                modo = modoReparto,
-                integrantes = state.integrantes,
-                pagadoPorEmail = pagadoPor,
-                porcentajesManuales = porcentajesManuales
-            )
-        } catch (e: IllegalArgumentException) {
-            _uiState.update {
-                it.copy(validationError = e.message ?: "Revisa el reparto antes de registrar.")
-            }
-            return
-        }
-
-        val suggestionsSnapshot = state.bankSuggestions
-        val hasUsd = suggestionsSnapshot.any { Moneda.fromCode(it.moneda) == Moneda.USD }
-        val detalleJson = RepartoCalculator.toJson(detalleReparto)
-
         _uiState.update { it.copy(isSaving = true, validationError = null) }
         viewModelScope.launch {
-            try {
-                val usdRate = if (hasUsd) {
-                    val currentRate = state.tipoCambioInput
-                        .replace(",", ".")
-                        .trim()
-                        .toDoubleOrNull()
-                    if (currentRate != null && currentRate > 0.0) {
-                        currentRate
-                    } else {
-                        mindicadorClient.getUsdToClpRate().rate
-                    }
-                } else {
-                    1.0
+            when (val result = bankSuggestionsCoordinator.registerAll(state, categoryHistory)) {
+                BankSuggestionsRegisterResult.Ignored,
+                BankSuggestionsRegisterResult.Empty ->
+                    _uiState.update { it.copy(isSaving = false) }
+
+                is BankSuggestionsRegisterResult.MissingEmail -> _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        validationError = result.message,
+                        showManualEmailDialog = true
+                    )
                 }
-                if (hasUsd && (usdRate == null || usdRate <= 0.0)) {
+
+                is BankSuggestionsRegisterResult.ValidationError -> _uiState.update {
+                    it.copy(isSaving = false, validationError = result.message)
+                }
+
+                is BankSuggestionsRegisterResult.Registered -> {
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            validationError = "No se pudo obtener el tipo de cambio USD para " +
-                                "registrar compras en dólares."
+                            appliedSuggestionId = null,
+                            validationError = null
                         )
                     }
-                    return@launch
-                }
-
-                val outcome = bankSuggestionRepository.registerAll(
-                    suggestions = suggestionsSnapshot,
-                    pagadoPor = pagadoPor,
-                    registradoPor = state.userEmail.trim(),
-                    modoReparto = modoReparto,
-                    detalleRepartoJson = detalleJson,
-                    usdRate = usdRate ?: 1.0,
-                    categoryHistory = categoryHistory,
-                    expenseCategories = state.expenseCategories
-                )
-                when (outcome) {
-                    RegisterBankSuggestionsBatchOutcome.Empty -> {
-                        _uiState.update { it.copy(isSaving = false) }
-                        return@launch
-                    }
-
-                    is RegisterBankSuggestionsBatchOutcome.Registered -> {
-                        _uiState.update { current ->
-                            current.copy(
-                                isSaving = false,
-                                appliedSuggestionId = null,
-                                validationError = null
-                            )
-                        }
-                        _saveCompletedEvents.trySend(Unit)
-                        _bankSuggestionsUndoEvents.trySend(
-                            BankSuggestionsBatchUndo(
-                                message = "${outcome.entries.size} compras registradas. " +
-                                    "Sincronización encolada.",
-                                entries = outcome.entries
-                            )
-                        )
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isSaving = false,
-                        validationError = e.message ?: "Error al registrar las notificaciones."
-                    )
+                    _saveCompletedEvents.trySend(Unit)
+                    _bankSuggestionsUndoEvents.trySend(result.undo)
                 }
             }
         }
     }
 
     fun undoRegisterAllBankSuggestions(action: BankSuggestionsBatchUndo) {
-        viewModelScope.launch {
-            when (val outcome = bankSuggestionRepository.undoRegisterAll(action.entries)) {
-                UndoBankSuggestionsBatchOutcome.AlreadySynced -> {
-                    emitSnackbar("Los movimientos ya se sincronizaron en Google Sheets.")
-                }
-
-                is UndoBankSuggestionsBatchOutcome.Undone -> {
-                    val message = if (outcome.alreadySyncedCount > 0) {
-                        "Se deshicieron ${outcome.restoredCount} pendientes " +
-                            "(${outcome.alreadySyncedCount} ya sincronizados en Sheets)."
-                    } else {
-                        "Registro masivo deshecho."
-                    }
-                    emitSnackbar(message)
-                }
-            }
-        }
+        viewModelScope.launch { emitSnackbar(bankSuggestionsCoordinator.undoRegisterAll(action)) }
     }
 
     fun loadMembers(force: Boolean = true) {
@@ -842,146 +239,16 @@ class NuevoGastoViewModel @Inject constructor(
                 _uiState.update { it.copy(fechaIso = today) }
             }
         }
-        if (!force && refreshGate.isFresh(householdConfigRepository.configVersion)) {
-            return
-        }
-        viewModelScope.launchWithReauthRetry(
-            reauthCoordinator = reauthCoordinator,
-            onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoadingMembers = false) } },
-            onAuthExpired = {
-                _uiState.update { it.copy(membersError = "Sesión expirada al cargar integrantes.") }
-            }
-        ) {
-            val spreadsheetId =
-                preferencesRepository.getSpreadsheetId() ?: return@launchWithReauthRetry
-            _uiState.update { it.copy(isLoadingMembers = true, membersError = null) }
-            try {
-                val (members, categories) = coroutineScope {
-                    val membersDeferred = async {
-                        householdConfigRepository.getConfiguracion(spreadsheetId)
-                    }
-                    val categoriesDeferred = async {
-                        runCatchingNonFatal {
-                            householdConfigRepository.getCategories(spreadsheetId)
-                        }
-                    }
-                    membersDeferred.await() to categoriesDeferred.await()
-                }
-                refreshGate.markLoaded(householdConfigRepository.configVersion)
-                _uiState.update { state ->
-                    val defaultPayer = when {
-                        members.any { it.email.equals(state.pagadoPorEmail, ignoreCase = true) } ->
-                            state.pagadoPorEmail
-
-                        members.any { it.email.equals(state.userEmail, ignoreCase = true) } ->
-                            members.first {
-                                it.email.equals(state.userEmail, ignoreCase = true)
-                            }.email
-
-                        else -> members.firstOrNull()?.email.orEmpty()
-                    }
-                    val memberEmails = members.map { it.email }.toSet()
-                    val defaultPercentages = if (
-                        members.isNotEmpty() &&
-                        (
-                            state.porcentajesInput.isEmpty() ||
-                                state.porcentajesInput.keys != memberEmails
-                            )
-                    ) {
-                        equalPorcentajesInput(members, defaultPayer)
-                    } else {
-                        state.porcentajesInput
-                    }
-                    val nextExpenseCats = categories?.gastos ?: state.expenseCategories
-                    val nextIncomeCats = categories?.ingresos ?: state.incomeCategories
-                    val nextCategoria = if (state.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
-                        Constants.CATEGORY_TRANSFERENCIA
-                    } else {
-                        val activeCats = if (state.tipoMovimiento == TipoMovimiento.INGRESO) {
-                            nextIncomeCats
-                        } else {
-                            nextExpenseCats
-                        }
-                        if (activeCats.any { it.equals(state.categoria, ignoreCase = true) }) {
-                            activeCats.first { it.equals(state.categoria, ignoreCase = true) }
-                        } else {
-                            activeCats.firstOrNull().orEmpty()
-                        }
-                    }
-                    val validRecipients = resolveTransferRecipients(
-                        members = members,
-                        payerEmail = defaultPayer,
-                        currentRecipients = state.transferRecipientEmails,
-                        autoSelectSingle = state.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
-                    )
-                    state.copy(
-                        integrantes = members,
-                        expenseCategories = nextExpenseCats,
-                        incomeCategories = nextIncomeCats,
-                        categoria = nextCategoria,
-                        isLoadingMembers = false,
-                        membersError = null,
-                        pagadoPorEmail = defaultPayer,
-                        transferRecipientEmails = validRecipients,
-                        porcentajesInput = defaultPercentages
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: UnauthorizedException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update { state ->
-                    val fallbackMembers = if (state.integrantes.isEmpty() &&
-                        state.userEmail.isNotBlank()
-                    ) {
-                        listOf(Integrante(state.userEmail, state.userName))
-                    } else {
-                        state.integrantes
-                    }
-                    state.copy(
-                        integrantes = fallbackMembers,
-                        isLoadingMembers = false,
-                        membersError = formatUserFacingError(
-                            error = e,
-                            fallback = "No se pudo actualizar la lista de integrantes desde Sheets."
-                        )
-                    )
-                }
-            }
-        }
+        householdCoordinator.launchLoadMembers(
+            scope = viewModelScope,
+            force = force,
+            updateState = _uiState::update
+        )
     }
 
     fun onTipoMovimientoSelected(tipo: TipoMovimiento) {
         userSelectedCategoryManually = false
-        _uiState.update { state ->
-            if (state.tipoMovimiento == tipo) return@update state
-            val defaultCategory = when (tipo) {
-                TipoMovimiento.INGRESO ->
-                    state.incomeCategories.firstOrNull() ?: Constants.INCOME_CATEGORIES.first()
-
-                TipoMovimiento.TRANSFERENCIA -> Constants.CATEGORY_TRANSFERENCIA
-
-                TipoMovimiento.GASTO ->
-                    state.expenseCategories.firstOrNull() ?: Constants.DEFAULT_CATEGORIES.first()
-            }
-            val nextRecipients = if (tipo == TipoMovimiento.TRANSFERENCIA) {
-                resolveTransferRecipients(
-                    members = state.integrantes,
-                    payerEmail = state.pagadoPorEmail,
-                    currentRecipients = state.transferRecipientEmails,
-                    autoSelectSingle = true
-                )
-            } else {
-                state.transferRecipientEmails
-            }
-            state.copy(
-                tipoMovimiento = tipo,
-                categoria = defaultCategory,
-                transferRecipientEmails = nextRecipients,
-                validationError = null
-            )
-        }
+        _uiState.update { state -> applyTipoMovimientoToState(state, tipo) }
     }
 
     fun onDateSelected(fechaIso: String) {
@@ -990,95 +257,20 @@ class NuevoGastoViewModel @Inject constructor(
     }
 
     fun onPayerSelected(email: String) {
-        _uiState.update { state ->
-            val filteredRecipients = state.transferRecipientEmails
-                .filterNot { it.equals(email, ignoreCase = true) }
-                .toSet()
-            val nextRecipients = resolveTransferRecipients(
-                members = state.integrantes,
-                payerEmail = email,
-                currentRecipients = filteredRecipients,
-                autoSelectSingle = state.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
-            )
-            val filteredAmounts = state.transferRecipientAmounts
-                .filterKeys { !it.equals(email, ignoreCase = true) }
-            state.copy(
-                pagadoPorEmail = email,
-                transferRecipientEmails = nextRecipients,
-                transferRecipientAmounts = filteredAmounts,
-                validationError = null
-            )
-        }
+        _uiState.update { state -> applyPayerSelectionToState(state, email) }
     }
 
     fun onTransferRecipientToggled(email: String) {
-        _uiState.update { state ->
-            if (email.equals(state.pagadoPorEmail, ignoreCase = true)) return@update state
-            val prevSelected = state.selectedTransferRecipients.map { it.email }
-            val alreadySelected = state.transferRecipientEmails.any {
-                it.equals(email, ignoreCase = true)
-            }
-            val nextSet = if (alreadySelected) {
-                state.transferRecipientEmails.filterNot {
-                    it.equals(email, ignoreCase = true)
-                }.toSet()
-            } else {
-                state.transferRecipientEmails + email
-            }
-            var nextAmounts = state.transferRecipientAmounts
-            var nextMontoInput = state.montoInput
-            val nextSelected = state.availableTransferRecipients
-                .filter { member -> nextSet.any { it.equals(member.email, ignoreCase = true) } }
-                .map { it.email }
-
-            if (prevSelected.size == 1 && nextSelected.size == 2 && state.montoInput.isNotBlank()) {
-                val firstEmail = prevSelected.first()
-                if (nextAmounts[firstEmail].isNullOrBlank()) {
-                    nextAmounts = nextAmounts + (firstEmail to state.montoInput)
-                }
-            } else if (prevSelected.size == 2 && nextSelected.size == 1) {
-                val remaining = nextSelected.first()
-                val carried = nextAmounts[remaining]
-                if (!carried.isNullOrBlank()) {
-                    nextMontoInput = carried
-                }
-            }
-            state.copy(
-                transferRecipientEmails = nextSet,
-                transferRecipientAmounts = nextAmounts,
-                montoInput = nextMontoInput,
-                validationError = null
-            )
-        }
+        _uiState.update { state -> toggleTransferRecipientInState(state, email) }
     }
 
     fun onTransferRecipientAmountChanged(email: String, value: String) {
         _uiState.update { state ->
-            val sanitized = sanitizeAmountInput(value, state.moneda)
+            val sanitized = NuevoGastoFormHelpers.sanitizeAmountInput(value, state.moneda)
             state.copy(
                 transferRecipientAmounts = state.transferRecipientAmounts + (email to sanitized),
                 validationError = null
             )
-        }
-    }
-
-    private fun resolveTransferRecipients(
-        members: List<Integrante>,
-        payerEmail: String,
-        currentRecipients: Set<String>,
-        autoSelectSingle: Boolean
-    ): Set<String> {
-        val others = members.filterNot { it.email.equals(payerEmail, ignoreCase = true) }
-        val kept = others
-            .filter { member ->
-                currentRecipients.any { it.equals(member.email, ignoreCase = true) }
-            }
-            .map { it.email }
-            .toSet()
-        return if (kept.isEmpty() && autoSelectSingle && others.size == 1) {
-            setOf(others.first().email)
-        } else {
-            kept
         }
     }
 
@@ -1090,165 +282,25 @@ class NuevoGastoViewModel @Inject constructor(
     fun addCategory(name: String) {
         val state = _uiState.value
         if (state.isSavingCategory) return
-        val clean = name.trim()
-        val currentList = state.availableCategories
-
-        if (clean.isBlank()) {
-            emitSnackbar("Ingresa un nombre de categoría válido.")
-            return
-        }
-        if (currentList.size >= Constants.MAX_CATEGORIES_PER_TYPE) {
-            emitSnackbar("Se alcanzó el límite de ${Constants.MAX_CATEGORIES_PER_TYPE} categorías.")
-            return
-        }
-        if (currentList.any { it.equals(clean, ignoreCase = true) }) {
-            emitSnackbar("Ya existe una categoría con ese nombre.")
-            return
-        }
-
-        val isIngreso = state.tipoMovimiento == TipoMovimiento.INGRESO
-        _uiState.update { it.copy(isSavingCategory = true, validationError = null) }
-        viewModelScope.launchWithReauthRetry(
-            reauthCoordinator = reauthCoordinator,
-            onBeforeRetryOrExpire = { _uiState.update { it.copy(isSavingCategory = false) } },
-            onAuthExpired = {
-                _snackbarMessages.trySend("Sesión expirada. Reautoriza para guardar la categoría.")
-            }
-        ) {
-            val spreadsheetId = preferencesRepository.getSpreadsheetId()
-            if (spreadsheetId == null) {
-                _uiState.update { it.copy(isSavingCategory = false) }
-                return@launchWithReauthRetry
-            }
-            _uiState.update { it.copy(isSavingCategory = true, validationError = null) }
-            try {
-                val result = householdConfigRepository.addCategoryAndSync(
-                    spreadsheetId = spreadsheetId,
-                    name = clean,
-                    isIngreso = isIngreso
-                )
-                refreshGate.markLoaded(householdConfigRepository.configVersion)
-                val reloaded = result.config
-                _uiState.update { current ->
-                    val targetList = if (isIngreso) reloaded.ingresos else reloaded.gastos
-                    val selected =
-                        targetList.firstOrNull { it.equals(clean, ignoreCase = true) } ?: clean
-                    val shouldSelect =
-                        (current.tipoMovimiento == TipoMovimiento.INGRESO) == isIngreso
-                    current.copy(
-                        expenseCategories = reloaded.gastos,
-                        incomeCategories = reloaded.ingresos,
-                        categoria = if (shouldSelect) selected else current.categoria,
-                        isSavingCategory = false
-                    )
-                }
-                _snackbarMessages.trySend(
-                    result.presupuestoSyncWarning ?: "Categoría \"$clean\" agregada."
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: UnauthorizedException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update { it.copy(isSavingCategory = false) }
-                _snackbarMessages.trySend(
-                    formatUserFacingError(e, "No se pudo guardar la categoría.")
-                )
-            }
-        }
+        householdCoordinator.launchAddCategory(
+            scope = viewModelScope,
+            state = state,
+            name = name,
+            updateState = _uiState::update,
+            emitSnackbar = ::emitSnackbar
+        )
     }
 
     fun addMember(email: String, nombre: String) {
-        if (_uiState.value.isSavingMember) return
-        val cleanEmail = email.trim()
-        val currentMembers = _uiState.value.integrantes
-
-        if (!ValidationUtils.isValidEmail(cleanEmail)) {
-            emitSnackbar("Ingresa un correo electrónico válido.")
-            return
-        }
-        if (currentMembers.size >= Constants.MAX_HOUSEHOLD_MEMBERS) {
-            emitSnackbar(
-                "El hogar ya tiene el máximo de ${Constants.MAX_HOUSEHOLD_MEMBERS} integrantes."
-            )
-            return
-        }
-        if (currentMembers.any { it.email.equals(cleanEmail, ignoreCase = true) }) {
-            emitSnackbar("Ese correo ya está registrado como integrante.")
-            return
-        }
-
-        _uiState.update { it.copy(isSavingMember = true, validationError = null) }
-        viewModelScope.launchWithReauthRetry(
-            reauthCoordinator = reauthCoordinator,
-            onBeforeRetryOrExpire = { _uiState.update { it.copy(isSavingMember = false) } },
-            onAuthExpired = {
-                _snackbarMessages.trySend("Sesión expirada. Reautoriza para agregar la persona.")
-            }
-        ) {
-            val spreadsheetId = preferencesRepository.getSpreadsheetId()
-            if (spreadsheetId == null) {
-                _uiState.update { it.copy(isSavingMember = false) }
-                return@launchWithReauthRetry
-            }
-            _uiState.update { it.copy(isSavingMember = true, validationError = null) }
-            try {
-                val result = householdConfigRepository.addMemberAndShare(
-                    spreadsheetId = spreadsheetId,
-                    email = cleanEmail,
-                    nombre = nombre
-                )
-                refreshGate.markLoaded(householdConfigRepository.configVersion)
-                syncScheduler.enqueueSync()
-                val reloaded = result.integrantes
-                _uiState.update { state ->
-                    val addedEmail = reloaded.firstOrNull {
-                        it.email.equals(cleanEmail, ignoreCase = true)
-                    }?.email ?: cleanEmail
-                    val keepExistingPayer = state.tipoMovimiento == TipoMovimiento.TRANSFERENCIA &&
-                        state.pagadoPorEmail.isNotBlank()
-                    val nextPayer = if (keepExistingPayer) state.pagadoPorEmail else addedEmail
-                    val nextRecipients = if (keepExistingPayer) {
-                        state.transferRecipientEmails + addedEmail
-                    } else {
-                        state.transferRecipientEmails
-                    }
-                    val equalPercentages = if (reloaded.isNotEmpty()) {
-                        equalPorcentajesInput(reloaded, nextPayer)
-                    } else {
-                        state.porcentajesInput
-                    }
-                    state.copy(
-                        integrantes = reloaded,
-                        pagadoPorEmail = nextPayer,
-                        transferRecipientEmails = nextRecipients,
-                        porcentajesInput = equalPercentages,
-                        isSavingMember = false,
-                        membersError = null
-                    )
-                }
-                val message = if (result.unsharedEmails.isNotEmpty()) {
-                    "Persona agregada. Comparte el enlace de la planilla con " +
-                        "${result.unsharedEmails.joinToString()}."
-                } else {
-                    "Persona agregada correctamente."
-                }
-                _snackbarMessages.trySend(message)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: UnauthorizedException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update { it.copy(isSavingMember = false) }
-                _snackbarMessages.trySend(
-                    formatUserFacingError(e, "No se pudo agregar la persona.")
-                )
-            }
-        }
-    }
-
-    private fun emitSnackbar(message: String) {
-        _snackbarMessages.trySend(message)
+        val state = _uiState.value
+        if (state.isSavingMember) return
+        householdCoordinator.launchAddMember(
+            scope = viewModelScope,
+            state = state,
+            newMember = Integrante(email = email, nombre = nombre),
+            updateState = _uiState::update,
+            emitSnackbar = ::emitSnackbar
+        )
     }
 
     fun onDescriptionChanged(value: String) {
@@ -1274,7 +326,7 @@ class NuevoGastoViewModel @Inject constructor(
 
     fun onAmountChanged(value: String) {
         _uiState.update { state ->
-            val sanitized = sanitizeAmountInput(value, state.moneda)
+            val sanitized = NuevoGastoFormHelpers.sanitizeAmountInput(value, state.moneda)
             state.copy(montoInput = sanitized, validationError = null)
         }
     }
@@ -1282,111 +334,19 @@ class NuevoGastoViewModel @Inject constructor(
     fun appendPlusToAmount() {
         _uiState.update { state ->
             if (state.moneda != Moneda.CLP) return@update state
-            val updated = AmountExpressionEvaluator.appendPlus(state.montoInput)
-            state.copy(montoInput = updated, validationError = null)
-        }
-    }
-
-    private fun sanitizeAmountInput(raw: String, moneda: Moneda): String {
-        if (moneda != Moneda.CLP) return raw
-        return AmountExpressionEvaluator.sanitizeClpExpression(raw)
-    }
-
-    fun onMonedaSelected(moneda: Moneda) {
-        if (moneda == Moneda.CLP) {
-            _uiState.update { state ->
-                val cleanMonto = if (state.montoInput.isBlank()) {
-                    ""
-                } else if (AmountExpressionEvaluator.hasAddition(state.montoInput)) {
-                    AmountExpressionEvaluator.sanitizeClpExpression(state.montoInput)
-                } else {
-                    val parsed = ValidationUtils.parseNumber(state.montoInput)
-                    if (parsed != null && parsed > 0.0) {
-                        parsed.roundToLong().toString().take(MAX_CLP_DIGITS)
-                    } else {
-                        state.montoInput.filter { it.isDigit() }.take(MAX_CLP_DIGITS)
-                    }
-                }
-                val cleanTransferAmounts = state.transferRecipientAmounts.mapValues { (_, raw) ->
-                    if (AmountExpressionEvaluator.hasAddition(raw)) {
-                        AmountExpressionEvaluator.sanitizeClpExpression(raw)
-                    } else {
-                        val parsed = ValidationUtils.parseNumber(raw)
-                        if (parsed != null && parsed > 0.0) {
-                            parsed.roundToLong().toString().take(MAX_CLP_DIGITS)
-                        } else {
-                            raw.filter { it.isDigit() }.take(MAX_CLP_DIGITS)
-                        }
-                    }
-                }
-                state.copy(
-                    moneda = Moneda.CLP,
-                    montoInput = cleanMonto,
-                    transferRecipientAmounts = cleanTransferAmounts,
-                    tipoCambioInput = "1.0",
-                    isLoadingUsdRate = false,
-                    usdRateStatusText = null,
-                    validationError = null
-                )
-            }
-            return
-        }
-
-        _uiState.update { state ->
-            val resolvedMonto = if (AmountExpressionEvaluator.hasAddition(state.montoInput)) {
-                AmountExpressionEvaluator.evaluateClpExpression(state.montoInput)?.toString()
-                    .orEmpty()
-            } else {
-                state.montoInput
-            }
-            val resolvedTransferAmounts = state.transferRecipientAmounts.mapValues { (_, raw) ->
-                if (AmountExpressionEvaluator.hasAddition(raw)) {
-                    AmountExpressionEvaluator.evaluateClpExpression(raw)?.toString().orEmpty()
-                } else {
-                    raw
-                }
-            }
-            val cleanedTipoCambio = state.tipoCambioInput.takeIf {
-                (ValidationUtils.parseNumber(it) ?: 0.0) > 1.0
-            }.orEmpty()
             state.copy(
-                moneda = Moneda.USD,
-                montoInput = resolvedMonto,
-                transferRecipientAmounts = resolvedTransferAmounts,
-                tipoCambioInput = cleanedTipoCambio,
-                isLoadingUsdRate = true,
-                usdRateStatusText = "Consultando dólar en mindicador.cl…",
+                montoInput = AmountExpressionEvaluator.appendPlus(state.montoInput),
                 validationError = null
             )
         }
-        viewModelScope.launch {
-            val result = mindicadorClient.getUsdToClpRate()
-            _uiState.update { state ->
-                if (state.moneda != Moneda.USD) return@update state
-                val resolvedRate = resolveUsdTipoCambioInput(
-                    fetchedRate = result.rate,
-                    currentInput = state.tipoCambioInput
-                )
-                val statusMsg = when {
-                    result.rate == null ->
-                        "No se pudo obtener el tipo de cambio. Ingrésalo manualmente."
+    }
 
-                    result.isStaleFallback ->
-                        "Sin conexión: usando último tipo de cambio guardado (editable)."
-
-                    result.fromCache ->
-                        "Tipo de cambio desde caché (24h, editable)."
-
-                    else ->
-                        "Tipo de cambio actualizado desde mindicador.cl (editable)."
-                }
-                state.copy(
-                    tipoCambioInput = resolvedRate,
-                    isLoadingUsdRate = false,
-                    usdRateStatusText = statusMsg
-                )
-            }
-        }
+    fun onMonedaSelected(moneda: Moneda) {
+        householdCoordinator.selectMoneda(
+            scope = viewModelScope,
+            moneda = moneda,
+            updateState = _uiState::update
+        )
     }
 
     fun onTipoCambioChanged(value: String) {
@@ -1405,16 +365,15 @@ class NuevoGastoViewModel @Inject constructor(
             }
             state.copy(modoReparto = modo, porcentajesInput = pctMap, validationError = null)
         }
-        viewModelScope.launch {
-            preferencesRepository.saveLastModoReparto(modo)
-        }
+        viewModelScope.launch { householdCoordinator.saveLastModoReparto(modo) }
     }
 
     fun onPorcentajeChanged(email: String, value: String) {
         _uiState.update { state ->
-            val updated = state.porcentajesInput.toMutableMap()
-            updated[email] = value
-            state.copy(porcentajesInput = updated, validationError = null)
+            state.copy(
+                porcentajesInput = state.porcentajesInput + (email to value),
+                validationError = null
+            )
         }
     }
 
@@ -1430,7 +389,7 @@ class NuevoGastoViewModel @Inject constructor(
         if (!ValidationUtils.isValidEmail(email)) return
         viewModelScope.launch {
             val cleanName = name.trim().ifBlank { ValidationUtils.localPartOfEmail(email) }
-            preferencesRepository.saveUserProfile(email = email.trim(), name = cleanName)
+            householdCoordinator.saveUserProfile(email = email.trim(), name = cleanName)
             _uiState.update { it.copy(showManualEmailDialog = false, validationError = null) }
         }
     }
@@ -1452,181 +411,123 @@ class NuevoGastoViewModel @Inject constructor(
         guardarGastoInternal(bypassDuplicateCheck = false)
     }
 
+    fun saveRecurringExpense(input: RecurringExpenseInput) {
+        val fallbackCategory = _uiState.value.expenseCategories.firstOrNull() ?: "Hogar/Mantención"
+        viewModelScope.launch { emitSnackbar(recurringCoordinator.save(input, fallbackCategory)) }
+    }
+
+    fun toggleRecurringExpenseActive(id: String, active: Boolean) {
+        viewModelScope.launch { recurringCoordinator.toggleActive(id, active) }
+    }
+
+    fun deleteRecurringExpense(id: String) {
+        viewModelScope.launch { emitSnackbar(recurringCoordinator.delete(id)) }
+    }
+
+    fun registerRecurringExpenseNow(item: EvaluatedRecurringExpense) {
+        val state = _uiState.value
+        viewModelScope.launch {
+            when (val result = recurringCoordinator.registerNow(item, state)) {
+                RecurringRegisterSingleResult.Ignored -> Unit
+
+                is RecurringRegisterSingleResult.MissingEmail -> _uiState.update {
+                    it.copy(validationError = result.message, showManualEmailDialog = true)
+                }
+
+                is RecurringRegisterSingleResult.RequiresUsdConfirmation -> {
+                    prefillFromRecurringExpense(result.item)
+                    emitSnackbar(result.message)
+                }
+
+                is RecurringRegisterSingleResult.ValidationError -> emitSnackbar(result.message)
+
+                is RecurringRegisterSingleResult.Registered -> {
+                    _saveCompletedEvents.trySend(Unit)
+                    _recurringUndoEvents.trySend(result.undoAction)
+                }
+            }
+        }
+    }
+
+    fun undoRegisterRecurringExpense(action: RecurringUndoAction.UndoRegister) {
+        viewModelScope.launch { emitSnackbar(recurringCoordinator.undoRegister(action)) }
+    }
+
+    fun registerAllDueRecurringExpenses() {
+        val state = _uiState.value
+        viewModelScope.launch {
+            when (val result = recurringCoordinator.registerAllDue(state)) {
+                RecurringRegisterAllResult.Ignored -> Unit
+
+                is RecurringRegisterAllResult.MissingEmail -> _uiState.update {
+                    it.copy(validationError = result.message, showManualEmailDialog = true)
+                }
+
+                is RecurringRegisterAllResult.RequiresUsdConfirmation -> {
+                    prefillFromRecurringExpense(result.firstItem)
+                    emitSnackbar(result.message)
+                }
+
+                is RecurringRegisterAllResult.Registered -> {
+                    _saveCompletedEvents.trySend(Unit)
+                    emitSnackbar(result.message)
+                }
+            }
+        }
+    }
+
+    fun prefillFromRecurringExpense(item: EvaluatedRecurringExpense) {
+        userSelectedCategoryManually = true
+        userPickedDate = true
+        _uiState.update { state -> recurringCoordinator.buildPrefillState(state, item) }
+        onMonedaSelected(Moneda.fromCode(item.entity.moneda))
+    }
+
+    fun skipRecurringExpenseForMonth(item: EvaluatedRecurringExpense) {
+        viewModelScope.launch {
+            _recurringUndoEvents.trySend(recurringCoordinator.skipForMonth(item))
+        }
+    }
+
+    fun undoSkipRecurringExpense(action: RecurringUndoAction.UndoSkip) {
+        viewModelScope.launch { recurringCoordinator.undoSkip(action) }
+    }
+
     private fun guardarGastoInternal(bypassDuplicateCheck: Boolean) {
         val state = _uiState.value
         if (state.isSaving) return
-        if (state.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
-            guardarTransferencia(state)
-            return
-        }
-        val isIngreso = state.tipoMovimiento == TipoMovimiento.INGRESO
-
-        if (state.userEmail.isBlank()) {
-            _uiState.update {
-                it.copy(
-                    validationError = "Necesitas un correo configurado para registrar movimientos.",
-                    showManualEmailDialog = true
-                )
-            }
-            return
-        }
-
-        val montoOriginal = state.montoOriginalParsed
-        if (montoOriginal <= 0.0) {
-            _uiState.update { it.copy(validationError = "Ingresa un monto válido mayor a 0.") }
-            return
-        }
-
-        val tipoCambio = state.tipoCambioEffective
-        if (tipoCambio <= 0.0) {
-            _uiState.update {
-                it.copy(validationError = "Ingresa un tipo de cambio válido mayor a 0.")
-            }
-            return
-        }
-
-        val pagadoPor = state.pagadoPorEmail.trim()
-        if (pagadoPor.isBlank()) {
-            val msg = if (isIngreso) {
-                "Selecciona quién recibió o aportó el ingreso."
-            } else {
-                "Selecciona quién pagó el gasto."
-            }
-            _uiState.update { it.copy(validationError = msg) }
-            return
-        }
-
-        if (state.descripcion.isBlank()) {
-            val msg = if (isIngreso) {
-                "Ingresa una descripción del ingreso."
-            } else {
-                "Ingresa una descripción del gasto."
-            }
-            _uiState.update { it.copy(validationError = msg) }
-            return
-        }
-
-        val integrantesParaReparto = state.integrantes.ifEmpty {
-            listOf(Integrante(state.userEmail, state.userName))
-        }
-        val effectiveModoReparto = if (isIngreso) {
-            ModoReparto.INGRESO
-        } else {
-            state.modoReparto
-        }
-        val modoRepartoToSave = effectiveModoReparto.sheetValue
-        val detalleReparto = try {
-            val manualPercentages = state.porcentajesInput.mapValues { (_, str) ->
-                ValidationUtils.parseNumber(str) ?: 0.0
-            }
-            RepartoCalculator.calcularDetalleReparto(
-                modo = effectiveModoReparto,
-                integrantes = integrantesParaReparto,
-                pagadoPorEmail = pagadoPor,
-                porcentajesManuales = manualPercentages
-            )
-        } catch (e: IllegalArgumentException) {
-            _uiState.update { it.copy(validationError = e.message) }
-            return
-        }
-
-        val montoClpRaw = montoOriginal * tipoCambio
-        if (!montoClpRaw.isFinite() || montoClpRaw > Long.MAX_VALUE.toDouble()) {
-            _uiState.update {
-                it.copy(validationError = "El monto equivalente en CLP es demasiado grande.")
-            }
-            return
-        }
-        val montoClp = montoClpRaw.roundToLong()
-        if (montoClp <= 0L) {
-            _uiState.update {
-                it.copy(validationError = "El monto equivalente en CLP debe ser mayor a \$0.")
-            }
-            return
-        }
-        val mesAnio = DateTimeUtils.deriveMesAnio(state.fechaIso)
-        val detalleJson = RepartoCalculator.toJson(detalleReparto)
-        val cleanDescripcion = state.descripcion.trim()
-
-        val entity = PendingMovimientoEntity(
-            idUuid = UUID.randomUUID().toString(),
-            fecha = state.fechaIso,
-            mesAnio = mesAnio,
-            pagadoPor = pagadoPor,
-            categoria = state.categoria,
-            descripcion = cleanDescripcion,
-            moneda = state.moneda.code,
-            montoOriginal = montoOriginal,
-            tipoCambio = tipoCambio,
-            montoClp = montoClp,
-            modoReparto = modoRepartoToSave,
-            detalleRepartoJson = detalleJson,
-            registradoPor = state.userEmail.trim(),
-            tipoMovimiento = state.tipoMovimiento.sheetValue
-        )
-
-        val appliedSuggestionId = state.appliedSuggestionId
-        val appliedRecurringExpenseId = state.appliedRecurringExpenseId
-        val fingerprint = buildMovementFingerprint(
-            fecha = entity.fecha,
-            montoClp = entity.montoClp,
-            descripcion = entity.descripcion,
-            tipoMovimiento = entity.tipoMovimiento
-        )
         _uiState.update {
             it.copy(isSaving = true, validationError = null, pendingDuplicateWarning = null)
         }
         viewModelScope.launch {
-            try {
-                if (!bypassDuplicateCheck) {
-                    val existsInSession = fingerprint in recentSavedFingerprints
-                    val existsInPending = pendingMovimientoDao.countMatchingRecent(
-                        fecha = entity.fecha,
-                        montoClp = entity.montoClp,
-                        descripcion = entity.descripcion,
-                        tipoMovimiento = entity.tipoMovimiento
-                    ) > 0
-                    if (existsInSession || existsInPending) {
-                        _uiState.update {
-                            it.copy(
-                                isSaving = false,
-                                pendingDuplicateWarning = DuplicateMovementWarning(
-                                    descripcion = entity.descripcion,
-                                    montoClp = entity.montoClp,
-                                    fechaIso = entity.fecha
-                                )
-                            )
-                        }
-                        return@launch
-                    }
-                }
+            val result = if (state.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
+                saveCoordinator.saveTransfer(state)
+            } else {
+                saveCoordinator.saveExpenseOrIncome(state, bypassDuplicateCheck)
+            }
+            handleSaveResult(result)
+        }
+    }
 
-                database.withTransaction {
-                    pendingMovimientoDao.insert(entity)
-                    if (appliedSuggestionId != null) {
-                        bankSuggestionRepository.dismiss(appliedSuggestionId)
-                    }
-                    if (appliedRecurringExpenseId != null) {
-                        recurringExpenseRepository.markApplied(
-                            id = appliedRecurringExpenseId,
-                            mesAnio = YearMonth.from(DateTimeUtils.todaySantiago()).toString()
-                        )
-                    }
-                }
-                recentSavedFingerprints.add(fingerprint)
-                if (recentSavedFingerprints.size > MAX_RECENT_FINGERPRINTS) {
-                    recentSavedFingerprints.iterator().let { iter ->
-                        if (iter.hasNext()) {
-                            iter.next()
-                            iter.remove()
-                        }
-                    }
-                }
-                preferencesRepository.recordCategoryForDescription(
-                    description = entity.descripcion,
-                    category = entity.categoria
+    private fun handleSaveResult(result: SaveMovimientoResult) {
+        when (result) {
+            is SaveMovimientoResult.MissingEmail -> _uiState.update {
+                it.copy(
+                    isSaving = false,
+                    validationError = result.message,
+                    showManualEmailDialog = true
                 )
-                syncScheduler.enqueueSync()
+            }
+
+            is SaveMovimientoResult.ValidationError -> _uiState.update {
+                it.copy(isSaving = false, validationError = result.message)
+            }
+
+            is SaveMovimientoResult.DuplicateDetected -> _uiState.update {
+                it.copy(isSaving = false, pendingDuplicateWarning = result.warning)
+            }
+
+            is SaveMovimientoResult.SavedExpenseOrIncome -> {
                 userSelectedCategoryManually = false
                 _uiState.update {
                     it.copy(
@@ -1640,140 +541,11 @@ class NuevoGastoViewModel @Inject constructor(
                         validationError = null
                     )
                 }
-                val message = if (isIngreso) {
-                    "Ingreso guardado. Sincronización encolada."
-                } else {
-                    "Gasto guardado. Sincronización encolada."
-                }
                 _saveCompletedEvents.trySend(Unit)
-                _snackbarMessages.trySend(message)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isSaving = false,
-                        validationError = formatUserFacingError(
-                            error = e,
-                            fallback = "No se pudo guardar el movimiento localmente."
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    private fun buildMovementFingerprint(
-        fecha: String,
-        montoClp: Long,
-        descripcion: String,
-        tipoMovimiento: String
-    ): String = "${fecha.trim()}|$montoClp|${descripcion.trim().lowercase(Locale.ROOT)}|" +
-        tipoMovimiento.uppercase(Locale.ROOT)
-
-    private fun guardarTransferencia(state: NuevoGastoUiState) {
-        if (state.userEmail.isBlank()) {
-            _uiState.update {
-                it.copy(
-                    validationError = "Necesitas un correo configurado para registrar movimientos.",
-                    showManualEmailDialog = true
-                )
-            }
-            return
-        }
-
-        val remitente = state.pagadoPorEmail.trim()
-        if (remitente.isBlank()) {
-            _uiState.update {
-                it.copy(validationError = "Selecciona el remitente (quien paga).")
-            }
-            return
-        }
-
-        val recipients = state.selectedTransferRecipients
-        if (recipients.isEmpty()) {
-            _uiState.update {
-                it.copy(validationError = "Selecciona al menos un receptor (quien recibe).")
-            }
-            return
-        }
-
-        val tipoCambio = state.tipoCambioEffective
-        if (tipoCambio <= 0.0) {
-            _uiState.update {
-                it.copy(validationError = "Ingresa un tipo de cambio válido mayor a 0.")
-            }
-            return
-        }
-
-        val mesAnio = DateTimeUtils.deriveMesAnio(state.fechaIso)
-        val entities = mutableListOf<PendingMovimientoEntity>()
-        val isMulti = recipients.size >= 2
-
-        for (recipient in recipients) {
-            val rawInput = if (isMulti) {
-                state.transferRecipientAmounts[recipient.email].orEmpty()
-            } else {
-                state.montoInput
-            }
-            val montoOriginal = if (state.moneda == Moneda.CLP) {
-                AmountExpressionEvaluator.evaluateClpExpression(rawInput)?.toDouble() ?: 0.0
-            } else {
-                ValidationUtils.parseNumber(rawInput) ?: 0.0
-            }
-            if (montoOriginal <= 0.0) {
-                val msg = if (isMulti) {
-                    "Ingresa un monto válido mayor a 0 para ${recipient.displayName}."
-                } else {
-                    "Ingresa un monto válido mayor a 0."
-                }
-                _uiState.update { it.copy(validationError = msg) }
-                return
-            }
-            val montoClpRaw = montoOriginal * tipoCambio
-            if (!montoClpRaw.isFinite() || montoClpRaw > Long.MAX_VALUE.toDouble()) {
-                _uiState.update {
-                    it.copy(validationError = "El monto equivalente en CLP es demasiado grande.")
-                }
-                return
-            }
-            val montoClp = montoClpRaw.roundToLong()
-            if (montoClp <= 0L) {
-                _uiState.update {
-                    it.copy(validationError = "El monto equivalente en CLP debe ser mayor a \$0.")
-                }
-                return
+                emitSnackbar(result.message)
             }
 
-            val descripcion = state.descripcion.trim()
-                .ifBlank { "Transferencia a ${recipient.displayName}" }
-            entities.add(
-                PendingMovimientoEntity(
-                    idUuid = UUID.randomUUID().toString(),
-                    fecha = state.fechaIso,
-                    mesAnio = mesAnio,
-                    pagadoPor = remitente,
-                    categoria = Constants.CATEGORY_TRANSFERENCIA,
-                    descripcion = descripcion,
-                    moneda = state.moneda.code,
-                    montoOriginal = montoOriginal,
-                    tipoCambio = tipoCambio,
-                    montoClp = montoClp,
-                    modoReparto = ModoReparto.TRANSFERENCIA.sheetValue,
-                    detalleRepartoJson = RepartoCalculator.toJson(
-                        linkedMapOf(recipient.email.trim() to 100.0)
-                    ),
-                    registradoPor = state.userEmail.trim(),
-                    tipoMovimiento = TipoMovimiento.TRANSFERENCIA.sheetValue
-                )
-            )
-        }
-
-        _uiState.update { it.copy(isSaving = true, validationError = null) }
-        viewModelScope.launch {
-            try {
-                pendingMovimientoDao.insertAll(entities)
-                syncScheduler.enqueueSync()
+            is SaveMovimientoResult.SavedTransfer -> {
                 _uiState.update {
                     it.copy(
                         isSaving = false,
@@ -1783,271 +555,96 @@ class NuevoGastoViewModel @Inject constructor(
                         validationError = null
                     )
                 }
-                val message = if (entities.size == 1) {
-                    "Transferencia guardada. Sincronización encolada."
-                } else {
-                    "${entities.size} transferencias guardadas. Sincronización encolada."
-                }
                 _saveCompletedEvents.trySend(Unit)
-                _snackbarMessages.trySend(message)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isSaving = false,
-                        validationError = formatUserFacingError(
-                            error = e,
-                            fallback = "No se pudo guardar el movimiento localmente."
-                        )
-                    )
+                emitSnackbar(result.message)
+            }
+        }
+    }
+
+    private fun applyIntakeResult(result: IntakeApplyResult) {
+        when (result) {
+            is IntakeApplyResult.Error -> emitSnackbar(result.message)
+
+            is IntakeApplyResult.Applied -> {
+                if (result.userPickedDate) userPickedDate = true
+                userSelectedCategoryManually = result.userSelectedCategoryManually
+                _uiState.value = result.updatedState
+                onMonedaSelected(result.targetMoneda)
+                emitSnackbar(result.snackbarMessage)
+            }
+        }
+    }
+
+    private fun observeIntakeEvents() {
+        viewModelScope.launch {
+            intakeCoordinator.pendingSharedText.collect { pending ->
+                if (!pending.isNullOrBlank()) {
+                    intakeCoordinator.consumeSharedText()
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let(::importPurchaseText)
                 }
             }
         }
-    }
-
-    fun saveRecurringExpense(
-        existingId: String?,
-        descripcion: String,
-        categoria: String,
-        montoClp: Long,
-        dayOfMonth: Int,
-        modoReparto: ModoReparto,
-        pagadoPor: String
-    ) {
-        val fallbackCategory = _uiState.value.expenseCategories.firstOrNull() ?: "Hogar/Mantención"
         viewModelScope.launch {
-            when (
-                val outcome = recurringExpenseRepository.save(
-                    existingId = existingId,
-                    descripcion = descripcion,
-                    categoria = categoria,
-                    fallbackCategory = fallbackCategory,
-                    montoClp = montoClp,
-                    dayOfMonth = dayOfMonth,
-                    modoReparto = modoReparto,
-                    pagadoPor = pagadoPor
-                )
-            ) {
-                is SaveRecurringOutcome.ValidationError -> emitSnackbar(outcome.message)
-
-                is SaveRecurringOutcome.Saved -> {
-                    val verb = if (outcome.isUpdate) "actualizada" else "guardada"
-                    emitSnackbar("Cuenta fija \"${outcome.descripcion}\" $verb.")
+            intakeCoordinator.pendingSharedImage.collect { pendingUri ->
+                if (pendingUri != null) {
+                    intakeCoordinator.consumeSharedImage()?.let(::scanReceiptImage)
                 }
             }
         }
-    }
-
-    fun toggleRecurringExpenseActive(id: String, active: Boolean) {
         viewModelScope.launch {
-            recurringExpenseRepository.setActive(id, active)
-        }
-    }
-
-    fun deleteRecurringExpense(id: String) {
-        viewModelScope.launch {
-            recurringExpenseRepository.delete(id)
-            emitSnackbar("Cuenta fija eliminada.")
-        }
-    }
-
-    fun registerRecurringExpenseNow(item: EvaluatedRecurringExpense) {
-        val state = _uiState.value
-        if (state.userEmail.isBlank()) {
-            _uiState.update {
-                it.copy(
-                    validationError = "Necesitas un correo configurado para registrar " +
-                        "cuentas fijas.",
-                    showManualEmailDialog = true
-                )
-            }
-            return
-        }
-        val entityId = item.entity.id
-        if (isRegisteringAllRecurring || !registeringRecurringIds.add(entityId)) return
-        viewModelScope.launch {
-            try {
-                when (
-                    val outcome = recurringExpenseRepository.registerNow(
-                        item = item,
-                        integrantes = state.integrantes,
-                        userEmail = state.userEmail
-                    )
-                ) {
-                    RegisterRecurringOutcome.AlreadyApplied -> Unit
-
-                    RegisterRecurringOutcome.RequiresUsdConfirmation -> {
-                        prefillFromRecurringExpense(item)
-                        emitSnackbar(
-                            "Confirma el tipo de cambio antes de guardar esta cuenta fija en USD."
+            intakeCoordinator.duplicateMovimientoRequest.collect { pending ->
+                if (pending != null) {
+                    intakeCoordinator.consumeDuplicateMovimiento()?.let { mov ->
+                        userPickedDate = false
+                        applyIntakeResult(
+                            intakeCoordinator.applyDuplicateMovimiento(mov, _uiState.value)
                         )
                     }
-
-                    is RegisterRecurringOutcome.ValidationError -> emitSnackbar(outcome.message)
-
-                    is RegisterRecurringOutcome.Registered -> {
-                        _saveCompletedEvents.trySend(Unit)
-                        _recurringUndoEvents.trySend(
-                            RecurringUndoAction.UndoRegister(
-                                message = "\"${outcome.descripcion}\" registrada. " +
-                                    "Sincronización encolada.",
-                                entityId = outcome.entityId,
-                                previousAppliedMesAnio = outcome.previousAppliedMesAnio,
-                                pendingUuid = outcome.pendingUuid
+                }
+            }
+        }
+        viewModelScope.launch {
+            intakeCoordinator.billSplitPrefillRequest.collect { pending ->
+                if (pending != null) {
+                    intakeCoordinator.consumeBillSplitPrefill()?.let { prefill ->
+                        applyIntakeResult(
+                            intakeCoordinator.applyBillSplitPrefill(
+                                prefill = prefill,
+                                state = _uiState.value,
+                                categoryHistory = categoryHistory
                             )
                         )
                     }
                 }
-            } finally {
-                registeringRecurringIds.remove(entityId)
             }
         }
     }
 
-    fun undoRegisterRecurringExpense(action: RecurringUndoAction.UndoRegister) {
+    private fun observeLocalAssistants() {
         viewModelScope.launch {
-            val undone = recurringExpenseRepository.undoRegister(
-                entityId = action.entityId,
-                previousAppliedMesAnio = action.previousAppliedMesAnio,
-                pendingUuid = action.pendingUuid
-            )
-            if (undone) {
-                emitSnackbar("Registro de cuenta fija deshecho.")
-            } else {
-                emitSnackbar(
-                    "Esta cuenta fija ya se sincronizó con Google Sheets. " +
-                        "Puedes eliminarla desde Datos."
-                )
+            recurringCoordinator.observeSummary().collect { summary ->
+                _uiState.update { it.copy(recurringSummary = summary) }
             }
         }
-    }
-
-    fun registerAllDueRecurringExpenses() {
-        if (isRegisteringAllRecurring || registeringRecurringIds.isNotEmpty()) return
-        val state = _uiState.value
-        val dueItems = state.recurringSummary?.dueNow.orEmpty()
-        if (dueItems.isEmpty()) return
-        if (state.userEmail.isBlank()) {
-            _uiState.update {
-                it.copy(
-                    validationError = "Necesitas un correo configurado para registrar " +
-                        "cuentas fijas.",
-                    showManualEmailDialog = true
-                )
-            }
-            return
-        }
-        isRegisteringAllRecurring = true
         viewModelScope.launch {
-            try {
-                when (
-                    val outcome = recurringExpenseRepository.registerAllDue(
-                        dueItems = dueItems,
-                        integrantes = state.integrantes,
-                        userEmail = state.userEmail
-                    )
-                ) {
-                    RegisterAllDueOutcome.NothingToRegister -> Unit
-
-                    is RegisterAllDueOutcome.RequiresUsdConfirmation -> {
-                        prefillFromRecurringExpense(outcome.firstItem)
-                        emitSnackbar("Confirma el tipo de cambio antes de guardar cuentas en USD.")
+            bankSuggestionsCoordinator.observeAll().collect { suggestions ->
+                _uiState.update { state ->
+                    val keptAppliedId = state.appliedSuggestionId?.takeIf { id ->
+                        suggestions.any { it.id == id }
                     }
-
-                    is RegisterAllDueOutcome.Registered -> {
-                        _saveCompletedEvents.trySend(Unit)
-                        val label = if (outcome.count == 1) {
-                            "Se registró 1 cuenta fija pendiente."
-                        } else {
-                            "Se registraron ${outcome.count} cuentas fijas pendientes."
-                        }
-                        emitSnackbar(label)
-                    }
+                    state.copy(bankSuggestions = suggestions, appliedSuggestionId = keptAppliedId)
                 }
-            } finally {
-                isRegisteringAllRecurring = false
             }
         }
     }
 
-    fun prefillFromRecurringExpense(item: EvaluatedRecurringExpense) {
-        userSelectedCategoryManually = true
-        userPickedDate = true
-        val entity = item.entity
-        val moneda = Moneda.fromCode(entity.moneda)
-        val rawModo = ModoReparto.fromSheetValue(entity.modoReparto)
-        val safeModo = when (rawModo) {
-            ModoReparto.IGUALES, ModoReparto.CIEN_COMUN, ModoReparto.PERSONAL -> rawModo
-            else -> ModoReparto.IGUALES
-        }
-        val amountText = if (moneda == Moneda.CLP) {
-            entity.montoOriginal.roundToLong().toString()
-        } else {
-            formatDecimalUs(entity.montoOriginal)
-        }
-        _uiState.update { state ->
-            val resolvedCategory = state.expenseCategories
-                .firstOrNull { it.equals(entity.categoria, ignoreCase = true) }
-                ?: entity.categoria
-            val resolvedPayer = entity.pagadoPor.trim()
-                .takeIf { candidate ->
-                    candidate.isNotBlank() &&
-                        (
-                            state.integrantes.isEmpty() ||
-                                state.integrantes.any {
-                                    it.email.equals(candidate, ignoreCase = true)
-                                }
-                            )
-                }
-                ?: state.pagadoPorEmail
-            state.copy(
-                tipoMovimiento = TipoMovimiento.GASTO,
-                fechaIso = DateTimeUtils.formatLocalDate(item.dueDate),
-                descripcion = entity.descripcion,
-                categoria = resolvedCategory,
-                moneda = moneda,
-                montoInput = amountText,
-                modoReparto = safeModo,
-                pagadoPorEmail = resolvedPayer,
-                appliedRecurringExpenseId = entity.id,
-                validationError = null
-            )
-        }
-    }
-
-    fun skipRecurringExpenseForMonth(item: EvaluatedRecurringExpense) {
-        viewModelScope.launch {
-            val outcome = recurringExpenseRepository.skipForMonth(item)
-            _recurringUndoEvents.trySend(
-                RecurringUndoAction.UndoSkip(
-                    message = "\"${outcome.descripcion}\" omitida este mes.",
-                    entityId = outcome.entityId,
-                    previousSkippedMesAnio = outcome.previousSkippedMesAnio
-                )
-            )
-        }
-    }
-
-    fun undoSkipRecurringExpense(action: RecurringUndoAction.UndoSkip) {
-        viewModelScope.launch {
-            recurringExpenseRepository.undoSkip(
-                entityId = action.entityId,
-                previousSkippedMesAnio = action.previousSkippedMesAnio
-            )
-        }
+    private fun emitSnackbar(message: String) {
+        _snackbarMessages.trySend(message)
     }
 
     companion object {
-        private const val MAX_CLP_DIGITS = 12
-        private const val MAX_RECENT_FINGERPRINTS = 20
-
-        internal fun resolveUsdTipoCambioInput(fetchedRate: Double?, currentInput: String): String {
-            if (fetchedRate != null && fetchedRate.isFinite() && fetchedRate > 0.0) {
-                return formatDecimalUs(fetchedRate)
-            }
-            val parsedCurrent = ValidationUtils.parseNumber(currentInput)
-            return if (parsedCurrent != null && parsedCurrent > 1.0) currentInput else ""
-        }
+        internal fun resolveUsdTipoCambioInput(fetchedRate: Double?, currentInput: String): String =
+            NuevoGastoFormHelpers.resolveUsdTipoCambioInput(fetchedRate, currentInput)
     }
 }

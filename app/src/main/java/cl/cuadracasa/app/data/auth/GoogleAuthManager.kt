@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
+import cl.cuadracasa.app.data.remote.HttpClientTransport
+import cl.cuadracasa.app.data.remote.HttpRequest
 import cl.cuadracasa.app.di.IoDispatcher
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
@@ -14,11 +16,6 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
-import com.google.api.client.http.GenericUrl
-import com.google.api.client.http.HttpResponseException
-import com.google.api.client.http.HttpTransport
-import com.google.api.client.http.javanet.NetHttpTransport
-import com.google.gson.JsonParser
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,6 +24,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 sealed interface UserInfoResult {
     data class Success(val email: String?, val name: String?) : UserInfoResult
@@ -50,7 +51,7 @@ enum class AuthScopeMode {
 
 @Singleton
 class GoogleAuthManager @Inject constructor(
-    private val httpTransport: NetHttpTransport,
+    private val httpTransport: HttpClientTransport,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     fun buildAuthorizationRequest(
@@ -280,38 +281,43 @@ class GoogleAuthManager @Inject constructor(
 
     suspend fun fetchUserInfo(
         accessToken: String,
-        transport: HttpTransport = httpTransport
+        transport: HttpClientTransport = httpTransport
     ): UserInfoResult = withContext(ioDispatcher) {
         try {
-            val requestFactory = transport.createRequestFactory { request ->
-                request.connectTimeout = Constants.HTTP_CONNECT_TIMEOUT_MS
-                request.readTimeout = Constants.HTTP_READ_TIMEOUT_MS
-                request.headers.authorization = "Bearer $accessToken"
+            val response = transport.execute(
+                HttpRequest(
+                    method = "GET",
+                    url = Constants.USERINFO_URL,
+                    headers = mapOf("Authorization" to "Bearer $accessToken"),
+                    connectTimeoutMs = Constants.HTTP_CONNECT_TIMEOUT_MS,
+                    readTimeoutMs = Constants.HTTP_READ_TIMEOUT_MS
+                )
+            )
+            if (response.statusCode !in 200..299) {
+                return@withContext UserInfoResult.HttpError(
+                    statusCode = response.statusCode,
+                    message = "Error HTTP ${response.statusCode}"
+                )
             }
-            val request = requestFactory.buildGetRequest(GenericUrl(Constants.USERINFO_URL))
-            val response = request.execute()
-            try {
-                val body = response.parseAsString()
-                val json = JsonParser.parseString(body).asJsonObject
-                val email = json.get("email")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                val name = json.get("name")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                UserInfoResult.Success(email = email, name = name)
-            } finally {
-                response.disconnect()
-            }
+            val json = userInfoJson.parseToJsonElement(response.body) as? JsonObject
+            val email = (json?.get("email") as? JsonPrimitive)
+                ?.takeIf { it !is JsonNull }
+                ?.content
+                ?.trim()
+            val name = (json?.get("name") as? JsonPrimitive)
+                ?.takeIf { it !is JsonNull }
+                ?.content
+                ?.trim()
+            UserInfoResult.Success(email = email, name = name)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: HttpResponseException) {
-            UserInfoResult.HttpError(
-                statusCode = e.statusCode,
-                message = e.statusMessage ?: "Error HTTP ${e.statusCode}"
-            )
         } catch (e: Exception) {
             UserInfoResult.NetworkError(e.message ?: "Error de red al consultar perfil")
         }
     }
 
     companion object {
+        private val userInfoJson = Json { isLenient = true }
         internal const val GOOGLE_ACCOUNT_TYPE = "com.google"
         internal const val MIME_TYPE_GOOGLE_SHEETS =
             "application/vnd.google-apps.spreadsheet"

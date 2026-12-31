@@ -3,6 +3,8 @@ package cl.cuadracasa.app
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.data.auth.TokenRepository
 import cl.cuadracasa.app.data.remote.GoogleApiProvider
+import cl.cuadracasa.app.data.remote.GoogleSheetsRestClient
+import cl.cuadracasa.app.data.remote.HttpResponse
 import cl.cuadracasa.app.data.remote.SheetsApiExecutor
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.domain.logic.ArchiveBlocker
@@ -13,15 +15,9 @@ import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
-import com.google.api.client.http.LowLevelHttpRequest
-import com.google.api.client.http.LowLevelHttpResponse
-import com.google.api.client.http.javanet.NetHttpTransport
-import com.google.api.client.json.gson.GsonFactory
-import com.google.api.client.testing.http.MockHttpTransport
-import com.google.api.client.testing.http.MockLowLevelHttpRequest
-import com.google.api.client.testing.http.MockLowLevelHttpResponse
-import com.google.api.services.sheets.v4.Sheets
 import java.time.LocalDate
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -547,50 +543,55 @@ class ArchiveHistoryTest {
     }
 
     @Test
-    fun `deleteRows agrega fila vacia antes de borrar cuando se eliminan todas las filas`() {
-        val batchBodies = mutableListOf<String>()
-        val executor = SheetsApiExecutor(
-            googleApiProvider = GoogleApiProvider(
-                NetHttpTransport(),
-                GsonFactory.getDefaultInstance()
-            ),
-            tokenRepository = TokenRepository()
-        )
-        val mockSheets = buildMockSheets(
-            rowCount = 5,
-            onBatchBody = { batchBodies.add(it) }
-        )
+    fun `deleteRows agrega fila vacia antes de borrar cuando se eliminan todas las filas`() =
+        runTest {
+            val batchBodies = mutableListOf<String>()
+            val testJson = Json {
+                ignoreUnknownKeys = true
+                explicitNulls = false
+            }
+            val executor = SheetsApiExecutor(
+                googleApiProvider = GoogleApiProvider(FakeHttpClientTransport(), testJson),
+                tokenRepository = TokenRepository()
+            )
+            val mockSheets = buildMockSheets(
+                json = testJson,
+                rowCount = 5,
+                onBatchBody = { batchBodies.add(it) }
+            )
 
-        executor.deleteRows(
-            sheets = mockSheets,
-            spreadsheetId = "sheet-id",
-            sheetTitle = Constants.SHEET_MOVIMIENTOS,
-            rowNumbers1Based = listOf(2, 3, 4, 5)
-        )
+            executor.deleteRows(
+                sheets = mockSheets,
+                spreadsheetId = "sheet-id",
+                sheetTitle = Constants.SHEET_MOVIMIENTOS,
+                rowNumbers1Based = listOf(2, 3, 4, 5)
+            )
 
-        assertEquals(1, batchBodies.size)
-        val body = batchBodies.single()
-        assertTrue(
-            "Debe incluir appendDimension para conservar fila 2",
-            body.contains("appendDimension")
-        )
-        assertTrue(
-            "appendDimension debe ejecutarse antes que deleteDimension",
-            body.indexOf("appendDimension") < body.indexOf("deleteDimension")
-        )
-    }
+            assertEquals(1, batchBodies.size)
+            val body = batchBodies.single()
+            assertTrue(
+                "Debe incluir appendDimension para conservar fila 2",
+                body.contains("appendDimension")
+            )
+            assertTrue(
+                "appendDimension debe ejecutarse antes que deleteDimension",
+                body.indexOf("appendDimension") < body.indexOf("deleteDimension")
+            )
+        }
 
     @Test
-    fun `deleteRows no agrega fila vacia cuando quedan filas de datos en Movimientos`() {
+    fun `deleteRows no agrega fila vacia cuando quedan filas de datos en Movimientos`() = runTest {
         val batchBodies = mutableListOf<String>()
+        val testJson = Json {
+            ignoreUnknownKeys = true
+            explicitNulls = false
+        }
         val executor = SheetsApiExecutor(
-            googleApiProvider = GoogleApiProvider(
-                NetHttpTransport(),
-                GsonFactory.getDefaultInstance()
-            ),
+            googleApiProvider = GoogleApiProvider(FakeHttpClientTransport(), testJson),
             tokenRepository = TokenRepository()
         )
         val mockSheets = buildMockSheets(
+            json = testJson,
             rowCount = 6,
             onBatchBody = { batchBodies.add(it) }
         )
@@ -607,40 +608,32 @@ class ArchiveHistoryTest {
         assertTrue(batchBodies.single().contains("deleteDimension"))
     }
 
-    private fun buildMockSheets(rowCount: Int, onBatchBody: (String) -> Unit): Sheets {
-        val transport = object : MockHttpTransport() {
-            override fun buildRequest(method: String, url: String): LowLevelHttpRequest =
-                object : MockLowLevelHttpRequest(url) {
-                    override fun execute(): LowLevelHttpResponse {
-                        if (method == "POST" && url.contains(":batchUpdate")) {
-                            onBatchBody(contentAsString)
-                            return MockLowLevelHttpResponse()
-                                .setStatusCode(200)
-                                .setContentType("application/json")
-                                .setContent("""{"spreadsheetId":"sheet-id","replies":[]}""")
+    private fun buildMockSheets(
+        json: Json,
+        rowCount: Int,
+        onBatchBody: (String) -> Unit
+    ): GoogleSheetsRestClient {
+        val transport = FakeHttpClientTransport { req ->
+            if (req.method == "POST" && req.url.contains(":batchUpdate")) {
+                onBatchBody(req.body.orEmpty())
+                HttpResponse(200, """{"spreadsheetId":"sheet-id","replies":[]}""")
+            } else {
+                val metadata = """
+                    {
+                      "sheets": [
+                        {
+                          "properties": {
+                            "sheetId": 0,
+                            "title": "Movimientos",
+                            "gridProperties": { "rowCount": $rowCount }
+                          }
                         }
-                        val metadata = """
-                            {
-                              "sheets": [
-                                {
-                                  "properties": {
-                                    "sheetId": 0,
-                                    "title": "Movimientos",
-                                    "gridProperties": { "rowCount": $rowCount }
-                                  }
-                                }
-                              ]
-                            }
-                        """.trimIndent()
-                        return MockLowLevelHttpResponse()
-                            .setStatusCode(200)
-                            .setContentType("application/json")
-                            .setContent(metadata)
+                      ]
                     }
-                }
+                """.trimIndent()
+                HttpResponse(200, metadata)
+            }
         }
-        return Sheets.Builder(transport, GsonFactory.getDefaultInstance(), null)
-            .setApplicationName(Constants.APP_NAME)
-            .build()
+        return GoogleSheetsRestClient(transport = transport, json = json, accessToken = "tok")
     }
 }

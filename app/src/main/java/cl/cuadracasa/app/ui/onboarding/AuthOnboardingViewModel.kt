@@ -124,7 +124,8 @@ class AuthOnboardingViewModel @Inject constructor(
     private val reauthCoordinator: ReauthCoordinator,
     private val widgetUpdater: CuadraCasaWidgetUpdater,
     private val csvExportRepository: CsvExportRepository,
-    private val receiptImageAnalyzer: ReceiptImageAnalyzer
+    private val receiptImageAnalyzer: ReceiptImageAnalyzer,
+    private val statementFileReader: StatementFileReader
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AuthOnboardingUiState())
@@ -132,6 +133,9 @@ class AuthOnboardingViewModel @Inject constructor(
 
     private val _events = Channel<OnboardingEvent>(capacity = Channel.BUFFERED)
     val events: Flow<OnboardingEvent> = _events.receiveAsFlow()
+
+    private val _driveAuthCompletedEvents = Channel<Unit>(capacity = Channel.BUFFERED)
+    val driveAuthCompletedEvents: Flow<Unit> = _driveAuthCompletedEvents.receiveAsFlow()
 
     private val authQueue = AuthResolutionQueue()
     private val _drivePickerResult = MutableStateFlow<DrivePickerResult?>(null)
@@ -319,8 +323,12 @@ class AuthOnboardingViewModel @Inject constructor(
      * Resuelve los callbacks satisfechos por [grantedMode] y devuelve `true` si quedaron
      * solicitudes pendientes de [AuthScopeMode.DRIVE_FILE] que requieren un segundo paso OAuth.
      */
-    fun consumeAndRunPendingAuthCallbacks(grantedMode: AuthScopeMode): Boolean =
-        authQueue.consumeForGrantedMode(grantedMode)
+    fun consumeAndRunPendingAuthCallbacks(grantedMode: AuthScopeMode): Boolean {
+        if (grantedMode == AuthScopeMode.DRIVE_FILE) {
+            _driveAuthCompletedEvents.trySend(Unit)
+        }
+        return authQueue.consumeForGrantedMode(grantedMode)
+    }
 
     fun clearPendingAuthCallbacks() {
         authQueue.clear()
@@ -351,6 +359,7 @@ class AuthOnboardingViewModel @Inject constructor(
     }
 
     fun onAnalyticsEnabledChanged(enabled: Boolean) {
+        analyticsTracker.setCollectionEnabled(enabled)
         viewModelScope.launch {
             preferencesRepository.saveAnalyticsEnabled(enabled)
         }
@@ -732,7 +741,7 @@ class AuthOnboardingViewModel @Inject constructor(
             widgetUpdater.clearSnapshot()
             csvExportRepository.clearExportsCache()
             receiptImageAnalyzer.clearReceiptsCache()
-            StatementFileReader.clearStatementsCache(appContext)
+            statementFileReader.clearStatementsCache()
             syncStatusRepository.setSyncStatus(SyncStatus.INACTIVO)
             _events.trySend(OnboardingEvent.NavigateToLogin)
             _events.trySend(OnboardingEvent.ShowSnackbar(snackbarMessage))

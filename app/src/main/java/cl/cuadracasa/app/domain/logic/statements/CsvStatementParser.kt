@@ -50,15 +50,23 @@ object CsvStatementParser : BankStatementParser {
         val rows = rawLines.map { splitCsvLine(it, delimiter) }
         val header = rows.first().map { it.trim().lowercase(Locale.ROOT) }
 
-        return if (isCuadraCasaHeader(header)) {
-            parseCuadraCasaCsv(
+        return when {
+            isCuadraCasaHeader(header) -> parseCuadraCasaCsv(
                 fileName = fileName,
                 dataRows = rows.drop(1),
                 expenseCategories = availableExpenseCategories,
                 incomeCategories = availableIncomeCategories
             )
-        } else {
-            parseGenericBankCsv(
+
+            isCuadraCasaExportHeader(header) -> parseCuadraCasaExportCsv(
+                fileName = fileName,
+                header = header,
+                dataRows = rows.drop(1),
+                expenseCategories = availableExpenseCategories,
+                incomeCategories = availableIncomeCategories
+            )
+
+            else -> parseGenericBankCsv(
                 fileName = fileName,
                 rows = rows,
                 expenseCategories = availableExpenseCategories,
@@ -72,61 +80,163 @@ object CsvStatementParser : BankStatementParser {
         header[1] == "fecha" &&
         header.any { it == "monto_clp" }
 
+    private fun isCuadraCasaExportHeader(header: List<String>): Boolean = header.size >= 11 &&
+        header[0] == "fecha" &&
+        header.any { it == "tipo" } &&
+        header.any { it == "monto clp" }
+
     private fun parseCuadraCasaCsv(
         fileName: String,
         dataRows: List<List<String>>,
         expenseCategories: List<String>,
         incomeCategories: List<String>
+    ): StatementParseResult = parseCuadraCasaRows(
+        fileName = fileName,
+        dataRows = dataRows,
+        columns = CuadraCasaCsvColumns(
+            uuidCol = 0,
+            dateCol = 1,
+            catCol = 4,
+            descCol = 5,
+            montoCol = 9,
+            tipoCol = 13,
+            minColumns = 10
+        ),
+        expenseCategories = expenseCategories,
+        incomeCategories = incomeCategories
+    )
+
+    private fun parseCuadraCasaExportCsv(
+        fileName: String,
+        header: List<String>,
+        dataRows: List<List<String>>,
+        expenseCategories: List<String>,
+        incomeCategories: List<String>
+    ): StatementParseResult = parseCuadraCasaRows(
+        fileName = fileName,
+        dataRows = dataRows,
+        columns = CuadraCasaCsvColumns(
+            uuidCol = -1,
+            dateCol = header.indexOf("fecha"),
+            catCol = header.indexOfFirst { it == "categoría" || it == "categoria" },
+            descCol = header.indexOfFirst { it == "descripción" || it == "descripcion" },
+            montoCol = header.indexOf("monto clp"),
+            tipoCol = header.indexOf("tipo"),
+            minColumns = 1
+        ),
+        expenseCategories = expenseCategories,
+        incomeCategories = incomeCategories
+    )
+
+    private data class CuadraCasaCsvColumns(
+        val uuidCol: Int,
+        val dateCol: Int,
+        val catCol: Int,
+        val descCol: Int,
+        val montoCol: Int,
+        val tipoCol: Int,
+        val minColumns: Int
+    )
+
+    private data class CuadraCasaCsvContext(
+        val fileName: String,
+        val columns: CuadraCasaCsvColumns,
+        val expenseCategories: List<String>,
+        val incomeCategories: List<String>,
+        val seenSeeds: MutableMap<String, Int> = HashMap()
+    )
+
+    private fun parseCuadraCasaRows(
+        fileName: String,
+        dataRows: List<List<String>>,
+        columns: CuadraCasaCsvColumns,
+        expenseCategories: List<String>,
+        incomeCategories: List<String>
     ): StatementParseResult {
         val movements = mutableListOf<ParsedStatementMovement>()
-        val seenSeeds = HashMap<String, Int>()
+        val skipped = mutableListOf<SkippedStatementLine>()
+        val context = CuadraCasaCsvContext(
+            fileName = fileName,
+            columns = columns,
+            expenseCategories = expenseCategories,
+            incomeCategories = incomeCategories
+        )
         for (row in dataRows) {
-            if (row.size < 10) continue
-            val uuid = row.getOrNull(0)?.trim().orEmpty()
-            val fechaIso = parseFlexibleDate(row.getOrNull(1).orEmpty()) ?: continue
-            val rawCat = row.getOrNull(4)?.trim().orEmpty()
-            val desc = StatementCategorizer.cleanDescription(row.getOrNull(5).orEmpty())
-            val monto = parseAmountClp(row.getOrNull(9).orEmpty())?.let { abs(it) } ?: continue
-            if (monto <= 0L || desc.isBlank()) continue
-
-            val rawTipo = row.getOrNull(13)?.trim()
-            val tipo = when (TipoMovimiento.fromSheetValue(rawTipo)) {
-                TipoMovimiento.INGRESO -> TipoMovimiento.INGRESO
-                else -> TipoMovimiento.GASTO
-            }
-            val category = rawCat.ifBlank {
-                StatementCategorizer.categorize(
-                    description = desc,
-                    tipo = tipo,
-                    availableExpenseCategories = expenseCategories,
-                    availableIncomeCategories = incomeCategories
-                )
-            }
-            val effectiveUuid = uuid.ifBlank {
-                StatementIdGenerator.nextDeterministicUuid(
-                    "CSV_CC|$fechaIso|${tipo.sheetValue}|$monto|${desc.take(30)}",
-                    seenSeeds
-                )
-            }
-            movements.add(
-                ParsedStatementMovement(
-                    idUuid = effectiveUuid,
-                    fechaIso = fechaIso,
-                    descripcion = desc,
-                    montoClp = monto,
-                    tipoMovimiento = tipo,
-                    categoria = category,
-                    sourceLabel = "CSV CuadraCasa",
-                    sourceFileName = fileName
-                )
+            if (row.size < columns.minColumns) continue
+            parseSingleCuadraCasaRow(
+                row = row,
+                context = context,
+                movements = movements,
+                skipped = skipped
             )
         }
         return StatementParseResult(
             bankName = "CuadraCasa CSV",
             sourceKind = StatementSourceKind.CSV_CUADRACASA,
-            movements = movements
+            movements = movements,
+            skipped = skipped
         )
     }
+
+    private fun parseSingleCuadraCasaRow(
+        row: List<String>,
+        context: CuadraCasaCsvContext,
+        movements: MutableList<ParsedStatementMovement>,
+        skipped: MutableList<SkippedStatementLine>
+    ) {
+        val columns = context.columns
+        val fechaIso = parseFlexibleDate(row.cellAt(columns.dateCol)) ?: return
+        val desc = StatementCategorizer.cleanDescription(row.cellAt(columns.descCol))
+        val monto = parseAmountClp(row.cellAt(columns.montoCol))?.let(::abs) ?: return
+        if (monto <= 0L || desc.isBlank()) return
+
+        val parsedTipo = TipoMovimiento.fromSheetValue(row.cellAt(columns.tipoCol).trim())
+        if (parsedTipo == TipoMovimiento.TRANSFERENCIA) {
+            skipped.add(
+                SkippedStatementLine(
+                    fileName = context.fileName,
+                    detail = "$fechaIso · $desc ($monto)",
+                    reason = "Transferencia interna omitida"
+                )
+            )
+            return
+        }
+        val tipo = if (parsedTipo == TipoMovimiento.INGRESO) {
+            TipoMovimiento.INGRESO
+        } else {
+            TipoMovimiento.GASTO
+        }
+        val rawCat = row.cellAt(columns.catCol).trim()
+        val category = rawCat.ifBlank {
+            StatementCategorizer.categorize(
+                description = desc,
+                tipo = tipo,
+                availableExpenseCategories = context.expenseCategories,
+                availableIncomeCategories = context.incomeCategories
+            )
+        }
+        val uuid = row.cellAt(columns.uuidCol).trim().ifBlank {
+            StatementIdGenerator.nextDeterministicUuid(
+                "CSV_CC|$fechaIso|${tipo.sheetValue}|$monto|${desc.take(30)}",
+                context.seenSeeds
+            )
+        }
+        movements.add(
+            ParsedStatementMovement(
+                idUuid = uuid,
+                fechaIso = fechaIso,
+                descripcion = desc,
+                montoClp = monto,
+                tipoMovimiento = tipo,
+                categoria = category,
+                sourceLabel = "CSV CuadraCasa",
+                sourceFileName = context.fileName
+            )
+        )
+    }
+
+    private fun List<String>.cellAt(index: Int): String =
+        if (index >= 0) getOrNull(index).orEmpty() else ""
 
     private fun parseGenericBankCsv(
         fileName: String,
@@ -180,6 +290,8 @@ object CsvStatementParser : BankStatementParser {
                 )
         }?.also { usedCols.add(it) } ?: -1
         val montoCol = headers.indices.firstOrNull { i ->
+            i !in usedCols && ("monto clp" in headers[i] || "monto_clp" in headers[i])
+        } ?: headers.indices.firstOrNull { i ->
             i !in usedCols && (
                 "monto" in headers[i] || "importe" in headers[i] || "valor" in headers[i]
                 )

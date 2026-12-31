@@ -3,43 +3,15 @@ package cl.cuadracasa.app.ui.settings
 import android.content.ClipData
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -48,28 +20,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -81,13 +44,10 @@ import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.notifications.BankNotificationAccessHelper
-import cl.cuadracasa.app.domain.model.Integrante
-import cl.cuadracasa.app.domain.model.SupportedBank
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.SignOutConfirmDialog
 import cl.cuadracasa.app.ui.onboarding.DrivePickerResult
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
-import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -111,7 +71,6 @@ fun ConfiguracionScreen(
     val clipboard = LocalClipboard.current
     val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
-    val lifecycleOwner = LocalLifecycleOwner.current
     val appContext = context.applicationContext
     val isBankNotificationsAvailable by produceState(initialValue = false, key1 = appContext) {
         value = withContext(Dispatchers.IO) {
@@ -119,15 +78,7 @@ fun ConfiguracionScreen(
         }
     }
     var hasNotificationAccess by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(isBankNotificationsAvailable, appContext) {
-        hasNotificationAccess = if (isBankNotificationsAvailable) {
-            withContext(Dispatchers.IO) {
-                BankNotificationAccessHelper.isNotificationAccessEnabled(appContext)
-            }
-        } else {
-            false
-        }
-    }
+
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var editingMemberEmail by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingMemberEmail by rememberSaveable { mutableStateOf<String?>(null) }
@@ -135,18 +86,6 @@ fun ConfiguracionScreen(
     var showCreateHouseholdDialog by rememberSaveable { mutableStateOf(false) }
     var renamingHouseholdId by rememberSaveable { mutableStateOf<String?>(null) }
     var removingHouseholdId by rememberSaveable { mutableStateOf<String?>(null) }
-    val editingMember = editingMemberEmail?.let { email ->
-        uiState.integrantes.firstOrNull { it.email.equals(email, ignoreCase = true) }
-    }
-    val deletingMember = deletingMemberEmail?.let { email ->
-        uiState.integrantes.firstOrNull { it.email.equals(email, ignoreCase = true) }
-    }
-    val renamingHousehold = renamingHouseholdId?.let { id ->
-        uiState.savedHouseholds.firstOrNull { it.spreadsheetId == id }
-    }
-    val removingHousehold = removingHouseholdId?.let { id ->
-        uiState.savedHouseholds.firstOrNull { it.spreadsheetId == id }
-    }
     var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
     var showNotificationDisclosureDialog by rememberSaveable { mutableStateOf(false) }
     var showTabsCustomizationSheet by rememberSaveable { mutableStateOf(false) }
@@ -157,47 +96,37 @@ fun ConfiguracionScreen(
     val openNotifErrorMsg = stringResource(R.string.settings_open_notifications_error)
     val clipLabelLink = stringResource(R.string.settings_clip_label_link)
     val linkCopiedMsg = stringResource(R.string.settings_link_copied)
-    val savingConfigA11y = stringResource(R.string.settings_saving_config_a11y)
-    val savingMemberA11y = stringResource(R.string.expense_saving_member_a11y)
 
     val openPrivacyPolicy: () -> Unit = {
         runCatching {
             context.startActivity(
                 Intent(Intent.ACTION_VIEW, Constants.PRIVACY_POLICY_URL.toUri())
             )
-        }.onFailure {
-            onShowSnackbar(openPrivacyErrorMsg)
-        }
+        }.onFailure { onShowSnackbar(openPrivacyErrorMsg) }
     }
     val openNotificationAccessSettings: () -> Unit = {
         runCatching {
             context.startActivity(
                 BankNotificationAccessHelper.createNotificationAccessSettingsIntent()
             )
-        }.onFailure {
-            onShowSnackbar(openNotifErrorMsg)
+        }.onFailure { onShowSnackbar(openNotifErrorMsg) }
+    }
+    val copySpreadsheetLink: (String) -> Unit = { id ->
+        val url = ValidationUtils.canonicalSpreadsheetUrl(id)
+        coroutineScope.launch {
+            val copied = runCatching {
+                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(clipLabelLink, url)))
+            }.isSuccess
+            if (copied) onShowSnackbar(linkCopiedMsg)
         }
     }
 
-    if (isBankNotificationsAvailable) {
-        DisposableEffect(lifecycleOwner, appContext) {
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
-                    coroutineScope.launch {
-                        val nowEnabled = withContext(Dispatchers.IO) {
-                            BankNotificationAccessHelper.isNotificationAccessEnabled(appContext)
-                        }
-                        if (!hasNotificationAccess && nowEnabled) {
-                            viewModel.onNotificationsOptInEnabled()
-                        }
-                        hasNotificationAccess = nowEnabled
-                    }
-                }
-            }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-        }
-    }
+    NotificationAccessObserver(
+        isAvailable = isBankNotificationsAvailable,
+        hasAccess = hasNotificationAccess,
+        onAccessChanged = { hasNotificationAccess = it },
+        onOptInEnabled = viewModel::onNotificationsOptInEnabled
+    )
 
     LaunchedEffect(Unit) {
         viewModel.loadMembers(force = false)
@@ -208,6 +137,162 @@ fun ConfiguracionScreen(
         }
     }
 
+    MemberAndHouseholdDialogs(
+        uiState = uiState,
+        showAddDialog = showAddDialog,
+        editingMemberEmail = editingMemberEmail,
+        deletingMemberEmail = deletingMemberEmail,
+        showLinkHouseholdDialog = showLinkHouseholdDialog,
+        showCreateHouseholdDialog = showCreateHouseholdDialog,
+        renamingHouseholdId = renamingHouseholdId,
+        removingHouseholdId = removingHouseholdId,
+        onDismissAddDialog = { showAddDialog = false },
+        onDismissEditMember = { editingMemberEmail = null },
+        onDismissDeleteMember = { deletingMemberEmail = null },
+        onDismissLinkHousehold = { showLinkHouseholdDialog = false },
+        onDismissCreateHousehold = { showCreateHouseholdDialog = false },
+        onDismissRenameHousehold = { renamingHouseholdId = null },
+        onDismissRemoveHousehold = { removingHouseholdId = null },
+        onPickDriveSpreadsheet = onPickDriveSpreadsheet,
+        drivePickerResult = drivePickerResult,
+        onConsumeDrivePickerResult = onConsumeDrivePickerResult,
+        viewModel = viewModel
+    )
+
+    SettingsSheetsAndSystemDialogs(
+        uiState = uiState,
+        pendingCount = pendingCount,
+        showSignOutDialog = showSignOutDialog,
+        showTabsCustomizationSheet = showTabsCustomizationSheet,
+        showSectionsCustomizationSheet = showSectionsCustomizationSheet,
+        showNotificationDisclosureDialog = showNotificationDisclosureDialog,
+        resetConfirmationStep = resetConfirmationStep,
+        onDismissSignOut = { showSignOutDialog = false },
+        onConfirmSignOut = {
+            showSignOutDialog = false
+            onSignOut()
+        },
+        onDismissTabsSheet = { showTabsCustomizationSheet = false },
+        onDismissSectionsSheet = { showSectionsCustomizationSheet = false },
+        onDismissNotificationDisclosure = { showNotificationDisclosureDialog = false },
+        onOpenPrivacyPolicy = openPrivacyPolicy,
+        onOpenNotificationAccessSettings = openNotificationAccessSettings,
+        onResetStepChanged = { resetConfirmationStep = it },
+        onConfirmReset = {
+            resetConfirmationStep = 0
+            viewModel.resetAllData(onResetCompleted = onResetAllDataCompleted)
+        },
+        onArchiveCompleted = { haptics.performHapticFeedback(HapticFeedbackType.Confirm) },
+        viewModel = viewModel
+    )
+
+    PullToRefreshBox(
+        isRefreshing = uiState.isLoading,
+        onRefresh = { viewModel.loadMembers() },
+        modifier = Modifier.fillMaxSize()
+    ) {
+        ConfiguracionSettingsList(
+            uiState = uiState,
+            pendingCount = pendingCount,
+            spreadsheetId = spreadsheetId,
+            isBankNotificationsAvailable = isBankNotificationsAvailable,
+            hasNotificationAccess = hasNotificationAccess,
+            onRenameHousehold = { renamingHouseholdId = it },
+            onRemoveHousehold = { removingHouseholdId = it },
+            onLinkHouseholdClick = { showLinkHouseholdDialog = true },
+            onCreateHouseholdClick = { showCreateHouseholdDialog = true },
+            onCustomizeTabsClick = { showTabsCustomizationSheet = true },
+            onCustomizeSectionsClick = { showSectionsCustomizationSheet = true },
+            onManageOrEnableNotifClick = {
+                if (hasNotificationAccess) {
+                    openNotificationAccessSettings()
+                } else {
+                    showNotificationDisclosureDialog = true
+                }
+            },
+            onEditMember = { editingMemberEmail = it },
+            onDeleteMember = { deletingMemberEmail = it },
+            onAddMemberClick = { showAddDialog = true },
+            onOpenSpreadsheet = onOpenSpreadsheet,
+            onCopyLink = copySpreadsheetLink,
+            onOpenPrivacyPolicy = openPrivacyPolicy,
+            onSignOutClick = { showSignOutDialog = true },
+            onResetClick = { resetConfirmationStep = 1 },
+            viewModel = viewModel
+        )
+    }
+}
+
+@Composable
+private fun NotificationAccessObserver(
+    isAvailable: Boolean,
+    hasAccess: Boolean,
+    onAccessChanged: (Boolean) -> Unit,
+    onOptInEnabled: () -> Unit
+) {
+    val context = LocalContext.current
+    val appContext = context.applicationContext
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
+    val currentHasAccess by rememberUpdatedState(hasAccess)
+    val currentOnAccessChanged by rememberUpdatedState(onAccessChanged)
+    val currentOnOptInEnabled by rememberUpdatedState(onOptInEnabled)
+
+    LaunchedEffect(isAvailable, appContext) {
+        currentOnAccessChanged(
+            if (isAvailable) {
+                withContext(Dispatchers.IO) {
+                    BankNotificationAccessHelper.isNotificationAccessEnabled(appContext)
+                }
+            } else {
+                false
+            }
+        )
+    }
+
+    if (isAvailable) {
+        DisposableEffect(lifecycleOwner, appContext) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    coroutineScope.launch {
+                        val nowEnabled = withContext(Dispatchers.IO) {
+                            BankNotificationAccessHelper.isNotificationAccessEnabled(appContext)
+                        }
+                        if (!currentHasAccess && nowEnabled) {
+                            currentOnOptInEnabled()
+                        }
+                        currentOnAccessChanged(nowEnabled)
+                    }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+    }
+}
+
+@Composable
+private fun MemberAndHouseholdDialogs(
+    uiState: ConfiguracionUiState,
+    showAddDialog: Boolean,
+    editingMemberEmail: String?,
+    deletingMemberEmail: String?,
+    showLinkHouseholdDialog: Boolean,
+    showCreateHouseholdDialog: Boolean,
+    renamingHouseholdId: String?,
+    removingHouseholdId: String?,
+    onDismissAddDialog: () -> Unit,
+    onDismissEditMember: () -> Unit,
+    onDismissDeleteMember: () -> Unit,
+    onDismissLinkHousehold: () -> Unit,
+    onDismissCreateHousehold: () -> Unit,
+    onDismissRenameHousehold: () -> Unit,
+    onDismissRemoveHousehold: () -> Unit,
+    onPickDriveSpreadsheet: (preselectedFileId: String?) -> Long?,
+    drivePickerResult: DrivePickerResult?,
+    onConsumeDrivePickerResult: (Long) -> Unit,
+    viewModel: ConfiguracionViewModel
+) {
     if (showAddDialog) {
         MemberEditorDialog(
             title = stringResource(R.string.settings_add_member),
@@ -215,151 +300,120 @@ fun ConfiguracionScreen(
             initialEmail = "",
             existingEmails = uiState.integrantes.map { it.email },
             isEditing = false,
-            onDismiss = { showAddDialog = false },
+            onDismiss = onDismissAddDialog,
             onConfirm = { nombre, email ->
-                viewModel.addMember(
-                    email = email,
-                    nombre = nombre
-                )
-                showAddDialog = false
+                viewModel.addMember(email = email, nombre = nombre)
+                onDismissAddDialog()
             }
         )
     }
 
-    editingMember?.let { member ->
-        MemberEditorDialog(
-            title = stringResource(R.string.settings_edit_member),
-            initialName = member.nombre,
-            initialEmail = member.email,
-            existingEmails = uiState.integrantes
-                .filterNot { it.email.equals(member.email, ignoreCase = true) }
-                .map { it.email },
-            isEditing = true,
-            onDismiss = { editingMemberEmail = null },
-            onConfirm = { newNombre, newEmail ->
-                viewModel.updateMember(
-                    originalEmail = member.email,
-                    newEmail = newEmail,
-                    newNombre = newNombre
-                )
-                editingMemberEmail = null
-            }
-        )
-    }
+    uiState.integrantes.firstOrNull { it.email.equals(editingMemberEmail, ignoreCase = true) }
+        ?.let { member ->
+            MemberEditorDialog(
+                title = stringResource(R.string.settings_edit_member),
+                initialName = member.nombre,
+                initialEmail = member.email,
+                existingEmails = uiState.integrantes
+                    .filterNot { it.email.equals(member.email, ignoreCase = true) }
+                    .map { it.email },
+                isEditing = true,
+                onDismiss = onDismissEditMember,
+                onConfirm = { newNombre, newEmail ->
+                    viewModel.updateMember(
+                        originalEmail = member.email,
+                        newEmail = newEmail,
+                        newNombre = newNombre
+                    )
+                    onDismissEditMember()
+                }
+            )
+        }
 
-    deletingMember?.let { member ->
-        AlertDialog(
-            onDismissRequest = { deletingMemberEmail = null },
-            title = { Text(stringResource(R.string.settings_delete_member_title)) },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        stringResource(
-                            R.string.settings_delete_member_message,
-                            member.displayName,
-                            member.email
-                        )
-                    )
+    uiState.integrantes.firstOrNull { it.email.equals(deletingMemberEmail, ignoreCase = true) }
+        ?.let { member ->
+            DeleteMemberConfirmDialog(
+                member = member,
+                onDismiss = onDismissDeleteMember,
+                onConfirm = {
+                    viewModel.removeMember(member.email)
+                    onDismissDeleteMember()
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.removeMember(member.email)
-                        deletingMemberEmail = null
-                    }
-                ) {
-                    Text(
-                        stringResource(R.string.common_delete),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingMemberEmail = null }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
-        )
-    }
+            )
+        }
 
     if (showLinkHouseholdDialog) {
         LinkHouseholdDialog(
-            onDismiss = { showLinkHouseholdDialog = false },
+            onDismiss = onDismissLinkHousehold,
             onPickDriveSpreadsheet = onPickDriveSpreadsheet,
             drivePickerResult = drivePickerResult,
             onConsumeDrivePickerResult = onConsumeDrivePickerResult,
             onConfirm = { nombre, pickedSpreadsheetId ->
-                showLinkHouseholdDialog = false
-                viewModel.linkNewHousehold(
-                    name = nombre,
-                    spreadsheetId = pickedSpreadsheetId
-                )
+                onDismissLinkHousehold()
+                viewModel.linkNewHousehold(name = nombre, spreadsheetId = pickedSpreadsheetId)
             }
         )
     }
 
     if (showCreateHouseholdDialog) {
         CreateHouseholdDialog(
-            onDismiss = { showCreateHouseholdDialog = false },
+            onDismiss = onDismissCreateHousehold,
             onConfirm = { nombre ->
-                showCreateHouseholdDialog = false
+                onDismissCreateHousehold()
                 viewModel.createNewHousehold(name = nombre)
             }
         )
     }
 
-    renamingHousehold?.let { house ->
+    uiState.savedHouseholds.firstOrNull { it.spreadsheetId == renamingHouseholdId }?.let { house ->
         RenameHouseholdDialog(
             initialName = house.nombre,
-            onDismiss = { renamingHouseholdId = null },
+            onDismiss = onDismissRenameHousehold,
             onConfirm = { newName ->
                 viewModel.renameHousehold(house.spreadsheetId, newName)
-                renamingHouseholdId = null
+                onDismissRenameHousehold()
             }
         )
     }
 
-    removingHousehold?.let { house ->
-        AlertDialog(
-            onDismissRequest = { removingHouseholdId = null },
-            title = { Text(stringResource(R.string.settings_remove_household_title)) },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        stringResource(R.string.settings_remove_household_message, house.nombre)
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.removeSavedHousehold(house.spreadsheetId)
-                        removingHouseholdId = null
-                    }
-                ) {
-                    Text(
-                        stringResource(R.string.settings_remove_action),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { removingHouseholdId = null }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
+    uiState.savedHouseholds.firstOrNull { it.spreadsheetId == removingHouseholdId }?.let { house ->
+        RemoveHouseholdConfirmDialog(
+            householdName = house.nombre,
+            onDismiss = onDismissRemoveHousehold,
+            onConfirm = {
+                viewModel.removeSavedHousehold(house.spreadsheetId)
+                onDismissRemoveHousehold()
             }
         )
     }
+}
 
+@Composable
+private fun SettingsSheetsAndSystemDialogs(
+    uiState: ConfiguracionUiState,
+    pendingCount: Int,
+    showSignOutDialog: Boolean,
+    showTabsCustomizationSheet: Boolean,
+    showSectionsCustomizationSheet: Boolean,
+    showNotificationDisclosureDialog: Boolean,
+    resetConfirmationStep: Int,
+    onDismissSignOut: () -> Unit,
+    onConfirmSignOut: () -> Unit,
+    onDismissTabsSheet: () -> Unit,
+    onDismissSectionsSheet: () -> Unit,
+    onDismissNotificationDisclosure: () -> Unit,
+    onOpenPrivacyPolicy: () -> Unit,
+    onOpenNotificationAccessSettings: () -> Unit,
+    onResetStepChanged: (Int) -> Unit,
+    onConfirmReset: () -> Unit,
+    onArchiveCompleted: () -> Unit,
+    viewModel: ConfiguracionViewModel
+) {
     if (showSignOutDialog) {
         SignOutConfirmDialog(
             pendingCount = pendingCount,
-            onDismiss = { showSignOutDialog = false },
-            onConfirm = {
-                showSignOutDialog = false
-                onSignOut()
-            }
+            onDismiss = onDismissSignOut,
+            onConfirm = onConfirmSignOut
         )
     }
 
@@ -369,7 +423,7 @@ fun ConfiguracionScreen(
             onStartTabSelected = viewModel::onStartTabSelected,
             onToggleTabInBar = viewModel::onToggleTabInBar,
             onMoveTab = viewModel::onMoveTab,
-            onDismiss = { showTabsCustomizationSheet = false }
+            onDismiss = onDismissTabsSheet
         )
     }
 
@@ -384,7 +438,7 @@ fun ConfiguracionScreen(
             onTogglePresupuesto = viewModel::onTogglePresupuestoSection,
             onMoveBalancePersonal = viewModel::onMoveBalancePersonalSection,
             onToggleBalancePersonal = viewModel::onToggleBalancePersonalSection,
-            onDismiss = { showSectionsCustomizationSheet = false }
+            onDismiss = onDismissSectionsSheet
         )
     }
 
@@ -393,9 +447,7 @@ fun ConfiguracionScreen(
             state = uiState.archiveState,
             onSelectCutoffYear = viewModel::onSelectArchiveCutoffYear,
             onConfirmArchive = {
-                viewModel.confirmArchiveHistory(
-                    onCompleted = { haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
-                )
+                viewModel.confirmArchiveHistory(onCompleted = onArchiveCompleted)
             },
             onRetryAnalyze = viewModel::openArchiveHistory,
             onDismiss = viewModel::dismissArchiveHistory
@@ -403,782 +455,189 @@ fun ConfiguracionScreen(
     }
 
     if (showNotificationDisclosureDialog) {
-        val supportedBankNames = remember {
-            SupportedBank.entries.joinToString(", ") { it.displayName }
-        }
-        AlertDialog(
-            onDismissRequest = { showNotificationDisclosureDialog = false },
-            title = { Text(stringResource(R.string.settings_notif_disclosure_title)) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_notif_disclosure_bullet_local),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        text = stringResource(
-                            R.string.settings_notif_disclosure_bullet_banks,
-                            supportedBankNames
-                        ),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_notif_disclosure_bullet_off),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_notif_disclosure_retention),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    TextButton(
-                        onClick = openPrivacyPolicy,
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Text(stringResource(R.string.settings_notif_disclosure_privacy))
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showNotificationDisclosureDialog = false
-                        openNotificationAccessSettings()
-                    },
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(stringResource(R.string.settings_notif_disclosure_continue))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showNotificationDisclosureDialog = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(stringResource(R.string.settings_notif_disclosure_later))
-                }
+        NotificationDisclosureDialog(
+            onOpenPrivacyPolicy = onOpenPrivacyPolicy,
+            onDismiss = onDismissNotificationDisclosure,
+            onContinue = {
+                onDismissNotificationDisclosure()
+                onOpenNotificationAccessSettings()
             }
         )
     }
 
-    if (resetConfirmationStep == 1) {
-        AlertDialog(
-            onDismissRequest = { resetConfirmationStep = 0 },
-            title = { Text(stringResource(R.string.settings_reset_step1_title)) },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(stringResource(R.string.settings_reset_step1_message))
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { resetConfirmationStep = 2 }) {
-                    Text(
-                        stringResource(R.string.settings_reset_continue),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { resetConfirmationStep = 0 }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
+    if (resetConfirmationStep > 0) {
+        ResetAllDataConfirmDialog(
+            step = resetConfirmationStep,
+            onAdvanceToStep2 = { onResetStepChanged(2) },
+            onConfirmReset = onConfirmReset,
+            onDismiss = { onResetStepChanged(0) }
         )
-    }
-
-    if (resetConfirmationStep == 2) {
-        AlertDialog(
-            onDismissRequest = { resetConfirmationStep = 0 },
-            title = { Text(stringResource(R.string.settings_reset_step2_title)) },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(stringResource(R.string.settings_reset_step2_message))
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        resetConfirmationStep = 0
-                        viewModel.resetAllData(onResetCompleted = onResetAllDataCompleted)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) {
-                    Text(stringResource(R.string.settings_reset_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { resetConfirmationStep = 0 }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
-        )
-    }
-
-    PullToRefreshBox(
-        isRefreshing = uiState.isLoading,
-        onRefresh = { viewModel.loadMembers() },
-        modifier = Modifier.fillMaxSize()
-    ) {
-        AdaptiveContentContainer(maxWidth = 840.dp) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Sección 0: Casas y origen de datos (Google Sheets)
-                item(key = "settings_households", contentType = "settings_card") {
-                    HouseholdSourcesCard(
-                        households = uiState.savedHouseholds,
-                        activeSpreadsheetId = uiState.activeSpreadsheetId
-                            .ifBlank { spreadsheetId.orEmpty() },
-                        pendingCount = pendingCount,
-                        isBusy = uiState.isSaving,
-                        onSelectHousehold = viewModel::switchHousehold,
-                        onRenameHousehold = { renamingHouseholdId = it.spreadsheetId },
-                        onRemoveHousehold = { removingHouseholdId = it.spreadsheetId },
-                        onLinkHouseholdClick = { showLinkHouseholdDialog = true },
-                        onCreateHouseholdClick = { showCreateHouseholdDialog = true }
-                    )
-                }
-
-                // Sección 1: Apariencia y Tema (brillo + catálogo de 10 paletas)
-                item(key = "settings_appearance", contentType = "settings_card") {
-                    AppearanceAndThemeCard(
-                        themeMode = uiState.themeMode,
-                        selectedTheme = uiState.appTheme,
-                        onThemeModeSelected = viewModel::onThemeModeSelected,
-                        onThemeSelected = viewModel::onAppThemeSelected
-                    )
-                }
-
-                // Sección 1a: Personalización de pestañas, pantalla inicial y orden de bloques
-                item(key = "settings_layout", contentType = "settings_card") {
-                    LayoutCustomizationCard(
-                        layoutConfig = uiState.layoutConfig,
-                        onCustomizeTabsClick = { showTabsCustomizationSheet = true },
-                        onCustomizeSectionsClick = { showSectionsCustomizationSheet = true },
-                        onResetClick = viewModel::onResetLayoutConfig
-                    )
-                }
-
-                // Sección 1b: Detección local de compras bancarias (visible solo si el servicio
-                // está declarado en AndroidManifest.xml)
-                if (isBankNotificationsAvailable) {
-                    item(key = "settings_bank_notifications", contentType = "settings_card") {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                            ),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.bank_notification_listener_label
-                                    ),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.semantics { heading() }
-                                )
-                                Text(
-                                    text = stringResource(R.string.settings_bank_notif_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                val stackNotifStatus = LocalDensity.current.fontScale >= 1.35f
-                                val notifStatusText = if (hasNotificationAccess) {
-                                    stringResource(R.string.settings_bank_notif_status_active)
-                                } else {
-                                    stringResource(R.string.settings_bank_notif_status_disabled)
-                                }
-                                val notifStatusColor = if (hasNotificationAccess) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                                if (stackNotifStatus) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(
-                                                R.string.settings_bank_notif_permission_label
-                                            ),
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                        Text(
-                                            text = notifStatusText,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = notifStatusColor
-                                        )
-                                    }
-                                } else {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(
-                                                R.string.settings_bank_notif_permission_label
-                                            ),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = notifStatusText,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = notifStatusColor,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        if (hasNotificationAccess) {
-                                            openNotificationAccessSettings()
-                                        } else {
-                                            showNotificationDisclosureDialog = true
-                                        }
-                                    },
-                                    shape = MaterialTheme.shapes.medium,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Notifications,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.size(8.dp))
-                                    Text(
-                                        text = if (hasNotificationAccess) {
-                                            stringResource(R.string.settings_bank_notif_manage)
-                                        } else {
-                                            stringResource(R.string.settings_bank_notif_enable)
-                                        },
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                                HorizontalDivider()
-                                Text(
-                                    text = stringResource(
-                                        R.string.settings_bank_notif_banks_label
-                                    ),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    SupportedBank.entries.forEach { bank ->
-                                        val selected = bank.id in uiState.enabledBankIds
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = {
-                                                viewModel.onBankNotificationToggled(bank.id)
-                                            },
-                                            leadingIcon = if (selected) {
-                                                {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            } else {
-                                                null
-                                            },
-                                            label = { Text(bank.displayName) }
-                                        )
-                                    }
-                                }
-                                if (uiState.enabledBankIds.isNotEmpty() &&
-                                    !hasNotificationAccess
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.settings_bank_notif_hint_permission
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                } else if (hasNotificationAccess &&
-                                    uiState.enabledBankIds.isEmpty()
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.settings_bank_notif_hint_banks
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Sección 2: Integrantes del hogar (agrupados en una sola superficie tonal)
-                item(key = "settings_members_header", contentType = "settings_header") {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = stringResource(R.string.settings_members_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.settings_members_count,
-                                uiState.integrantes.size,
-                                Constants.MAX_HOUSEHOLD_MEMBERS
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                if (uiState.isSaving) {
-                    item(key = "settings_saving_progress", contentType = "settings_progress") {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .semantics {
-                                    contentDescription = savingConfigA11y
-                                }
-                        )
-                    }
-                }
-
-                uiState.errorMessage?.let { error ->
-                    item(key = "settings_error_banner", contentType = "settings_error") {
-                        ErrorBannerCard(message = error)
-                    }
-                }
-
-                if (uiState.integrantes.isEmpty() && !uiState.isLoading) {
-                    item(key = "settings_members_empty", contentType = "settings_empty") {
-                        Text(
-                            text = stringResource(R.string.settings_members_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else if (uiState.integrantes.isNotEmpty()) {
-                    item(key = "settings_members_card", contentType = "settings_card") {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                            ),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                uiState.integrantes.forEachIndexed { index, member ->
-                                    if (index > 0) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(horizontal = 14.dp),
-                                            color = MaterialTheme.colorScheme.outlineVariant
-                                        )
-                                    }
-                                    val isCurrentUser = member.email.equals(
-                                        uiState.currentUserEmail,
-                                        ignoreCase = true
-                                    )
-                                    MemberRow(
-                                        member = member,
-                                        isCurrentUser = isCurrentUser,
-                                        canDelete = uiState.canRemoveMembers,
-                                        enabled = !uiState.isSaving,
-                                        onEditClick = { editingMemberEmail = member.email },
-                                        onDeleteClick = { deletingMemberEmail = member.email }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item(key = "settings_add_member_button", contentType = "settings_action") {
-                    Button(
-                        onClick = { showAddDialog = true },
-                        enabled = uiState.canAddMoreMembers &&
-                            !uiState.isLoading &&
-                            !uiState.isSaving,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                    ) {
-                        if (uiState.isSaving) {
-                            CircularProgressIndicator(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .semantics {
-                                        contentDescription = savingMemberA11y
-                                    },
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = CuadraCasaIcons.PersonAdd,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text(
-                                if (uiState.canAddMoreMembers) {
-                                    stringResource(R.string.settings_add_member)
-                                } else {
-                                    stringResource(
-                                        R.string.settings_members_limit_reached,
-                                        Constants.MAX_HOUSEHOLD_MEMBERS
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // Sección 3: Cuenta y cierre de sesión
-                item(key = "settings_account_card", contentType = "settings_card") {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.settings_account_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.semantics { heading() }
-                            )
-                            if (uiState.currentUserEmail.isNotBlank()) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.settings_active_session,
-                                        uiState.currentUserEmail
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (!spreadsheetId.isNullOrBlank()) {
-                                val stackSheetButtons = LocalDensity.current.fontScale >= 1.35f
-                                val openSheetsBtn: @Composable (Modifier) -> Unit = { mod ->
-                                    OutlinedButton(
-                                        onClick = { onOpenSpreadsheet(spreadsheetId) },
-                                        shape = MaterialTheme.shapes.medium,
-                                        contentPadding = PaddingValues(
-                                            horizontal = 10.dp,
-                                            vertical = 8.dp
-                                        ),
-                                        modifier = mod.heightIn(min = 48.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = CuadraCasaIcons.OpenInNew,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.size(6.dp))
-                                        Text(
-                                            text = stringResource(
-                                                R.string.settings_open_sheets_short
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                val copyLinkBtn: @Composable (Modifier) -> Unit = { mod ->
-                                    OutlinedButton(
-                                        onClick = {
-                                            val url = ValidationUtils.canonicalSpreadsheetUrl(
-                                                spreadsheetId
-                                            )
-                                            coroutineScope.launch {
-                                                val copied = runCatching {
-                                                    clipboard.setClipEntry(
-                                                        ClipEntry(
-                                                            ClipData.newPlainText(
-                                                                clipLabelLink,
-                                                                url
-                                                            )
-                                                        )
-                                                    )
-                                                }.isSuccess
-                                                if (copied) {
-                                                    onShowSnackbar(linkCopiedMsg)
-                                                }
-                                            }
-                                        },
-                                        shape = MaterialTheme.shapes.medium,
-                                        contentPadding = PaddingValues(
-                                            horizontal = 10.dp,
-                                            vertical = 8.dp
-                                        ),
-                                        modifier = mod.heightIn(min = 48.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = CuadraCasaIcons.ContentCopy,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.size(6.dp))
-                                        Text(
-                                            text = stringResource(R.string.settings_copy_link),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                if (stackSheetButtons) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        openSheetsBtn(Modifier.fillMaxWidth())
-                                        copyLinkBtn(Modifier.fillMaxWidth())
-                                    }
-                                } else {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        openSheetsBtn(Modifier.weight(1f))
-                                        copyLinkBtn(Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clip(MaterialTheme.shapes.small)
-                                    .toggleable(
-                                        value = uiState.analyticsEnabled,
-                                        role = Role.Switch,
-                                        onValueChange = viewModel::onAnalyticsEnabledChanged
-                                    )
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.settings_analytics_title),
-                                        style = MaterialTheme.typography.bodyLarge
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.settings_analytics_subtitle),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Switch(
-                                    checked = uiState.analyticsEnabled,
-                                    onCheckedChange = null,
-                                    modifier = Modifier.clearAndSetSemantics {}
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = openPrivacyPolicy,
-                                shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = CuadraCasaIcons.OpenInNew,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.size(8.dp))
-                                Text(stringResource(R.string.onboarding_login_privacy_policy))
-                            }
-                            OutlinedButton(
-                                onClick = { showSignOutDialog = true },
-                                enabled = !uiState.isSaving,
-                                shape = MaterialTheme.shapes.medium,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.size(8.dp))
-                                Text(stringResource(R.string.common_sign_out))
-                            }
-                        }
-                    }
-                }
-
-                // Mantenimiento e historial (solo con planilla vinculada)
-                if (!spreadsheetId.isNullOrBlank()) {
-                    item(
-                        key = "archive_maintenance",
-                        contentType = "archive_maintenance"
-                    ) {
-                        ArchiveMaintenanceCard(
-                            hasSpreadsheet = true,
-                            pendingCount = pendingCount,
-                            isBusy = uiState.isLoading ||
-                                uiState.isSaving ||
-                                uiState.archiveState.isAnalyzing ||
-                                uiState.archiveState.isArchiving,
-                            onOpenArchive = viewModel::openArchiveHistory
-                        )
-                    }
-                }
-
-                // Sección 4: Borrar todos los datos y partir de 0
-                item(key = "settings_reset_card", contentType = "settings_danger_card") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer
-                        ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.settings_reset_card_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.semantics { heading() }
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_reset_card_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Button(
-                                onClick = { resetConfirmationStep = 1 },
-                                enabled = !uiState.isLoading && !uiState.isSaving,
-                                shape = MaterialTheme.shapes.medium,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = CuadraCasaIcons.DeleteForever,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.size(8.dp))
-                                Text(stringResource(R.string.settings_reset_card_button))
-                            }
-                        }
-                    }
-                }
-
-                item(key = "settings_bottom_spacer", contentType = "spacer") {
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-            }
-        }
     }
 }
 
 @Composable
-private fun MemberRow(
-    member: Integrante,
-    isCurrentUser: Boolean,
-    canDelete: Boolean,
-    enabled: Boolean,
-    onEditClick: () -> Unit,
-    onDeleteClick: () -> Unit
+private fun ConfiguracionSettingsList(
+    uiState: ConfiguracionUiState,
+    pendingCount: Int,
+    spreadsheetId: String?,
+    isBankNotificationsAvailable: Boolean,
+    hasNotificationAccess: Boolean,
+    onRenameHousehold: (String) -> Unit,
+    onRemoveHousehold: (String) -> Unit,
+    onLinkHouseholdClick: () -> Unit,
+    onCreateHouseholdClick: () -> Unit,
+    onCustomizeTabsClick: () -> Unit,
+    onCustomizeSectionsClick: () -> Unit,
+    onManageOrEnableNotifClick: () -> Unit,
+    onEditMember: (String) -> Unit,
+    onDeleteMember: (String) -> Unit,
+    onAddMemberClick: () -> Unit,
+    onOpenSpreadsheet: (String) -> Unit,
+    onCopyLink: (String) -> Unit,
+    onOpenPrivacyPolicy: () -> Unit,
+    onSignOutClick: () -> Unit,
+    onResetClick: () -> Unit,
+    viewModel: ConfiguracionViewModel
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+    val savingConfigA11y = stringResource(R.string.settings_saving_config_a11y)
+
+    AdaptiveContentContainer(maxWidth = 840.dp) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = if (isCurrentUser) {
-                    stringResource(R.string.settings_member_you, member.displayName)
-                } else {
-                    member.displayName
-                },
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = member.email,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        IconButton(onClick = onEditClick, enabled = enabled) {
-            Icon(
-                imageVector = Icons.Default.Edit,
-                contentDescription = stringResource(
-                    R.string.movimiento_card_action_edit,
-                    member.displayName
+            item(key = "settings_households", contentType = "settings_card") {
+                HouseholdSourcesCard(
+                    households = uiState.savedHouseholds,
+                    activeSpreadsheetId = uiState.activeSpreadsheetId
+                        .ifBlank { spreadsheetId.orEmpty() },
+                    pendingCount = pendingCount,
+                    isBusy = uiState.isSaving,
+                    onSelectHousehold = viewModel::switchHousehold,
+                    onRenameHousehold = { onRenameHousehold(it.spreadsheetId) },
+                    onRemoveHousehold = { onRemoveHousehold(it.spreadsheetId) },
+                    onLinkHouseholdClick = onLinkHouseholdClick,
+                    onCreateHouseholdClick = onCreateHouseholdClick
                 )
-            )
-        }
-        if (canDelete) {
-            IconButton(onClick = onDeleteClick, enabled = enabled) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = stringResource(
-                        R.string.movimiento_card_action_delete,
-                        member.displayName
-                    ),
-                    tint = MaterialTheme.colorScheme.error
+            }
+
+            item(key = "settings_appearance", contentType = "settings_card") {
+                AppearanceAndThemeCard(
+                    themeMode = uiState.themeMode,
+                    selectedTheme = uiState.appTheme,
+                    onThemeModeSelected = viewModel::onThemeModeSelected,
+                    onThemeSelected = viewModel::onAppThemeSelected
                 )
+            }
+
+            item(key = "settings_layout", contentType = "settings_card") {
+                LayoutCustomizationCard(
+                    layoutConfig = uiState.layoutConfig,
+                    onCustomizeTabsClick = onCustomizeTabsClick,
+                    onCustomizeSectionsClick = onCustomizeSectionsClick,
+                    onResetClick = viewModel::onResetLayoutConfig
+                )
+            }
+
+            if (isBankNotificationsAvailable) {
+                item(key = "settings_bank_notifications", contentType = "settings_card") {
+                    BankNotificationsSettingsCard(
+                        hasNotificationAccess = hasNotificationAccess,
+                        enabledBankIds = uiState.enabledBankIds,
+                        onManageOrEnableClick = onManageOrEnableNotifClick,
+                        onBankToggled = viewModel::onBankNotificationToggled
+                    )
+                }
+            }
+
+            item(key = "settings_members_header", contentType = "settings_header") {
+                HouseholdMembersHeader(memberCount = uiState.integrantes.size)
+            }
+
+            if (uiState.isSaving) {
+                item(key = "settings_saving_progress", contentType = "settings_progress") {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = savingConfigA11y }
+                    )
+                }
+            }
+
+            uiState.errorMessage?.let { error ->
+                item(key = "settings_error_banner", contentType = "settings_error") {
+                    ErrorBannerCard(message = error)
+                }
+            }
+
+            if (uiState.integrantes.isEmpty() && !uiState.isLoading) {
+                item(key = "settings_members_empty", contentType = "settings_empty") {
+                    Text(
+                        text = stringResource(R.string.settings_members_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else if (uiState.integrantes.isNotEmpty()) {
+                item(key = "settings_members_card", contentType = "settings_card") {
+                    HouseholdMembersListCard(
+                        integrantes = uiState.integrantes,
+                        currentUserEmail = uiState.currentUserEmail,
+                        canRemoveMembers = uiState.canRemoveMembers,
+                        isSaving = uiState.isSaving,
+                        onEditMember = onEditMember,
+                        onDeleteMember = onDeleteMember
+                    )
+                }
+            }
+
+            item(key = "settings_add_member_button", contentType = "settings_action") {
+                AddMemberActionButton(
+                    canAddMoreMembers = uiState.canAddMoreMembers,
+                    isLoading = uiState.isLoading,
+                    isSaving = uiState.isSaving,
+                    onAddClick = onAddMemberClick
+                )
+            }
+
+            item(key = "settings_account_card", contentType = "settings_card") {
+                AccountAndPrivacyCard(
+                    currentUserEmail = uiState.currentUserEmail,
+                    spreadsheetId = spreadsheetId,
+                    analyticsEnabled = uiState.analyticsEnabled,
+                    isSaving = uiState.isSaving,
+                    onOpenSpreadsheet = onOpenSpreadsheet,
+                    onCopyLink = onCopyLink,
+                    onAnalyticsEnabledChanged = viewModel::onAnalyticsEnabledChanged,
+                    onOpenPrivacyPolicy = onOpenPrivacyPolicy,
+                    onSignOutClick = onSignOutClick
+                )
+            }
+
+            if (!spreadsheetId.isNullOrBlank()) {
+                item(key = "archive_maintenance", contentType = "archive_maintenance") {
+                    ArchiveMaintenanceCard(
+                        hasSpreadsheet = true,
+                        pendingCount = pendingCount,
+                        isBusy = uiState.isLoading ||
+                            uiState.isSaving ||
+                            uiState.archiveState.isAnalyzing ||
+                            uiState.archiveState.isArchiving,
+                        onOpenArchive = viewModel::openArchiveHistory
+                    )
+                }
+            }
+
+            item(key = "settings_reset_card", contentType = "settings_danger_card") {
+                DangerResetDataCard(
+                    enabled = !uiState.isLoading && !uiState.isSaving,
+                    onResetClick = onResetClick
+                )
+            }
+
+            item(key = "settings_bottom_spacer", contentType = "spacer") {
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }

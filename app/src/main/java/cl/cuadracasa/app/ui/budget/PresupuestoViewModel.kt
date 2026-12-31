@@ -260,7 +260,12 @@ class PresupuestoViewModel @Inject constructor(
         _uiState.update { it.copy(showCopyPreviousMonthDialog = false, isLoading = true) }
         viewModelScope.launchWithReauthRetry(
             reauthCoordinator = reauthCoordinator,
-            onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } }
+            onBeforeRetryOrExpire = { _uiState.update { it.copy(isLoading = false) } },
+            onAuthExpired = {
+                _snackbarMessages.trySend(
+                    "Sesión expirada. Reautoriza para copiar los montos del mes anterior."
+                )
+            }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
             if (spreadsheetId == null) {
@@ -386,7 +391,12 @@ class PresupuestoViewModel @Inject constructor(
         _uiState.update { it.copy(conflictState = null, isSavingRow = rowNumber) }
         viewModelScope.launchWithReauthRetry(
             reauthCoordinator = reauthCoordinator,
-            onBeforeRetryOrExpire = { _uiState.update { it.copy(isSavingRow = null) } }
+            onBeforeRetryOrExpire = { _uiState.update { it.copy(isSavingRow = null) } },
+            onAuthExpired = {
+                _snackbarMessages.trySend(
+                    "Sesión expirada. Reautoriza para recargar la fila del presupuesto."
+                )
+            }
         ) {
             val spreadsheetId = preferencesRepository.getSpreadsheetId()
             if (spreadsheetId == null) {
@@ -402,13 +412,22 @@ class PresupuestoViewModel @Inject constructor(
                     _snackbarMessages.trySend("Presupuesto recargado desde el servidor.")
                     return@launchWithReauthRetry
                 }
+                val refreshedItem = requireNotNull(refreshed)
+                val targetMonth = conflict.item.mesReferencia
                 _uiState.update { state ->
-                    val updatedItems = state.items.map {
-                        if (it.rowNumber == rowNumber) requireNotNull(refreshed) else it
+                    val monthList = state.itemsByMonth[targetMonth].orEmpty().ifEmpty {
+                        if (state.selectedMonth == targetMonth) state.items else emptyList()
+                    }
+                    val updatedMonthItems = monthList.map {
+                        if (it.rowNumber == rowNumber) refreshedItem else it
                     }
                     state.copy(
-                        items = updatedItems,
-                        itemsByMonth = state.itemsByMonth + (state.selectedMonth to updatedItems),
+                        items = if (state.selectedMonth == targetMonth) {
+                            updatedMonthItems
+                        } else {
+                            state.items
+                        },
+                        itemsByMonth = state.itemsByMonth + (targetMonth to updatedMonthItems),
                         isSavingRow = null
                     )
                 }
@@ -498,13 +517,22 @@ class PresupuestoViewModel @Inject constructor(
                 dataVersion = sheetsRepository.dataVersion
             )
             if (matchesTargetRow(refreshed, target)) {
+                val refreshedItem = requireNotNull(refreshed)
+                val targetMonth = target.mesReferencia
                 _uiState.update { state ->
-                    val updatedItems = state.items.map {
-                        if (it.rowNumber == rowNumber) requireNotNull(refreshed) else it
+                    val monthList = state.itemsByMonth[targetMonth].orEmpty().ifEmpty {
+                        if (state.selectedMonth == targetMonth) state.items else emptyList()
+                    }
+                    val updatedMonthItems = monthList.map {
+                        if (it.rowNumber == rowNumber) refreshedItem else it
                     }
                     state.copy(
-                        items = updatedItems,
-                        itemsByMonth = state.itemsByMonth + (state.selectedMonth to updatedItems),
+                        items = if (state.selectedMonth == targetMonth) {
+                            updatedMonthItems
+                        } else {
+                            state.items
+                        },
+                        itemsByMonth = state.itemsByMonth + (targetMonth to updatedMonthItems),
                         isSavingRow = null
                     )
                 }

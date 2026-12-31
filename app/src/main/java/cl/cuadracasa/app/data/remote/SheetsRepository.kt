@@ -12,16 +12,13 @@ import cl.cuadracasa.app.domain.model.LiquidacionData
 import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.PresupuestoItem
 import cl.cuadracasa.app.domain.model.TipoMovimiento
-import com.google.api.client.googleapis.json.GoogleJsonResponseException
-import com.google.api.services.sheets.v4.Sheets
-import com.google.api.services.sheets.v4.model.BatchUpdateValuesRequest
-import com.google.api.services.sheets.v4.model.ValueRange
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -99,14 +96,12 @@ class SheetsRepository @Inject constructor(
                         categories = listOf(cleanNew),
                         argSeparator = argSeparator
                     )
-                    sheets.spreadsheets().values()
-                        .append(
-                            spreadsheetId,
-                            Constants.SHEET_PRESUPUESTO,
-                            ValueRange().setValues(row)
-                        )
-                        .setValueInputOption("USER_ENTERED")
-                        .execute()
+                    sheets.appendValues(
+                        spreadsheetId = spreadsheetId,
+                        range = Constants.SHEET_PRESUPUESTO,
+                        values = row,
+                        valueInputOption = "USER_ENTERED"
+                    )
                 }
                 bumpDataVersion()
             }
@@ -121,23 +116,16 @@ class SheetsRepository @Inject constructor(
             }
             if (matching != null) {
                 apiExecutor.executeApi {
-                    val request = BatchUpdateValuesRequest()
-                        .setValueInputOption("RAW")
-                        .setData(
-                            listOf(
-                                ValueRange()
-                                    .setRange(
-                                        "${Constants.SHEET_PRESUPUESTO}!A${matching.rowNumber}"
-                                    )
-                                    .setValues(listOf(listOf(cleanTo))),
-                                ValueRange()
-                                    .setRange(
-                                        "${Constants.SHEET_PRESUPUESTO}!G${matching.rowNumber}"
-                                    )
-                                    .setValues(listOf(listOf(nowUtc)))
-                            )
+                    sheets.batchUpdateValues(
+                        spreadsheetId = spreadsheetId,
+                        valueInputOption = "RAW",
+                        data = listOf(
+                            "${Constants.SHEET_PRESUPUESTO}!A${matching.rowNumber}" to
+                                listOf(listOf(cleanTo)),
+                            "${Constants.SHEET_PRESUPUESTO}!G${matching.rowNumber}" to
+                                listOf(listOf(nowUtc))
                         )
-                    sheets.spreadsheets().values().batchUpdate(spreadsheetId, request).execute()
+                    )
                 }
                 bumpDataVersion()
             }
@@ -163,24 +151,19 @@ class SheetsRepository @Inject constructor(
     ) {
         val sheets = apiExecutor.sheets()
         apiExecutor.executeApi {
-            val rows = sheets.spreadsheets().values()
-                .get(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!E2:N")
-                .execute()
-                .getValues()
-                .orEmpty()
+            val rows = sheets.getValues(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!E2:N")
 
             val matchingRows = findCategoryRenameRowNumbers(rows, oldName, tipoMovimiento)
             val updates = matchingRows.map { sheetRow ->
-                ValueRange()
-                    .setRange("${Constants.SHEET_MOVIMIENTOS}!E$sheetRow")
-                    .setValues(listOf(listOf(newName)))
+                "${Constants.SHEET_MOVIMIENTOS}!E$sheetRow" to listOf(listOf<Any>(newName))
             }
             if (updates.isNotEmpty()) {
                 updates.chunked(500).forEach { chunk ->
-                    val batch = BatchUpdateValuesRequest()
-                        .setValueInputOption("RAW")
-                        .setData(chunk)
-                    sheets.spreadsheets().values().batchUpdate(spreadsheetId, batch).execute()
+                    sheets.batchUpdateValues(
+                        spreadsheetId = spreadsheetId,
+                        valueInputOption = "RAW",
+                        data = chunk
+                    )
                 }
                 bumpDataVersion()
             }
@@ -197,20 +180,18 @@ class SheetsRepository @Inject constructor(
         val previousMonth = DateTimeUtils.previousMonthSantiago(currentMonth)
 
         return apiExecutor.executeApi {
-            var rows = sheets.spreadsheets().values()
-                .get(spreadsheetId, "${Constants.SHEET_PRESUPUESTO}!A1:G")
-                .setValueRenderOption("UNFORMATTED_VALUE")
-                .execute()
-                .getValues()
-                .orEmpty()
+            var rows = sheets.getValues(
+                spreadsheetId = spreadsheetId,
+                range = "${Constants.SHEET_PRESUPUESTO}!A1:G",
+                valueRenderOption = "UNFORMATTED_VALUE"
+            )
 
             if (repairPresupuestoFormulasIfNeeded(sheets, spreadsheetId, rows)) {
-                rows = sheets.spreadsheets().values()
-                    .get(spreadsheetId, "${Constants.SHEET_PRESUPUESTO}!A1:G")
-                    .setValueRenderOption("UNFORMATTED_VALUE")
-                    .execute()
-                    .getValues()
-                    .orEmpty()
+                rows = sheets.getValues(
+                    spreadsheetId = spreadsheetId,
+                    range = "${Constants.SHEET_PRESUPUESTO}!A1:G",
+                    valueRenderOption = "UNFORMATTED_VALUE"
+                )
             }
 
             val byMonth = LinkedHashMap<String, LinkedHashMap<String, PresupuestoItem>>()
@@ -262,27 +243,30 @@ class SheetsRepository @Inject constructor(
                 categories = effectiveCategories,
                 argSeparator = argSeparator
             )
-            val body = ValueRange().setValues(rows)
-            sheets.spreadsheets().values()
-                .append(spreadsheetId, Constants.SHEET_PRESUPUESTO, body)
-                .setValueInputOption("USER_ENTERED")
-                .execute()
+            sheets.appendValues(
+                spreadsheetId = spreadsheetId,
+                range = Constants.SHEET_PRESUPUESTO,
+                values = rows,
+                valueInputOption = "USER_ENTERED"
+            )
 
             cleanupDuplicatePresupuestoRows(sheets, spreadsheetId, currentMonth)
         }
         bumpDataVersion()
     }
 
-    private fun resolveFormulaArgSeparator(sheets: Sheets, spreadsheetId: String): String {
+    private suspend fun resolveFormulaArgSeparator(
+        sheets: GoogleSheetsRestClient,
+        spreadsheetId: String
+    ): String {
         spreadsheetArgSeparators[spreadsheetId]?.let { return it }
         val locale = try {
-            sheets.spreadsheets()
-                .get(spreadsheetId)
-                .setFields("properties.locale")
-                .execute()
+            sheets.getSpreadsheet(spreadsheetId = spreadsheetId, fields = "properties.locale")
                 .properties
                 ?.locale
-        } catch (e: GoogleJsonResponseException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HttpStatusException) {
             if (e.statusCode == 401) throw e
             null
         } catch (_: Exception) {
@@ -300,18 +284,17 @@ class SheetsRepository @Inject constructor(
      * locale (`#ERROR!`) o usen el `=SUMIFS(...)` heredado, escribiendo las fórmulas con el
      * separador correcto del locale de la planilla. Devuelve `true` si actualizó celdas.
      */
-    private fun repairPresupuestoFormulasIfNeeded(
-        sheets: Sheets,
+    private suspend fun repairPresupuestoFormulasIfNeeded(
+        sheets: GoogleSheetsRestClient,
         spreadsheetId: String,
         unformattedRowsA1ToG: List<List<Any>>
     ): Boolean {
         if (spreadsheetId in upgradedPresupuestoSheets) return false
-        val formulaRows = sheets.spreadsheets().values()
-            .get(spreadsheetId, "${Constants.SHEET_PRESUPUESTO}!D2:D")
-            .setValueRenderOption("FORMULA")
-            .execute()
-            .getValues()
-            .orEmpty()
+        val formulaRows = sheets.getValues(
+            spreadsheetId = spreadsheetId,
+            range = "${Constants.SHEET_PRESUPUESTO}!D2:D",
+            valueRenderOption = "FORMULA"
+        )
         val rowsToRepair = findPresupuestoRowsNeedingFormulaRepair(
             unformattedRowsA1ToG = unformattedRowsA1ToG,
             columnDFormulas = formulaRows
@@ -324,32 +307,31 @@ class SheetsRepository @Inject constructor(
                 buildPresupuestoPorcentajeFormula(argSeparator)
             )
             val updates = rowsToRepair.map { rowNumber ->
-                ValueRange()
-                    .setRange("${Constants.SHEET_PRESUPUESTO}!D$rowNumber:F$rowNumber")
-                    .setValues(listOf(repairedFormulas))
+                "${Constants.SHEET_PRESUPUESTO}!D$rowNumber:F$rowNumber" to
+                    listOf(repairedFormulas)
             }
             updates.chunked(500).forEach { chunk ->
-                val batch = BatchUpdateValuesRequest()
-                    .setValueInputOption("USER_ENTERED")
-                    .setData(chunk)
-                sheets.spreadsheets().values().batchUpdate(spreadsheetId, batch).execute()
+                sheets.batchUpdateValues(
+                    spreadsheetId = spreadsheetId,
+                    valueInputOption = "USER_ENTERED",
+                    data = chunk
+                )
             }
         }
         upgradedPresupuestoSheets.add(spreadsheetId)
         return rowsToRepair.isNotEmpty()
     }
 
-    private fun cleanupDuplicatePresupuestoRows(
-        sheets: Sheets,
+    private suspend fun cleanupDuplicatePresupuestoRows(
+        sheets: GoogleSheetsRestClient,
         spreadsheetId: String,
         targetMonth: String
     ) {
-        val allRows = sheets.spreadsheets().values()
-            .get(spreadsheetId, "${Constants.SHEET_PRESUPUESTO}!A1:G")
-            .setValueRenderOption("UNFORMATTED_VALUE")
-            .execute()
-            .getValues()
-            .orEmpty()
+        val allRows = sheets.getValues(
+            spreadsheetId = spreadsheetId,
+            range = "${Constants.SHEET_PRESUPUESTO}!A1:G",
+            valueRenderOption = "UNFORMATTED_VALUE"
+        )
 
         val rowsByCategory = LinkedHashMap<String, MutableList<Pair<Int, Long>>>()
         for (index in 1 until allRows.size) {
@@ -394,20 +376,18 @@ class SheetsRepository @Inject constructor(
             it.categoria.trim().lowercase(Locale.ROOT)
         }
         val nowUtc = DateTimeUtils.nowUtcIso()
-        val updates = mutableListOf<ValueRange>()
+        val updates = mutableListOf<Pair<String, List<List<Any>>>>()
 
         for (item in currentItems) {
             val prev = prevByCategory[item.categoria.trim().lowercase(Locale.ROOT)] ?: continue
             if (prev.presupuestoMensualClp > 0L) {
                 updates.add(
-                    ValueRange()
-                        .setRange("${Constants.SHEET_PRESUPUESTO}!B${item.rowNumber}")
-                        .setValues(listOf(listOf(prev.presupuestoMensualClp)))
+                    "${Constants.SHEET_PRESUPUESTO}!B${item.rowNumber}" to
+                        listOf(listOf(prev.presupuestoMensualClp))
                 )
                 updates.add(
-                    ValueRange()
-                        .setRange("${Constants.SHEET_PRESUPUESTO}!G${item.rowNumber}")
-                        .setValues(listOf(listOf(nowUtc)))
+                    "${Constants.SHEET_PRESUPUESTO}!G${item.rowNumber}" to
+                        listOf(listOf(nowUtc))
                 )
             }
         }
@@ -415,10 +395,11 @@ class SheetsRepository @Inject constructor(
 
         val sheets = apiExecutor.sheets()
         apiExecutor.executeApi {
-            val request = BatchUpdateValuesRequest()
-                .setValueInputOption("RAW")
-                .setData(updates)
-            sheets.spreadsheets().values().batchUpdate(spreadsheetId, request).execute()
+            sheets.batchUpdateValues(
+                spreadsheetId = spreadsheetId,
+                valueInputOption = "RAW",
+                data = updates
+            )
         }
         bumpDataVersion()
     }
@@ -426,11 +407,11 @@ class SheetsRepository @Inject constructor(
     suspend fun getPresupuestoRow(spreadsheetId: String, rowNumber: Int): PresupuestoItem? {
         val sheets = apiExecutor.sheets()
         return apiExecutor.executeApi {
-            val response = sheets.spreadsheets().values()
-                .get(spreadsheetId, "${Constants.SHEET_PRESUPUESTO}!A$rowNumber:G$rowNumber")
-                .setValueRenderOption("UNFORMATTED_VALUE")
-                .execute()
-            val row = response.getValues()?.firstOrNull() ?: return@executeApi null
+            val row = sheets.getValues(
+                spreadsheetId = spreadsheetId,
+                range = "${Constants.SHEET_PRESUPUESTO}!A$rowNumber:G$rowNumber",
+                valueRenderOption = "UNFORMATTED_VALUE"
+            ).firstOrNull() ?: return@executeApi null
             parsePresupuestoRow(rowNumber, row)
         }
     }
@@ -443,19 +424,14 @@ class SheetsRepository @Inject constructor(
         val sheets = apiExecutor.sheets()
         val nowUtc = DateTimeUtils.nowUtcIso()
         apiExecutor.executeApi {
-            val request = BatchUpdateValuesRequest()
-                .setValueInputOption("RAW")
-                .setData(
-                    listOf(
-                        ValueRange()
-                            .setRange("${Constants.SHEET_PRESUPUESTO}!B$rowNumber")
-                            .setValues(listOf(listOf(newAmountClp))),
-                        ValueRange()
-                            .setRange("${Constants.SHEET_PRESUPUESTO}!G$rowNumber")
-                            .setValues(listOf(listOf(nowUtc)))
-                    )
+            sheets.batchUpdateValues(
+                spreadsheetId = spreadsheetId,
+                valueInputOption = "RAW",
+                data = listOf(
+                    "${Constants.SHEET_PRESUPUESTO}!B$rowNumber" to listOf(listOf(newAmountClp)),
+                    "${Constants.SHEET_PRESUPUESTO}!G$rowNumber" to listOf(listOf(nowUtc))
                 )
-            sheets.spreadsheets().values().batchUpdate(spreadsheetId, request).execute()
+            )
         }
         bumpDataVersion()
         return nowUtc
@@ -464,12 +440,12 @@ class SheetsRepository @Inject constructor(
     suspend fun getMovimientos(spreadsheetId: String): List<Movimiento> {
         val sheets = apiExecutor.sheets()
         return apiExecutor.executeApi {
-            val response = sheets.spreadsheets().values()
-                .get(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!A2:N")
-                .setValueRenderOption("UNFORMATTED_VALUE")
-                .execute()
-
-            response.getValues().orEmpty().mapNotNull { row -> parseMovimientoRow(row) }
+            val rows = sheets.getValues(
+                spreadsheetId = spreadsheetId,
+                range = "${Constants.SHEET_MOVIMIENTOS}!A2:N",
+                valueRenderOption = "UNFORMATTED_VALUE"
+            )
+            rows.mapNotNull { row -> parseMovimientoRow(row) }
         }
     }
 
@@ -482,11 +458,12 @@ class SheetsRepository @Inject constructor(
         val sheets = apiExecutor.sheets()
         val rows: List<List<Any>> = movimientos.map { movimientoToSheetRow(it) }
         apiExecutor.executeApi {
-            val body = ValueRange().setValues(rows)
-            sheets.spreadsheets().values()
-                .append(spreadsheetId, Constants.SHEET_MOVIMIENTOS, body)
-                .setValueInputOption("RAW")
-                .execute()
+            sheets.appendValues(
+                spreadsheetId = spreadsheetId,
+                range = Constants.SHEET_MOVIMIENTOS,
+                values = rows,
+                valueInputOption = "RAW"
+            )
         }
         bumpDataVersion()
     }
@@ -498,15 +475,12 @@ class SheetsRepository @Inject constructor(
         val sheets = apiExecutor.sheets()
         apiExecutor.executeApi {
             val rowNumber = findMovimientoRowNumber(sheets, spreadsheetId, movimiento.idUuid)
-            val body = ValueRange().setValues(listOf(movimientoToSheetRow(movimiento)))
-            sheets.spreadsheets().values()
-                .update(
-                    spreadsheetId,
-                    "${Constants.SHEET_MOVIMIENTOS}!A$rowNumber:N$rowNumber",
-                    body
-                )
-                .setValueInputOption("RAW")
-                .execute()
+            sheets.updateValues(
+                spreadsheetId = spreadsheetId,
+                range = "${Constants.SHEET_MOVIMIENTOS}!A$rowNumber:N$rowNumber",
+                values = listOf(movimientoToSheetRow(movimiento)),
+                valueInputOption = "RAW"
+            )
         }
         bumpDataVersion()
     }
@@ -541,27 +515,21 @@ class SheetsRepository @Inject constructor(
         }
         val sheets = apiExecutor.sheets()
         val updatedCount = apiExecutor.executeApi {
-            val response = sheets.spreadsheets().values()
-                .get(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!A2:A")
-                .execute()
-            val rows = response.getValues().orEmpty()
-            val updates = mutableListOf<ValueRange>()
+            val rows = sheets.getValues(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!A2:A")
+            val updates = mutableListOf<Pair<String, List<List<Any>>>>()
             rows.forEachIndexed { index, row ->
                 val uuid = row.getOrNull(0)?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
                 val json = normalizedTargets[uuid] ?: return@forEachIndexed
                 val rowNumber = index + 2
-                updates.add(
-                    ValueRange()
-                        .setRange("${Constants.SHEET_MOVIMIENTOS}!L$rowNumber")
-                        .setValues(listOf(listOf(json)))
-                )
+                updates.add("${Constants.SHEET_MOVIMIENTOS}!L$rowNumber" to listOf(listOf(json)))
             }
             if (updates.isEmpty()) return@executeApi 0
             updates.chunked(500).forEach { chunk ->
-                val request = BatchUpdateValuesRequest()
-                    .setValueInputOption("RAW")
-                    .setData(chunk)
-                sheets.spreadsheets().values().batchUpdate(spreadsheetId, request).execute()
+                sheets.batchUpdateValues(
+                    spreadsheetId = spreadsheetId,
+                    valueInputOption = "RAW",
+                    data = chunk
+                )
             }
             updates.size
         }
@@ -569,33 +537,26 @@ class SheetsRepository @Inject constructor(
         return updatedCount
     }
 
-    private fun findMovimientoRowNumber(
-        sheets: Sheets,
+    private suspend fun findMovimientoRowNumber(
+        sheets: GoogleSheetsRestClient,
         spreadsheetId: String,
         idUuid: String
     ): Int {
-        val response = sheets.spreadsheets().values()
-            .get(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!A2:A")
-            .execute()
-        val rows = response.getValues().orEmpty()
+        val rows = sheets.getValues(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!A2:A")
         val index = rows.indexOfFirst { row ->
             row.getOrNull(0)?.toString()?.trim().equals(idUuid.trim(), ignoreCase = true)
         }
         if (index < 0) {
-            throw IllegalStateException("El registro ya no existe en la planilla.")
+            throw MovimientoNotFoundException()
         }
         return index + 2
     }
 
-    private fun readColumnAUuids(
-        sheets: Sheets,
+    private suspend fun readColumnAUuids(
+        sheets: GoogleSheetsRestClient,
         spreadsheetId: String,
         sheetTitle: String
-    ): Set<String> = sheets.spreadsheets().values()
-        .get(spreadsheetId, "$sheetTitle!A2:A")
-        .execute()
-        .getValues()
-        .orEmpty()
+    ): Set<String> = sheets.getValues(spreadsheetId, "$sheetTitle!A2:A")
         .mapNotNull { row ->
             row.getOrNull(0)?.toString()?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
         }
@@ -650,11 +611,12 @@ class SheetsRepository @Inject constructor(
                 existingArchiveUuidsNormalized = existingArchiveUuids
             )
             toAppend.chunked(Constants.ARCHIVE_APPEND_CHUNK_SIZE).forEach { chunk ->
-                val body = ValueRange().setValues(chunk.map { movimientoToSheetRow(it) })
-                sheets.spreadsheets().values()
-                    .append(spreadsheetId, targetSheetTitle, body)
-                    .setValueInputOption("RAW")
-                    .execute()
+                sheets.appendValues(
+                    spreadsheetId = spreadsheetId,
+                    range = targetSheetTitle,
+                    values = chunk.map { movimientoToSheetRow(it) },
+                    valueInputOption = "RAW"
+                )
             }
             val skipped = targetUuidsNormalized.size - toAppend.size
             toAppend.size to skipped
@@ -666,7 +628,7 @@ class SheetsRepository @Inject constructor(
             val verifiedArchiveUuids = readColumnAUuids(sheets, spreadsheetId, targetSheetTitle)
             val missing = targetUuidsNormalized - verifiedArchiveUuids
             if (missing.isNotEmpty()) {
-                throw IllegalStateException(
+                error(
                     "No se pudo confirmar que todas las filas se copiaron en " +
                         "$targetSheetTitle. No se modificó Movimientos; intenta nuevamente."
                 )
@@ -676,11 +638,7 @@ class SheetsRepository @Inject constructor(
         // Paso 4: ubicar filas en vivo por UUID y borrar en orden descendente
         onProgress(ArchiveProgressStep.CLEANING_SOURCE)
         val deletedCount = apiExecutor.executeApi {
-            val sourceColA = sheets.spreadsheets().values()
-                .get(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!A2:A")
-                .execute()
-                .getValues()
-                .orEmpty()
+            val sourceColA = sheets.getValues(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!A2:A")
             val rowNumbersToDelete = findRowNumbersByUuids(sourceColA, targetUuidsNormalized)
             check(rowNumbersToDelete.all { it >= 2 }) {
                 "Se detectó una fila inválida al limpiar Movimientos."
@@ -700,11 +658,12 @@ class SheetsRepository @Inject constructor(
         // Paso 5: recalcular y sobrescribir Liquidacion con el mismo cliente de 60s
         onProgress(ArchiveProgressStep.UPDATING_LIQUIDACION)
         val remainingMovimientos = apiExecutor.executeApi {
-            val response = sheets.spreadsheets().values()
-                .get(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!A2:N")
-                .setValueRenderOption("UNFORMATTED_VALUE")
-                .execute()
-            response.getValues().orEmpty().mapNotNull { row -> parseMovimientoRow(row) }
+            val rows = sheets.getValues(
+                spreadsheetId = spreadsheetId,
+                range = "${Constants.SHEET_MOVIMIENTOS}!A2:N",
+                valueRenderOption = "UNFORMATTED_VALUE"
+            )
+            rows.mapNotNull { row -> parseMovimientoRow(row) }
         }
         val integrantes = fetchIntegrantes()
         val rowsA2ToD30 = withContext(defaultDispatcher) {
@@ -715,11 +674,12 @@ class SheetsRepository @Inject constructor(
             LiquidacionCalculator.buildSheetRowsA2ToD30(liquidacionData)
         }
         apiExecutor.executeApi {
-            val body = ValueRange().setValues(rowsA2ToD30)
-            sheets.spreadsheets().values()
-                .update(spreadsheetId, "${Constants.SHEET_LIQUIDACION}!A2:D30", body)
-                .setValueInputOption("RAW")
-                .execute()
+            sheets.updateValues(
+                spreadsheetId = spreadsheetId,
+                range = "${Constants.SHEET_LIQUIDACION}!A2:D30",
+                values = rowsA2ToD30,
+                valueInputOption = "RAW"
+            )
         }
         bumpDataVersion()
 
@@ -735,12 +695,12 @@ class SheetsRepository @Inject constructor(
     suspend fun getLiquidacion(spreadsheetId: String): LiquidacionData {
         val sheets = apiExecutor.sheets()
         return apiExecutor.executeApi {
-            val response = sheets.spreadsheets().values()
-                .get(spreadsheetId, "${Constants.SHEET_LIQUIDACION}!A2:D30")
-                .setValueRenderOption("UNFORMATTED_VALUE")
-                .execute()
-
-            parseLiquidacionRows(response.getValues().orEmpty())
+            val rows = sheets.getValues(
+                spreadsheetId = spreadsheetId,
+                range = "${Constants.SHEET_LIQUIDACION}!A2:D30",
+                valueRenderOption = "UNFORMATTED_VALUE"
+            )
+            parseLiquidacionRows(rows)
         }
     }
 
@@ -752,11 +712,12 @@ class SheetsRepository @Inject constructor(
         val sheets = apiExecutor.sheets()
         val range = "${Constants.SHEET_LIQUIDACION}!A2:D30"
         apiExecutor.executeApi {
-            val body = ValueRange().setValues(rowsA2ToD30)
-            sheets.spreadsheets().values()
-                .update(spreadsheetId, range, body)
-                .setValueInputOption("RAW")
-                .execute()
+            sheets.updateValues(
+                spreadsheetId = spreadsheetId,
+                range = range,
+                values = rowsA2ToD30,
+                valueInputOption = "RAW"
+            )
         }
         bumpDataVersion()
     }

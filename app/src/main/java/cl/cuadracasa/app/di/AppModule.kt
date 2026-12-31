@@ -16,14 +16,15 @@ import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
 import cl.cuadracasa.app.data.local.db.CuadraCasaMigrations
 import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.local.db.RecurringExpenseDao
-import com.google.api.client.http.javanet.NetHttpTransport
-import com.google.api.client.json.gson.GsonFactory
+import cl.cuadracasa.app.data.remote.HttpClientTransport
+import cl.cuadracasa.app.data.remote.UrlConnectionHttpTransport
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
+import kotlinx.serialization.json.Json
 
 private val Context.cuadraCasaDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "cuadracasa_preferences",
@@ -36,11 +37,15 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideNetHttpTransport(): NetHttpTransport = NetHttpTransport()
+    fun provideHttpClientTransport(impl: UrlConnectionHttpTransport): HttpClientTransport = impl
 
     @Provides
     @Singleton
-    fun provideGsonFactory(): GsonFactory = GsonFactory.getDefaultInstance()
+    fun provideJson(): Json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        explicitNulls = false
+    }
 
     @Provides
     @Singleton

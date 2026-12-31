@@ -3,18 +3,6 @@ package cl.cuadracasa.app.data.remote
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.data.auth.TokenRepository
 import cl.cuadracasa.app.di.IoDispatcher
-import com.google.api.client.googleapis.json.GoogleJsonResponseException
-import com.google.api.client.http.HttpResponseException
-import com.google.api.services.drive.Drive
-import com.google.api.services.sheets.v4.Sheets
-import com.google.api.services.sheets.v4.model.AddSheetRequest
-import com.google.api.services.sheets.v4.model.AppendDimensionRequest
-import com.google.api.services.sheets.v4.model.BatchUpdateSpreadsheetRequest
-import com.google.api.services.sheets.v4.model.DeleteDimensionRequest
-import com.google.api.services.sheets.v4.model.DimensionRange
-import com.google.api.services.sheets.v4.model.Request
-import com.google.api.services.sheets.v4.model.SheetProperties
-import com.google.api.services.sheets.v4.model.ValueRange
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -40,12 +28,12 @@ class SheetsApiExecutor @Inject constructor(
             ?: throw UnauthorizedException("No hay accessToken en memoria.")
     }
 
-    fun sheets(readTimeoutMs: Int = Constants.HTTP_SHEETS_READ_TIMEOUT_MS): Sheets =
+    fun sheets(readTimeoutMs: Int = Constants.HTTP_SHEETS_READ_TIMEOUT_MS): GoogleSheetsRestClient =
         googleApiProvider.sheets(requireToken(), readTimeoutMs)
 
-    fun drive(): Drive = googleApiProvider.drive(requireToken())
+    fun drive(): GoogleDriveRestClient = googleApiProvider.drive(requireToken())
 
-    suspend fun <T> executeApi(block: () -> T): T = withContext(ioDispatcher) {
+    suspend fun <T> executeApi(block: suspend () -> T): T = withContext(ioDispatcher) {
         try {
             block()
         } catch (e: UnauthorizedException) {
@@ -58,10 +46,8 @@ class SheetsApiExecutor @Inject constructor(
             throw e
         } catch (e: MissingEmailException) {
             throw e
-        } catch (e: GoogleJsonResponseException) {
-            throw mapHttpException(e.statusCode, e.details?.message ?: e.message, e)
-        } catch (e: HttpResponseException) {
-            throw mapHttpException(e.statusCode, e.statusMessage ?: e.message, e)
+        } catch (e: HttpStatusException) {
+            throw mapHttpException(e.statusCode, e.message, e)
         } catch (e: IOException) {
             throw RetryableApiException(
                 statusCode = 0,
@@ -75,8 +61,8 @@ class SheetsApiExecutor @Inject constructor(
      * Elimina filas 1-based de [sheetTitle] agrupando rangos contiguos en orden descendente
      * para minimizar requests y evitar desplazar índices.
      */
-    fun deleteRows(
-        sheets: Sheets,
+    suspend fun deleteRows(
+        sheets: GoogleSheetsRestClient,
         spreadsheetId: String,
         sheetTitle: String,
         rowNumbers1Based: List<Int>
@@ -84,15 +70,15 @@ class SheetsApiExecutor @Inject constructor(
         val rangesDesc = coalesceRowRangesDescending(rowNumbers1Based)
         if (rangesDesc.isEmpty()) return
 
-        val spreadsheet = sheets.spreadsheets()
-            .get(spreadsheetId)
-            .setFields("sheets.properties(sheetId,title,gridProperties.rowCount)")
-            .execute()
+        val spreadsheet = sheets.getSpreadsheet(
+            spreadsheetId = spreadsheetId,
+            fields = "sheets.properties(sheetId,title,gridProperties.rowCount)"
+        )
         val sheetProps = spreadsheet.sheets
             ?.firstOrNull { it.properties?.title == sheetTitle }
             ?.properties
         val sheetId = sheetProps?.sheetId
-            ?: throw IllegalStateException("No se encontró la hoja $sheetTitle.")
+            ?: error("No se encontró la hoja $sheetTitle.")
         val currentRowCount = sheetProps.gridProperties?.rowCount
         val deletedRowCount = rangesDesc.sumOf { it.last - it.first + 1 }
         val needsEmptyDataRow = currentRowCount != null &&
@@ -101,31 +87,32 @@ class SheetsApiExecutor @Inject constructor(
         val requests = buildList {
             if (needsEmptyDataRow) {
                 add(
-                    Request().setAppendDimension(
-                        AppendDimensionRequest()
-                            .setSheetId(sheetId)
-                            .setDimension("ROWS")
-                            .setLength(1)
+                    SpreadsheetBatchRequestItemDto(
+                        appendDimension = AppendDimensionRequestDto(
+                            sheetId = sheetId,
+                            dimension = "ROWS",
+                            length = 1
+                        )
                     )
                 )
             }
             rangesDesc.forEach { range ->
                 add(
-                    Request().setDeleteDimension(
-                        DeleteDimensionRequest().setRange(
-                            DimensionRange()
-                                .setSheetId(sheetId)
-                                .setDimension("ROWS")
-                                .setStartIndex(range.first - 1)
-                                .setEndIndex(range.last)
+                    SpreadsheetBatchRequestItemDto(
+                        deleteDimension = DeleteDimensionRequestDto(
+                            range = DimensionRangeDto(
+                                sheetId = sheetId,
+                                dimension = "ROWS",
+                                startIndex = range.first - 1,
+                                endIndex = range.last
+                            )
                         )
                     )
                 )
             }
         }
         requests.chunked(Constants.ARCHIVE_DELETE_BATCH_MAX_REQUESTS).forEach { chunk ->
-            val batch = BatchUpdateSpreadsheetRequest().setRequests(chunk)
-            sheets.spreadsheets().batchUpdate(spreadsheetId, batch).execute()
+            sheets.batchUpdateSpreadsheet(spreadsheetId = spreadsheetId, requests = chunk)
         }
     }
 
@@ -133,8 +120,8 @@ class SheetsApiExecutor @Inject constructor(
      * Garantiza que la pestaña [sheetTitle] exista con los encabezados [expectedHeaders] en la
      * fila 1. Es idempotente si la pestaña ya existe vacía o con los mismos encabezados.
      */
-    fun ensureSheetWithHeaders(
-        sheets: Sheets,
+    suspend fun ensureSheetWithHeaders(
+        sheets: GoogleSheetsRestClient,
         spreadsheetId: String,
         sheetTitle: String,
         expectedHeaders: List<String>
@@ -142,10 +129,10 @@ class SheetsApiExecutor @Inject constructor(
         require(expectedHeaders.isNotEmpty()) {
             "Los encabezados esperados no pueden estar vacíos."
         }
-        val spreadsheet = sheets.spreadsheets()
-            .get(spreadsheetId)
-            .setFields("sheets.properties(sheetId,title)")
-            .execute()
+        val spreadsheet = sheets.getSpreadsheet(
+            spreadsheetId = spreadsheetId,
+            fields = "sheets.properties(sheetId,title)"
+        )
         val sheetExists = spreadsheet.sheets
             ?.any { it.properties?.title == sheetTitle } == true
 
@@ -153,42 +140,45 @@ class SheetsApiExecutor @Inject constructor(
         val headerRange = "$sheetTitle!A1:${lastCol}1"
 
         if (!sheetExists) {
-            val addSheetRequest = Request().setAddSheet(
-                AddSheetRequest().setProperties(SheetProperties().setTitle(sheetTitle))
+            sheets.batchUpdateSpreadsheet(
+                spreadsheetId = spreadsheetId,
+                requests = listOf(
+                    SpreadsheetBatchRequestItemDto(
+                        addSheet = AddSheetRequestDto(
+                            properties = SheetPropertiesDto(title = sheetTitle)
+                        )
+                    )
+                )
             )
-            val batch = BatchUpdateSpreadsheetRequest().setRequests(listOf(addSheetRequest))
-            sheets.spreadsheets().batchUpdate(spreadsheetId, batch).execute()
             writeHeaders(sheets, spreadsheetId, headerRange, expectedHeaders)
             return
         }
 
-        val existingRow = sheets.spreadsheets().values()
-            .get(spreadsheetId, "$sheetTitle!1:1")
-            .execute()
-            .getValues()
-            ?.firstOrNull()
+        val existingRow = sheets.getValues(spreadsheetId, "$sheetTitle!1:1")
+            .firstOrNull()
             .orEmpty()
         if (existingRow.all { it.toString().isBlank() }) {
             writeHeaders(sheets, spreadsheetId, headerRange, expectedHeaders)
         } else if (!headersMatch(existingRow, expectedHeaders)) {
-            throw IllegalStateException(
+            error(
                 "La pestaña $sheetTitle ya existe con columnas distintas. " +
                     "Renómbrala en Google Sheets e intenta nuevamente."
             )
         }
     }
 
-    private fun writeHeaders(
-        sheets: Sheets,
+    private suspend fun writeHeaders(
+        sheets: GoogleSheetsRestClient,
         spreadsheetId: String,
         headerRange: String,
         expectedHeaders: List<String>
     ) {
-        val body = ValueRange().setValues(listOf(expectedHeaders))
-        sheets.spreadsheets().values()
-            .update(spreadsheetId, headerRange, body)
-            .setValueInputOption("RAW")
-            .execute()
+        sheets.updateValues(
+            spreadsheetId = spreadsheetId,
+            range = headerRange,
+            values = listOf(expectedHeaders),
+            valueInputOption = "RAW"
+        )
     }
 
     companion object {

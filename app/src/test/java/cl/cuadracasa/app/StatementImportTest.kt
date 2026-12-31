@@ -7,6 +7,8 @@ import cl.cuadracasa.app.domain.logic.statements.StatementParserRegistry
 import cl.cuadracasa.app.domain.logic.statements.StatementSourceKind
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
+import cl.cuadracasa.app.domain.model.Moneda
+import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.expense.NuevoGastoUiState
 import cl.cuadracasa.app.ui.imports.ImportarCartolaUiState
@@ -707,5 +709,110 @@ class StatementImportTest {
         assertEquals("LIDER, PROVI, STGO, CHILE, LOCAL 12", result.movements[0].descripcion)
         assertEquals(25_000L, result.movements[0].montoClp)
         assertEquals(4_500L, result.movements[1].montoClp)
+    }
+
+    @Test
+    fun `csv exportado preserva gasto, ingreso, monto CLP y omite transferencias`() {
+        val movimientos = listOf(
+            Movimiento(
+                idUuid = "g-1",
+                fecha = "2026-12-10",
+                mesAnio = "2026-12",
+                pagadoPor = "ana@hogar.cl",
+                categoria = "Supermercado",
+                descripcion = "Jumbo semanal",
+                moneda = Moneda.CLP,
+                montoOriginal = 84_990.0,
+                tipoCambio = 1.0,
+                montoClp = 84_990L,
+                modoReparto = ModoReparto.IGUALES,
+                detalleRepartoJson = """{"ana@hogar.cl":50.0,"beto@hogar.cl":50.0}""",
+                registradoPor = "ana@hogar.cl",
+                tipoMovimiento = TipoMovimiento.GASTO
+            ),
+            Movimiento(
+                idUuid = "g-usd",
+                fecha = "2026-12-11",
+                mesAnio = "2026-12",
+                pagadoPor = "ana@hogar.cl",
+                categoria = "Suscripciones",
+                descripcion = "Cloud Storage",
+                moneda = Moneda.USD,
+                montoOriginal = 10.0,
+                tipoCambio = 980.0,
+                montoClp = 9_800L,
+                modoReparto = ModoReparto.PERSONAL,
+                detalleRepartoJson = """{"ana@hogar.cl":100.0}""",
+                registradoPor = "ana@hogar.cl",
+                tipoMovimiento = TipoMovimiento.GASTO
+            ),
+            Movimiento(
+                idUuid = "i-1",
+                fecha = "2026-12-12",
+                mesAnio = "2026-12",
+                pagadoPor = "ana@hogar.cl",
+                categoria = "Sueldo",
+                descripcion = "Sueldo diciembre",
+                moneda = Moneda.CLP,
+                montoOriginal = 1_500_000.0,
+                tipoCambio = 1.0,
+                montoClp = 1_500_000L,
+                modoReparto = ModoReparto.INGRESO,
+                detalleRepartoJson = """{"ana@hogar.cl":100.0}""",
+                registradoPor = "ana@hogar.cl",
+                tipoMovimiento = TipoMovimiento.INGRESO
+            ),
+            Movimiento(
+                idUuid = "t-1",
+                fecha = "2026-12-13",
+                mesAnio = "2026-12",
+                pagadoPor = "beto@hogar.cl",
+                categoria = "Transferencia",
+                descripcion = "Liquidación a Ana",
+                moneda = Moneda.CLP,
+                montoOriginal = 50_000.0,
+                tipoCambio = 1.0,
+                montoClp = 50_000L,
+                modoReparto = ModoReparto.TRANSFERENCIA,
+                detalleRepartoJson = """{"ana@hogar.cl":100.0}""",
+                registradoPor = "beto@hogar.cl",
+                tipoMovimiento = TipoMovimiento.TRANSFERENCIA
+            )
+        )
+
+        val csv = MovimientosCsvExporter.formatCsv(
+            pendingMovimientos = emptyList(),
+            syncedMovimientos = movimientos,
+            displayNameFor = { it },
+            recipientDisplayNameFor = { null }
+        )
+        val parsed = StatementParserRegistry.parse("cuadracasa_export.csv", csv)
+
+        assertEquals(StatementSourceKind.CSV_CUADRACASA, parsed.sourceKind)
+        assertEquals(3, parsed.movements.size)
+        assertEquals(1, parsed.skipped.size)
+        assertEquals(TipoMovimiento.GASTO, parsed.movements[0].tipoMovimiento)
+        assertEquals(84_990L, parsed.movements[0].montoClp)
+        assertEquals("Supermercado", parsed.movements[0].categoria)
+        assertEquals(TipoMovimiento.GASTO, parsed.movements[1].tipoMovimiento)
+        assertEquals(9_800L, parsed.movements[1].montoClp)
+        assertEquals(TipoMovimiento.INGRESO, parsed.movements[2].tipoMovimiento)
+        assertEquals(1_500_000L, parsed.movements[2].montoClp)
+    }
+
+    @Test
+    fun `csv nativo CuadraCasa de 14 columnas omite transferencias internas`() {
+        val csv = """
+            ID_UUID,Fecha,Mes_Anio,Pagado_Por,Categoria,Descripcion,Moneda,Monto_Original,Tipo_Cambio,Monto_CLP,Modo_Reparto,Detalle_Reparto_JSON,Registrado_Por,Tipo_Movimiento
+            u-1,2026-12-10,2026-12,ana@hogar.cl,Supermercado,Lider,CLP,32000,1,32000,IGUALES,{},ana@hogar.cl,GASTO
+            u-2,2026-12-11,2026-12,beto@hogar.cl,Transferencia,Abono Ana,CLP,16000,1,16000,TRANSFERENCIA,{},beto@hogar.cl,TRANSFERENCIA
+        """.trimIndent()
+
+        val parsed = StatementParserRegistry.parse("movimientos.csv", csv)
+        assertEquals(StatementSourceKind.CSV_CUADRACASA, parsed.sourceKind)
+        assertEquals(1, parsed.movements.size)
+        assertEquals(1, parsed.skipped.size)
+        assertEquals("u-1", parsed.movements[0].idUuid)
+        assertEquals(TipoMovimiento.GASTO, parsed.movements[0].tipoMovimiento)
     }
 }

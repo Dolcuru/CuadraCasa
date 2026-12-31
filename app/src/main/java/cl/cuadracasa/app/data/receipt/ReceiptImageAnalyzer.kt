@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
@@ -15,6 +16,7 @@ import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import androidx.core.net.toUri
+import androidx.exifinterface.media.ExifInterface
 import cl.cuadracasa.app.di.ApplicationScope
 import cl.cuadracasa.app.di.IoDispatcher
 import cl.cuadracasa.app.domain.logic.ParsedReceipt
@@ -345,9 +347,14 @@ class ReceiptImageAnalyzer @Inject constructor(
         renderer.openPage(pageIndex).use { page ->
             val (targetWidth, targetHeight) = computePdfRenderSize(page.width, page.height)
             val bitmap = createBitmap(targetWidth, targetHeight)
-            Canvas(bitmap).drawColor(Color.WHITE)
-            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            bitmap
+            try {
+                Canvas(bitmap).drawColor(Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                bitmap
+            } catch (t: Throwable) {
+                bitmap.recycle()
+                throw t
+            }
         }
     }.getOrNull()
 
@@ -580,17 +587,74 @@ class ReceiptImageAnalyzer @Inject constructor(
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, bounds)
             }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                return@runCatching null
+            }
             val maxSide = max(bounds.outWidth, bounds.outHeight)
             var sampleSize = 1
-            while (maxSide / (sampleSize * 2) >= MAX_IMAGE_DIMENSION) {
+            while (maxSide / sampleSize > MAX_IMAGE_DIMENSION) {
                 sampleSize *= 2
             }
             val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
+            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, opts)
-            }
+            } ?: return@runCatching null
+            applyExifOrientationIfNeeded(uri, decoded)
         }
     }.getOrNull()
+
+    private fun applyExifOrientationIfNeeded(uri: Uri, source: Bitmap): Bitmap {
+        val orientation = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            }
+        }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+
+            else -> return source
+        }
+        return try {
+            val rotated = Bitmap.createBitmap(
+                source,
+                0,
+                0,
+                source.width,
+                source.height,
+                matrix,
+                true
+            )
+            if (rotated !== source) {
+                source.recycle()
+            }
+            rotated
+        } catch (_: Throwable) {
+            source
+        }
+    }
 
     private fun cleanupReceiptCacheIfTemp(uri: Uri) {
         deleteTempReceiptUri(context, uri)
@@ -635,7 +699,7 @@ class ReceiptImageAnalyzer @Inject constructor(
         private const val MAX_PDF_BITMAP_DIMENSION = 4096
         private const val MAX_PDF_BITMAP_PIXELS = 8_000_000L
         private const val MAX_SHARED_IMAGE_BYTES = 25L * 1024L * 1024L
-        private const val STALE_TEMP_FILE_TTL_MS = 60L * 60L * 1000L
+        internal const val STALE_TEMP_FILE_TTL_MS = 60L * 60L * 1000L
         private val STATUS_CHECK_TIMEOUT = 3.seconds
         private val GEMINI_INFERENCE_TIMEOUT = 12.seconds
         private val GEMINI_ITEMS_TIMEOUT = 16.seconds

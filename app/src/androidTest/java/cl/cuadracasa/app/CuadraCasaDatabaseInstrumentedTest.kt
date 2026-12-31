@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import cl.cuadracasa.app.data.local.db.BankSuggestionEntity
@@ -350,5 +351,226 @@ class CuadraCasaDatabaseInstrumentedTest {
             roomDb.close()
             context.deleteDatabase(dbName)
         }
+    }
+
+    @Test
+    fun migrate4To6_chainedMigrationPreservesAllTablesAndData() = runBlocking {
+        val dbName = "migration-4-6-chain-test.db"
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(dbName)
+
+        migrationHelper.createDatabase(dbName, 4).apply {
+            insert(
+                "pending_movimientos",
+                SQLiteDatabase.CONFLICT_ABORT,
+                ContentValues().apply {
+                    put("idUuid", "chain-u1")
+                    put("fecha", "2026-12-02")
+                    put("mesAnio", "2026-12")
+                    put("pagadoPor", "ana@hogar.cl")
+                    put("categoria", "Supermercado")
+                    put("descripcion", "Compra v4")
+                    put("moneda", "CLP")
+                    put("montoOriginal", 19990.0)
+                    put("tipoCambio", 1.0)
+                    put("montoClp", 19990L)
+                    put("modoReparto", "Partes iguales")
+                    put("detalleRepartoJson", """{"ana@hogar.cl":100.0}""")
+                    put("registradoPor", "ana@hogar.cl")
+                    put("tipoMovimiento", "GASTO")
+                    put("createdAt", 2000L)
+                }
+            )
+            insert(
+                "bank_suggestions",
+                SQLiteDatabase.CONFLICT_ABORT,
+                ContentValues().apply {
+                    put("bankId", "bci")
+                    put("bankName", "Banco BCI")
+                    put("descripcion", "Panadería")
+                    put("moneda", "CLP")
+                    put("montoOriginal", 4200.0)
+                    put("fechaIso", "2026-12-02")
+                    put("dedupKey", "chain-dup-1")
+                    put("detectedAt", 3000L)
+                }
+            )
+            close()
+        }
+
+        val migrated = migrationHelper.runMigrationsAndValidate(
+            dbName,
+            6,
+            true,
+            CuadraCasaMigrations.MIGRATION_4_5,
+            CuadraCasaMigrations.MIGRATION_5_6
+        )
+        migrated.close()
+
+        val roomDb = Room.databaseBuilder(context, CuadraCasaDatabase::class.java, dbName)
+            .addMigrations(
+                CuadraCasaMigrations.MIGRATION_4_5,
+                CuadraCasaMigrations.MIGRATION_5_6
+            )
+            .build()
+        try {
+            assertEquals("chain-u1", roomDb.pendingMovimientoDao().getByUuid("chain-u1")?.idUuid)
+            assertEquals(
+                "chain-dup-1",
+                roomDb.bankSuggestionDao().observeAll().first().single().dedupKey
+            )
+            roomDb.recurringExpenseDao().upsert(
+                RecurringExpenseEntity(
+                    id = "chain-rec-1",
+                    spreadsheetId = "sheet-chain",
+                    descripcion = "Arriendo",
+                    categoria = "Arriendo/Dividendo",
+                    montoOriginal = 500_000.0,
+                    dayOfMonth = 5
+                )
+            )
+            roomDb.billSplitDao().upsert(
+                BillSplitEntity(
+                    id = "chain-split-1",
+                    titulo = "Asado",
+                    fechaIso = "2026-12-28",
+                    totalClp = 45_000L,
+                    mode = "IGUALES",
+                    payloadJson = """{"id":"chain-split-1"}""",
+                    allPaid = false,
+                    createdAt = 4000L,
+                    updatedAt = 4000L
+                )
+            )
+            assertEquals(1, roomDb.recurringExpenseDao().getByHousehold("sheet-chain").size)
+            assertEquals(1, roomDb.billSplitDao().observeAll().first().size)
+        } finally {
+            roomDb.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun pendingMovimientoDao_inFlightEditProtectsAgainstStaleDelete() = runBlocking {
+        val dao = db.pendingMovimientoDao()
+        val original = PendingMovimientoEntity(
+            idUuid = "inflight-1",
+            fecha = "2026-12-15",
+            mesAnio = "2026-12",
+            pagadoPor = "ana@hogar.cl",
+            categoria = "Supermercado",
+            descripcion = "Compra original",
+            moneda = "CLP",
+            montoOriginal = 10_000.0,
+            tipoCambio = 1.0,
+            montoClp = 10_000L,
+            modoReparto = "Partes iguales",
+            detalleRepartoJson = """{"ana@hogar.cl":100.0}""",
+            registradoPor = "ana@hogar.cl",
+            tipoMovimiento = "GASTO",
+            createdAt = 100L
+        )
+        dao.insert(original)
+
+        // Usuario edita el monto mientras SyncMovimientosWorker aún está enviando el snapshot previo
+        val updatedRows = dao.updatePendingIfUnsynced(
+            idUuid = original.idUuid,
+            fecha = original.fecha,
+            mesAnio = original.mesAnio,
+            pagadoPor = original.pagadoPor,
+            categoria = original.categoria,
+            descripcion = "Compra editada en vuelo",
+            moneda = original.moneda,
+            montoOriginal = 18_500.0,
+            tipoCambio = original.tipoCambio,
+            montoClp = 18_500L,
+            modoReparto = original.modoReparto,
+            detalleRepartoJson = original.detalleRepartoJson,
+            tipoMovimiento = original.tipoMovimiento
+        )
+        assertEquals(1, updatedRows)
+
+        // deleteIfUnchanged con snapshot obsoleto NO borra la fila editada
+        val staleDeleted = dao.deleteIfUnchanged(
+            idUuid = original.idUuid,
+            fecha = original.fecha,
+            mesAnio = original.mesAnio,
+            pagadoPor = original.pagadoPor,
+            categoria = original.categoria,
+            descripcion = original.descripcion,
+            moneda = original.moneda,
+            montoOriginal = original.montoOriginal,
+            tipoCambio = original.tipoCambio,
+            montoClp = original.montoClp,
+            modoReparto = original.modoReparto,
+            detalleRepartoJson = original.detalleRepartoJson,
+            tipoMovimiento = original.tipoMovimiento
+        )
+        assertEquals(0, staleDeleted)
+        assertEquals(18_500L, dao.getByUuid(original.idUuid)?.montoClp)
+
+        // deleteIfUnchanged con el payload actualizado sí limpia la fila
+        val freshDeleted = dao.deleteIfUnchanged(
+            idUuid = original.idUuid,
+            fecha = original.fecha,
+            mesAnio = original.mesAnio,
+            pagadoPor = original.pagadoPor,
+            categoria = original.categoria,
+            descripcion = "Compra editada en vuelo",
+            moneda = original.moneda,
+            montoOriginal = 18_500.0,
+            tipoCambio = original.tipoCambio,
+            montoClp = 18_500L,
+            modoReparto = original.modoReparto,
+            detalleRepartoJson = original.detalleRepartoJson,
+            tipoMovimiento = original.tipoMovimiento
+        )
+        assertEquals(1, freshDeleted)
+        assertEquals(0, dao.countPending())
+    }
+
+    @Test
+    fun databaseWithTransaction_rollsBackAllTablesAtomicallyOnFailure() = runBlocking {
+        val recurringDao = db.recurringExpenseDao()
+        val pendingDao = db.pendingMovimientoDao()
+        val recurring = RecurringExpenseEntity(
+            id = "tx-rec-1",
+            spreadsheetId = "sheet-tx",
+            descripcion = "Luz",
+            categoria = "Cuentas y Servicios",
+            montoOriginal = 32_000.0,
+            dayOfMonth = 10
+        )
+        recurringDao.upsert(recurring)
+
+        val err = runCatching {
+            db.withTransaction {
+                pendingDao.insert(
+                    PendingMovimientoEntity(
+                        idUuid = "tx-mov-1",
+                        fecha = "2026-12-10",
+                        mesAnio = "2026-12",
+                        pagadoPor = "ana@hogar.cl",
+                        categoria = "Cuentas y Servicios",
+                        descripcion = "Luz",
+                        moneda = "CLP",
+                        montoOriginal = 32_000.0,
+                        tipoCambio = 1.0,
+                        montoClp = 32_000L,
+                        modoReparto = "Partes iguales",
+                        detalleRepartoJson = """{"ana@hogar.cl":100.0}""",
+                        registradoPor = "ana@hogar.cl",
+                        tipoMovimiento = "GASTO",
+                        createdAt = 500L
+                    )
+                )
+                recurringDao.markApplied("tx-rec-1", "2026-12")
+                throw IllegalStateException("Fallo atómico simulado")
+            }
+        }.exceptionOrNull()
+
+        assertTrue(err is IllegalStateException)
+        assertEquals(0, pendingDao.countPending())
+        assertEquals(null, recurringDao.getByHousehold("sheet-tx").single().lastAppliedMesAnio)
     }
 }

@@ -151,3 +151,130 @@ internal fun equalPorcentajesInput(
     integrantes = integrantes,
     pagadoPorEmail = pagadoPorEmail
 ).mapValues { (_, v) -> formatDecimalUs(v) }
+
+internal fun applyTipoMovimientoToState(
+    state: NuevoGastoUiState,
+    tipo: TipoMovimiento
+): NuevoGastoUiState {
+    if (state.tipoMovimiento == tipo) return state
+    val defaultCategory = when (tipo) {
+        TipoMovimiento.INGRESO ->
+            state.incomeCategories.firstOrNull() ?: Constants.INCOME_CATEGORIES.first()
+
+        TipoMovimiento.TRANSFERENCIA -> Constants.CATEGORY_TRANSFERENCIA
+
+        TipoMovimiento.GASTO ->
+            state.expenseCategories.firstOrNull() ?: Constants.DEFAULT_CATEGORIES.first()
+    }
+    val nextRecipients = if (tipo == TipoMovimiento.TRANSFERENCIA) {
+        NuevoGastoFormHelpers.resolveTransferRecipients(
+            members = state.integrantes,
+            payerEmail = state.pagadoPorEmail,
+            currentRecipients = state.transferRecipientEmails,
+            autoSelectSingle = true
+        )
+    } else {
+        state.transferRecipientEmails
+    }
+    return state.copy(
+        tipoMovimiento = tipo,
+        categoria = defaultCategory,
+        transferRecipientEmails = nextRecipients,
+        validationError = null
+    )
+}
+
+internal fun applyPayerSelectionToState(
+    state: NuevoGastoUiState,
+    email: String
+): NuevoGastoUiState {
+    val filteredRecipients = state.transferRecipientEmails
+        .filterNot { it.equals(email, ignoreCase = true) }
+        .toSet()
+    val nextRecipients = NuevoGastoFormHelpers.resolveTransferRecipients(
+        members = state.integrantes,
+        payerEmail = email,
+        currentRecipients = filteredRecipients,
+        autoSelectSingle = state.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
+    )
+    val filteredAmounts = state.transferRecipientAmounts
+        .filterKeys { !it.equals(email, ignoreCase = true) }
+    return state.copy(
+        pagadoPorEmail = email,
+        transferRecipientEmails = nextRecipients,
+        transferRecipientAmounts = filteredAmounts,
+        validationError = null
+    )
+}
+
+internal fun toggleTransferRecipientInState(
+    state: NuevoGastoUiState,
+    email: String
+): NuevoGastoUiState {
+    if (email.equals(state.pagadoPorEmail, ignoreCase = true)) return state
+    val prevSelected = state.selectedTransferRecipients.map { it.email }
+    val alreadySelected = state.transferRecipientEmails.any {
+        it.equals(email, ignoreCase = true)
+    }
+    val nextSet = if (alreadySelected) {
+        state.transferRecipientEmails.filterNot { it.equals(email, ignoreCase = true) }.toSet()
+    } else {
+        state.transferRecipientEmails + email
+    }
+    val nextSelected = state.availableTransferRecipients
+        .filter { member -> nextSet.any { it.equals(member.email, ignoreCase = true) } }
+        .map { it.email }
+    var nextAmounts = state.transferRecipientAmounts
+    var nextMontoInput = state.montoInput
+    if (prevSelected.size == 1 && nextSelected.size == 2 && state.montoInput.isNotBlank()) {
+        val firstEmail = prevSelected.first()
+        if (nextAmounts[firstEmail].isNullOrBlank()) {
+            nextAmounts = nextAmounts + (firstEmail to state.montoInput)
+        }
+    } else if (prevSelected.size == 2 && nextSelected.size == 1) {
+        val carried = nextAmounts[nextSelected.first()]
+        if (!carried.isNullOrBlank()) nextMontoInput = carried
+    }
+    return state.copy(
+        transferRecipientEmails = nextSet,
+        transferRecipientAmounts = nextAmounts,
+        montoInput = nextMontoInput,
+        validationError = null
+    )
+}
+
+internal fun applyTemplateToUiState(
+    state: NuevoGastoUiState,
+    plantilla: GastoPlantilla
+): Pair<NuevoGastoUiState, Moneda> {
+    val targetMoneda = Moneda.fromCode(plantilla.moneda)
+    val formattedAmount = NuevoGastoFormHelpers.formatAmountForInput(
+        moneda = targetMoneda,
+        amount = plantilla.montoOriginal
+    )
+    val parsedModo = ModoReparto.fromSheetValue(plantilla.modoReparto)
+        .takeIf { it in ModoReparto.selectableModes }
+        ?: state.modoReparto
+    val matchedCategory = state.expenseCategories.firstOrNull {
+        it.equals(plantilla.categoria, ignoreCase = true)
+    } ?: state.expenseCategories.firstOrNull() ?: Constants.DEFAULT_CATEGORIES.first()
+    val pctMap = if (parsedModo == ModoReparto.PORCENTAJE &&
+        state.porcentajesInput.isEmpty() &&
+        state.integrantes.isNotEmpty()
+    ) {
+        equalPorcentajesInput(state.integrantes, state.pagadoPorEmail)
+    } else {
+        state.porcentajesInput
+    }
+    val updated = state.copy(
+        tipoMovimiento = TipoMovimiento.GASTO,
+        categoria = matchedCategory,
+        descripcion = plantilla.descripcion,
+        montoInput = formattedAmount,
+        modoReparto = parsedModo,
+        porcentajesInput = pctMap,
+        appliedSuggestionId = null,
+        validationError = null
+    )
+    return updated to targetMoneda
+}

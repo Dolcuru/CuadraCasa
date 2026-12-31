@@ -51,6 +51,7 @@ import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.logic.CategoriaGastoResumen
 import cl.cuadracasa.app.domain.logic.ResumenFamiliarData
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlin.math.abs
 
@@ -320,92 +321,141 @@ private fun TopCategoriesSection(
 @Composable
 private fun PeriodComparisonRow(data: ResumenFamiliarData) {
     val semanticColors = MaterialTheme.semanticColors
-    // Comparación vs período anterior y promedio mensual
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = stringResource(
-                    if (data.isWholeYear) {
-                        R.string.resumen_vs_prev_year
-                    } else {
-                        R.string.resumen_vs_prev_month
-                    }
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            val diffColor = when {
-                data.variacionVsMesAnteriorClp > 0L -> semanticColors.negative
-                data.variacionVsMesAnteriorClp < 0L -> semanticColors.positive
-                else -> MaterialTheme.colorScheme.onSurface
-            }
-            Text(
-                text = formatSignedClp(data.variacionVsMesAnteriorClp),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = diffColor
-            )
-            Text(
-                text = data.variacionVsMesAnteriorPct?.let { pct ->
-                    val sign = if (pct > 0.0) "+" else ""
-                    stringResource(
-                        R.string.resumen_vs_prev_pct,
-                        sign,
-                        ValidationUtils.formatPercent(pct),
-                        ValidationUtils.formatClp(data.gastosMesAnteriorClp)
-                    )
-                } ?: stringResource(
-                    if (data.isWholeYear) {
-                        R.string.resumen_no_expenses_prev_year
-                    } else {
-                        R.string.resumen_no_expenses_prev_month
-                    }
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+    val stackComparison = rememberShouldStackCompact()
+    val diffColor = when {
+        data.variacionVsMesAnteriorClp > 0L -> semanticColors.negative
+        data.variacionVsMesAnteriorClp < 0L -> semanticColors.positive
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val vsPrevTitle = stringResource(
+        if (data.isWholeYear) {
+            R.string.resumen_vs_prev_year
+        } else {
+            R.string.resumen_vs_prev_month
         }
+    )
+    val vsPrevSubtitle = data.variacionVsMesAnteriorPct?.let { pct ->
+        val sign = if (pct > 0.0) "+" else ""
+        stringResource(
+            R.string.resumen_vs_prev_pct,
+            sign,
+            ValidationUtils.formatPercent(pct),
+            ValidationUtils.formatClp(data.gastosMesAnteriorClp)
+        )
+    } ?: stringResource(
+        if (data.isWholeYear) {
+            R.string.resumen_no_expenses_prev_year
+        } else {
+            R.string.resumen_no_expenses_prev_month
+        }
+    )
+    val avgTitle = if (data.selectedYear != null) {
+        stringResource(R.string.resumen_monthly_avg_year, data.selectedYear)
+    } else {
+        stringResource(R.string.resumen_monthly_avg_12m)
+    }
+    val avgSubtitle = if (data.mesesConActividadGastos == 0) {
+        stringResource(R.string.resumen_no_active_expense_months)
+    } else {
+        pluralStringResource(
+            R.plurals.resumen_active_expense_months,
+            data.mesesConActividadGastos,
+            data.mesesConActividadGastos
+        )
+    }
 
+    // Comparación vs período anterior y promedio mensual
+    if (stackComparison) {
         Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            horizontalAlignment = Alignment.End
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = if (data.selectedYear != null) {
-                    stringResource(R.string.resumen_monthly_avg_year, data.selectedYear)
-                } else {
-                    stringResource(R.string.resumen_monthly_avg_12m)
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End
-            )
-            Text(
-                text = ValidationUtils.formatClp(data.promedioMensualGastos12MesesClp),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = if (data.mesesConActividadGastos == 0) {
-                    stringResource(R.string.resumen_no_active_expense_months)
-                } else {
-                    pluralStringResource(
-                        R.plurals.resumen_active_expense_months,
-                        data.mesesConActividadGastos,
-                        data.mesesConActividadGastos
-                    )
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = vsPrevTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = formatSignedClp(data.variacionVsMesAnteriorClp),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = diffColor
+                )
+                Text(
+                    text = vsPrevSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = avgTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = ValidationUtils.formatClp(data.promedioMensualGastos12MesesClp),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = avgSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = vsPrevTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = formatSignedClp(data.variacionVsMesAnteriorClp),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = diffColor
+                )
+                Text(
+                    text = vsPrevSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                Text(
+                    text = avgTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End
+                )
+                Text(
+                    text = ValidationUtils.formatClp(data.promedioMensualGastos12MesesClp),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = avgSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End
+                )
+            }
         }
     }
 }
@@ -416,6 +466,7 @@ internal fun TopCategoryRow(
     isWholeYear: Boolean,
     onClick: () -> Unit
 ) {
+    val stackCompact = rememberShouldStackCompact()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -430,18 +481,21 @@ internal fun TopCategoryRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = item.categoria,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (item.superaPresupuesto) {
                     Surface(
@@ -480,13 +534,22 @@ internal fun TopCategoryRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (stackCompact) {
+                Text(
+                    text = ValidationUtils.formatClp(item.gastadoClp),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = ValidationUtils.formatClp(item.gastadoClp),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
-        )
+        if (!stackCompact) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = ValidationUtils.formatClp(item.gastadoClp),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,

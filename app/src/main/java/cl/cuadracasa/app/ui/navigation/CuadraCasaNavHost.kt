@@ -108,9 +108,10 @@ import cl.cuadracasa.app.ui.summary.ResumenScreen
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.rememberIsCompactHeight
 import cl.cuadracasa.app.ui.theme.rememberUseNavigationRail
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 internal fun AppNavTab.icon(): ImageVector = when (this) {
@@ -258,15 +259,19 @@ fun CuadraCasaAppRoot(
         )
     }
 
+    val isOnMainRoute = rootBackStack.lastOrNull() == RootKey.Main
+
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .imePadding()
-            )
+            if (!isOnMainRoute) {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .imePadding()
+                )
+            }
         }
     ) { outerPadding ->
         NavDisplay(
@@ -326,9 +331,9 @@ fun CuadraCasaAppRoot(
                             if (uiState.hasDriveAccess) {
                                 rootBackStack.replaceAll(RootKey.Main)
                             } else {
-                                onRequestGoogleAuth {
-                                    rootBackStack.replaceAll(RootKey.Main)
-                                }
+                                // shouldAutoEnterMain redirige automáticamente al concederse Drive,
+                                // evitando capturar rootBackStack en callbacks que sobrevivan rotación.
+                                onRequestGoogleAuth {}
                             }
                         },
                         onAnalyticsEnabledChanged = onboardingViewModel::onAnalyticsEnabledChanged
@@ -407,6 +412,8 @@ fun CuadraCasaAppRoot(
                         userEmail = uiState.userEmail,
                         syncStatus = syncStatus,
                         pendingCount = pendingCount,
+                        snackbarHostState = snackbarHostState,
+                        driveAuthCompletedEvents = onboardingViewModel.driveAuthCompletedEvents,
                         sharedPurchaseTextFlow = sharedPurchaseTextFlow,
                         sharedPurchaseImageFlow = sharedPurchaseImageFlow,
                         onShowSnackbar = showSnackbar,
@@ -436,6 +443,8 @@ private fun MainTabsScaffold(
     userEmail: String,
     syncStatus: SyncStatus,
     pendingCount: Int,
+    snackbarHostState: SnackbarHostState,
+    driveAuthCompletedEvents: Flow<Unit>,
     sharedPurchaseTextFlow: StateFlow<String?>,
     sharedPurchaseImageFlow: StateFlow<Uri?>,
     onShowSnackbar: (String) -> Unit,
@@ -476,7 +485,10 @@ private fun MainTabsScaffold(
     val drawerTabs = layoutConfig.drawerTabs
     var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
 
-    val copyPreviousBudgetEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    val copyPreviousBudgetChannel = remember { Channel<Unit>(Channel.BUFFERED) }
+    val copyPreviousBudgetEvents = remember(copyPreviousBudgetChannel) {
+        copyPreviousBudgetChannel.receiveAsFlow()
+    }
 
     if (showSignOutDialog) {
         SignOutConfirmDialog(
@@ -505,7 +517,18 @@ private fun MainTabsScaffold(
     }
     val currentNavigateToTab by rememberUpdatedState(navigateToTab)
 
-    LaunchedEffect(topBarViewModel, sharedPurchaseTextFlow, sharedPurchaseImageFlow) {
+    LaunchedEffect(
+        topBarViewModel,
+        sharedPurchaseTextFlow,
+        sharedPurchaseImageFlow,
+        driveAuthCompletedEvents
+    ) {
+        launch {
+            driveAuthCompletedEvents.collect {
+                onRetryManualSync()
+                topBarViewModel.refreshUserBalanceSilently()
+            }
+        }
         launch {
             topBarViewModel.snackbarMessages.collect { message ->
                 currentOnShowSnackbar(message)
@@ -717,6 +740,12 @@ private fun MainTabsScaffold(
 
             Scaffold(
                 modifier = Modifier.weight(1f),
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.imePadding()
+                    )
+                },
                 topBar = {
                     MainTopBarSection(
                         currentRoute = currentRoute,
@@ -732,15 +761,14 @@ private fun MainTabsScaffold(
                             topBarViewModel.refreshUserBalanceSilently()
                         },
                         onReauthorizeAndSync = {
-                            onRequireReauth {
-                                onRetryManualSync()
-                                topBarViewModel.refreshUserBalanceSilently()
-                            }
+                            // La continuación se dispara vía driveAuthCompletedEvents sin retener
+                            // lambdas de UI/ViewModel dentro del AuthOnboardingViewModel.
+                            onRequireReauth {}
                         },
                         onOpenSpreadsheet = onOpenSpreadsheet,
                         onShareSpreadsheet = onShareSpreadsheet,
                         onRefreshUsdRate = { topBarViewModel.refreshUsdRate(forceRefresh = true) },
-                        onCopyPreviousBudget = { copyPreviousBudgetEvents.tryEmit(Unit) },
+                        onCopyPreviousBudget = { copyPreviousBudgetChannel.trySend(Unit) },
                         onNavigateToRoute = navigateToTab
                     )
                 },

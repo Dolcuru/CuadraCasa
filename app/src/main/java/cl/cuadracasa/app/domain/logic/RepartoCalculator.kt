@@ -3,18 +3,22 @@ package cl.cuadracasa.app.domain.logic
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Movimiento
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import java.math.BigInteger
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.random.Random
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.put
 
 object RepartoCalculator {
-    private val gson = Gson()
-    private val mapType = object : TypeToken<Map<String, Double?>>() {}.type
+    private val jsonParser = Json { isLenient = true }
 
     /**
      * Genera el mapa email -> porcentaje materializado al momento de insertar el gasto.
@@ -236,14 +240,21 @@ object RepartoCalculator {
         return result
     }
 
-    fun toJson(detalle: Map<String, Double>): String = gson.toJson(detalle)
+    fun toJson(detalle: Map<String, Double>): String = buildJsonObject {
+        for ((key, value) in detalle) {
+            put(key, value)
+        }
+    }.toString()
 
     fun fromJson(json: String): Map<String, Double> {
         if (json.isBlank()) return emptyMap()
         return try {
-            val raw = gson.fromJson<Map<String, Double?>>(json, mapType) ?: return emptyMap()
-            buildMap(raw.size) {
-                for ((key, value) in raw) {
+            val obj = jsonParser.parseToJsonElement(json) as? JsonObject ?: return emptyMap()
+            buildMap(obj.size) {
+                for ((key, element) in obj) {
+                    val value = (element as? JsonPrimitive)
+                        ?.takeIf { it !is JsonNull }
+                        ?.doubleOrNull
                     if (value != null && value.isFinite() && value >= 0.0) {
                         put(key, value)
                     }

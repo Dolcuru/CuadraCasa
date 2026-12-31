@@ -63,6 +63,7 @@ import cl.cuadracasa.app.domain.model.ResumenSection
 import cl.cuadracasa.app.domain.model.SaldosSection
 import cl.cuadracasa.app.domain.model.SectionLayout
 import cl.cuadracasa.app.ui.navigation.icon
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 
 private enum class CustomizableScreenTab(@param:StringRes val labelRes: Int) {
     RESUMEN(R.string.top_bar_title_resumen),
@@ -417,53 +418,115 @@ private fun TabOrderRow(
         },
         tab.label
     )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
-            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Icon(
-            imageVector = tab.icon(),
-            contentDescription = null,
-            tint = if (inBar) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
+    val stackRow = rememberShouldStackCompact()
+    if (stackRow) {
+        Column(
             modifier = Modifier
-                .padding(end = 6.dp)
-                .size(20.dp)
-        )
-        Text(
-            text = tab.label,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        IconButton(onClick = onMoveUp, enabled = canMoveUp) {
-            Icon(
-                imageVector = Icons.Default.KeyboardArrowUp,
-                contentDescription = stringResource(R.string.layout_move_up_a11y, tab.label)
-            )
-        }
-        IconButton(onClick = onMoveDown, enabled = canMoveDown) {
-            Icon(
-                imageVector = Icons.Default.KeyboardArrowDown,
-                contentDescription = stringResource(R.string.layout_move_down_a11y, tab.label)
-            )
-        }
-        Switch(
-            checked = inBar,
-            enabled = canToggle,
-            onCheckedChange = { onToggle() },
-            modifier = Modifier.semantics {
-                contentDescription = toggleBarA11y
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 52.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = tab.icon(),
+                    contentDescription = null,
+                    tint = if (inBar) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = tab.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
             }
-        )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End
+            ) {
+                IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowUp,
+                        contentDescription = stringResource(R.string.layout_move_up_a11y, tab.label)
+                    )
+                }
+                IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = stringResource(
+                            R.string.layout_move_down_a11y,
+                            tab.label
+                        )
+                    )
+                }
+                Switch(
+                    checked = inBar,
+                    enabled = canToggle,
+                    onCheckedChange = { onToggle() },
+                    modifier = Modifier.semantics {
+                        contentDescription = toggleBarA11y
+                    }
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 52.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = tab.icon(),
+                contentDescription = null,
+                tint = if (inBar) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .size(20.dp)
+            )
+            Text(
+                text = tab.label,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowUp,
+                    contentDescription = stringResource(R.string.layout_move_up_a11y, tab.label)
+                )
+            }
+            IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.layout_move_down_a11y, tab.label)
+                )
+            }
+            Switch(
+                checked = inBar,
+                enabled = canToggle,
+                onCheckedChange = { onToggle() },
+                modifier = Modifier.semantics {
+                    contentDescription = toggleBarA11y
+                }
+            )
+        }
     }
 }
 
@@ -617,55 +680,111 @@ private fun <T : Enum<T>> SectionOrderList(
                     },
                     sectionLabel
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 52.dp)
-                        .padding(start = 14.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = sectionLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isVisible) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = { onMove(section, -1) }, enabled = index > 0) {
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowUp,
-                            contentDescription = stringResource(
-                                R.string.layout_move_up_a11y,
-                                sectionLabel
-                            )
-                        )
-                    }
-                    IconButton(
-                        onClick = { onMove(section, 1) },
-                        enabled = index < layout.order.lastIndex
+                val stackSectionRow = rememberShouldStackCompact()
+                if (stackSectionRow) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = stringResource(
-                                R.string.layout_move_down_a11y,
-                                sectionLabel
+                        Text(
+                            text = sectionLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (isVisible) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            IconButton(onClick = { onMove(section, -1) }, enabled = index > 0) {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowUp,
+                                    contentDescription = stringResource(
+                                        R.string.layout_move_up_a11y,
+                                        sectionLabel
+                                    )
+                                )
+                            }
+                            IconButton(
+                                onClick = { onMove(section, 1) },
+                                enabled = index < layout.order.lastIndex
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = stringResource(
+                                        R.string.layout_move_down_a11y,
+                                        sectionLabel
+                                    )
+                                )
+                            }
+                            Switch(
+                                checked = isVisible,
+                                enabled = canToggle,
+                                onCheckedChange = { onToggle(section) },
+                                modifier = Modifier.semantics {
+                                    contentDescription = visibilityA11y
+                                }
                             )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .padding(start = 14.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = sectionLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (isVisible) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { onMove(section, -1) }, enabled = index > 0) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowUp,
+                                contentDescription = stringResource(
+                                    R.string.layout_move_up_a11y,
+                                    sectionLabel
+                                )
+                            )
+                        }
+                        IconButton(
+                            onClick = { onMove(section, 1) },
+                            enabled = index < layout.order.lastIndex
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = stringResource(
+                                    R.string.layout_move_down_a11y,
+                                    sectionLabel
+                                )
+                            )
+                        }
+                        Switch(
+                            checked = isVisible,
+                            enabled = canToggle,
+                            onCheckedChange = { onToggle(section) },
+                            modifier = Modifier.semantics {
+                                contentDescription = visibilityA11y
+                            }
                         )
                     }
-                    Switch(
-                        checked = isVisible,
-                        enabled = canToggle,
-                        onCheckedChange = { onToggle(section) },
-                        modifier = Modifier.semantics {
-                            contentDescription = visibilityA11y
-                        }
-                    )
                 }
             }
         }

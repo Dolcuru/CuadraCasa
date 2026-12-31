@@ -456,39 +456,13 @@ class ImportarCartolaViewModel @Inject constructor(
                         }
 
                         if (builtMovimientos.isNotEmpty()) {
-                            val chunks = builtMovimientos.chunked(IMPORT_BATCH_SIZE)
-                            chunks.forEachIndexed { index, chunk ->
-                                _uiState.update {
-                                    it.copy(
-                                        importProgressText =
-                                            "Subiendo lote ${index + 1} de ${chunks.size} " +
-                                                "(${builtMovimientos.size} movimientos)…"
-                                    )
-                                }
-                                sheetsRepository.appendMovimientos(spreadsheetId, chunk)
-                            }
-
-                            _uiState.update {
-                                it.copy(importProgressText = "Recalculando saldos y liquidación…")
-                            }
-                            val (liquidacionData, rowsA2ToD30) = withContext(defaultDispatcher) {
-                                val combinedMovimientos = existingMovimientos + builtMovimientos
-                                val data = LiquidacionCalculator.calcular(
-                                    integrantes = integrantes,
-                                    movimientos = combinedMovimientos,
-                                    onWarning = { msg -> Log.w(TAG, msg) }
-                                )
-                                val rows = LiquidacionCalculator.buildSheetRowsA2ToD30(
-                                    data = data,
-                                    onWarning = { msg -> Log.w(TAG, msg) }
-                                )
-                                data to rows
-                            }
-                            sheetsRepository.overwriteLiquidacion(spreadsheetId, rowsA2ToD30)
-                            val userSaldo = liquidacionData.saldos.firstOrNull {
-                                it.integrante.equals(userEmail, ignoreCase = true)
-                            }
-                            topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
+                            uploadMovementChunksAndRecalculate(
+                                spreadsheetId = spreadsheetId,
+                                builtMovimientos = builtMovimientos,
+                                existingMovimientos = existingMovimientos,
+                                effectiveMembers = effectiveMembers,
+                                userEmail = userEmail
+                            )
                         }
                         Triple(existingIds, builtMovimientos, dupCount)
                     }
@@ -541,6 +515,81 @@ class ImportarCartolaViewModel @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun uploadMovementChunksAndRecalculate(
+        spreadsheetId: String,
+        builtMovimientos: List<Movimiento>,
+        existingMovimientos: List<Movimiento>,
+        effectiveMembers: List<Integrante>,
+        userEmail: String
+    ) {
+        val chunks = builtMovimientos.chunked(IMPORT_BATCH_SIZE)
+        val uploadedSoFar = mutableListOf<Movimiento>()
+        var chunkFailure: Throwable? = null
+        for ((index, chunk) in chunks.withIndex()) {
+            _uiState.update {
+                it.copy(
+                    importProgressText =
+                        "Subiendo lote ${index + 1} de ${chunks.size} " +
+                            "(${builtMovimientos.size} movimientos)…"
+                )
+            }
+            try {
+                sheetsRepository.appendMovimientos(spreadsheetId, chunk)
+                uploadedSoFar.addAll(chunk)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                chunkFailure = e
+                break
+            }
+        }
+
+        if (uploadedSoFar.isNotEmpty()) {
+            _uiState.update {
+                it.copy(importProgressText = "Recalculando saldos y liquidación…")
+            }
+            val (liquidacionData, rowsA2ToD30) = withContext(defaultDispatcher) {
+                val combinedMovimientos = existingMovimientos + uploadedSoFar
+                val data = LiquidacionCalculator.calcular(
+                    integrantes = effectiveMembers,
+                    movimientos = combinedMovimientos,
+                    onWarning = { msg -> Log.w(TAG, msg) }
+                )
+                val rows = LiquidacionCalculator.buildSheetRowsA2ToD30(
+                    data = data,
+                    onWarning = { msg -> Log.w(TAG, msg) }
+                )
+                data to rows
+            }
+            runCatching {
+                sheetsRepository.overwriteLiquidacion(spreadsheetId, rowsA2ToD30)
+                val userSaldo = liquidacionData.saldos.firstOrNull {
+                    it.integrante.equals(userEmail, ignoreCase = true)
+                }
+                topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
+            }
+            if (chunkFailure != null) {
+                markUploadedItemsInState(uploadedSoFar)
+            }
+        }
+        chunkFailure?.let { throw it }
+    }
+
+    private fun markUploadedItemsInState(uploaded: List<Movimiento>) {
+        val uploadedIds = uploaded.map { it.idUuid.trim().lowercase(Locale.ROOT) }.toSet()
+        _uiState.update { state ->
+            state.copy(
+                items = state.items.map { item ->
+                    if (item.idUuid.trim().lowercase(Locale.ROOT) in uploadedIds) {
+                        item.copy(alreadyInSheet = true, selected = false)
+                    } else {
+                        item
+                    }
+                }
+            )
         }
     }
 

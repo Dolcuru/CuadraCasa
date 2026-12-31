@@ -6,6 +6,7 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
+import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
 import cl.cuadracasa.app.data.auth.SilentAuthResult
@@ -17,18 +18,24 @@ import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
 import cl.cuadracasa.app.data.remote.ApiHttpException
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
+import cl.cuadracasa.app.data.remote.MovimientoNotFoundException
 import cl.cuadracasa.app.data.remote.RetryableApiException
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.remote.safeLogSummary
 import cl.cuadracasa.app.domain.logic.LiquidacionCalculator
+import cl.cuadracasa.app.domain.logic.ResumenCalculator
 import cl.cuadracasa.app.domain.model.Movimiento
+import cl.cuadracasa.app.domain.model.TipoMovimiento
+import cl.cuadracasa.app.widget.CuadraCasaWidgetSnapshot
+import cl.cuadracasa.app.widget.CuadraCasaWidgetUpdater
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 internal data class PendingBatchPlan(
@@ -54,7 +61,8 @@ class SyncMovimientosWorker @AssistedInject constructor(
     private val tokenRepository: TokenRepository,
     private val preferencesRepository: PreferencesRepository,
     private val syncStatusRepository: SyncStatusRepository,
-    private val syncScheduler: SyncScheduler
+    private val syncScheduler: SyncScheduler,
+    private val widgetUpdater: CuadraCasaWidgetUpdater
 ) : CoroutineWorker(appContext, params) {
 
     private var hasAttemptedSilentRefreshInRun: Boolean = false
@@ -167,11 +175,19 @@ class SyncMovimientosWorker @AssistedInject constructor(
                             val latest = pendingMovimientoDao.getByUuid(editedUuid)
                             if (latest == null) {
                                 // El usuario eliminó el pendiente mientras se subía: borra la fila remota.
+                                // Si ya no existe en Sheets (otro dispositivo la eliminó), se trata como éxito idempotente.
                                 when (
                                     val step = executeStep(
                                         "eliminación de movimiento cancelado en vuelo"
                                     ) {
-                                        sheetsRepository.deleteMovimiento(spreadsheetId, editedUuid)
+                                        try {
+                                            sheetsRepository.deleteMovimiento(
+                                                spreadsheetId,
+                                                editedUuid
+                                            )
+                                        } catch (_: MovimientoNotFoundException) {
+                                            // Ya fue eliminada remotamente; objetivo cumplido.
+                                        }
                                     }
                                 ) {
                                     is SyncStepOutcome.Success -> {
@@ -248,7 +264,13 @@ class SyncMovimientosWorker @AssistedInject constructor(
         val latestDomain = latest.toDomain()
         return when (
             val updateStep = executeStep("propagación de edición en vuelo") {
-                sheetsRepository.updateMovimiento(spreadsheetId, latestDomain)
+                try {
+                    sheetsRepository.updateMovimiento(spreadsheetId, latestDomain)
+                } catch (_: MovimientoNotFoundException) {
+                    // Si otro dispositivo borró la fila mientras se editaba localmente,
+                    // se reinserta la versión editada en lugar de bloquear la cola para siempre.
+                    sheetsRepository.appendMovimientos(spreadsheetId, listOf(latestDomain))
+                }
             }
         ) {
             is SyncStepOutcome.Success -> {
@@ -261,6 +283,8 @@ class SyncMovimientosWorker @AssistedInject constructor(
                 }
                 if (idx >= 0) {
                     allMovimientos[idx] = latestDomain
+                } else {
+                    allMovimientos.add(latestDomain)
                 }
                 deletePendingIfUnchanged(latest)
                 null
@@ -298,9 +322,52 @@ class SyncMovimientosWorker @AssistedInject constructor(
                 sheetsRepository.overwriteLiquidacion(spreadsheetId, rowsA2ToD30)
             }
         ) {
-            is SyncStepOutcome.Success -> null
+            is SyncStepOutcome.Success -> {
+                refreshWidgetSnapshotBestEffort(
+                    spreadsheetId = spreadsheetId,
+                    allMovimientos = allMovimientos,
+                    liquidacionData = liquidacionData
+                )
+                null
+            }
+
             is SyncStepOutcome.Terminal -> step.result
         }
+    }
+
+    private suspend fun refreshWidgetSnapshotBestEffort(
+        spreadsheetId: String,
+        allMovimientos: List<Movimiento>,
+        liquidacionData: cl.cuadracasa.app.domain.model.LiquidacionData
+    ) {
+        val currentMonth = DateTimeUtils.deriveMesAnio(DateTimeUtils.todayIsoSantiago())
+        val monthLabel = ResumenCalculator.formatMonthLabel(currentMonth)
+        val monthlyExpenseClp = allMovimientos
+            .asSequence()
+            .filter {
+                it.mesAnio == currentMonth && it.tipoMovimiento == TipoMovimiento.GASTO
+            }
+            .sumOf { it.montoClp }
+        val userEmail = preferencesRepository.getUserEmail().orEmpty().trim()
+        val userBalanceClp = if (userEmail.isNotBlank()) {
+            liquidacionData.saldos.firstOrNull {
+                it.integrante.equals(userEmail, ignoreCase = true)
+            }?.saldoNetoClp
+        } else {
+            null
+        }
+        val activeHouseName = preferencesRepository.savedHouseholdsFlow.first()
+            .firstOrNull { it.spreadsheetId == spreadsheetId }
+            ?.nombre
+            .orEmpty()
+        widgetUpdater.updateSnapshot(
+            CuadraCasaWidgetSnapshot(
+                userBalanceClp = userBalanceClp,
+                monthlyExpenseClp = monthlyExpenseClp,
+                monthLabel = monthLabel,
+                householdName = activeHouseName
+            )
+        )
     }
 
     private suspend fun <T> executeStep(

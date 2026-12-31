@@ -27,9 +27,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -44,6 +41,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import cl.cuadracasa.app.R
 import cl.cuadracasa.app.data.local.AppThemeOption
 import cl.cuadracasa.app.data.local.ThemeMode
+import cl.cuadracasa.app.ui.theme.AdaptiveSegmentedSelector
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
 import cl.cuadracasa.app.ui.theme.ThemePreviewSwatch
@@ -113,36 +112,25 @@ internal fun AppearanceAndThemeCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    ThemeMode.entries.forEachIndexed { index, mode ->
+                AdaptiveSegmentedSelector(
+                    options = ThemeMode.entries,
+                    selectedOption = themeMode,
+                    onSelect = onThemeModeSelected,
+                    labelFor = { it.label },
+                    minWidthDp = 380.dp,
+                    iconFor = { mode ->
                         val icon = when (mode) {
                             ThemeMode.SYSTEM -> CuadraCasaIcons.BrightnessAuto
                             ThemeMode.LIGHT -> CuadraCasaIcons.LightMode
                             ThemeMode.DARK -> CuadraCasaIcons.DarkMode
                         }
-                        SegmentedButton(
-                            selected = themeMode == mode,
-                            onClick = { onThemeModeSelected(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = ThemeMode.entries.size
-                            ),
-                            icon = {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        ) {
-                            Text(
-                                text = mode.label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
-                }
+                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -250,6 +238,7 @@ private fun ThemePaletteCard(
         modifier = modifier
             .heightIn(min = 84.dp)
             .clip(cardShape)
+            .semantics(mergeDescendants = true) {}
             .selectable(
                 selected = selected,
                 role = Role.RadioButton,
@@ -325,7 +314,8 @@ private fun ThemeSwatchPreview(swatch: ThemePreviewSwatch, modifier: Modifier = 
                 color = MaterialTheme.colorScheme.outlineVariant,
                 shape = pillShape
             )
-            .padding(horizontal = 6.dp),
+            .padding(horizontal = 6.dp)
+            .clearAndSetSemantics {},
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -373,7 +363,8 @@ private fun SelectionIndicator(selected: Boolean) {
             modifier = Modifier
                 .size(20.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary),
+                .background(MaterialTheme.colorScheme.primary)
+                .clearAndSetSemantics {},
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -392,6 +383,7 @@ private fun SelectionIndicator(selected: Boolean) {
                     color = MaterialTheme.colorScheme.outlineVariant,
                     shape = CircleShape
                 )
+                .clearAndSetSemantics {}
         )
     }
 }

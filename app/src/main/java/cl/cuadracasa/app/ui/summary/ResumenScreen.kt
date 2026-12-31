@@ -3,6 +3,7 @@ package cl.cuadracasa.app.ui.summary
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,7 +33,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -51,7 +51,9 @@ import cl.cuadracasa.app.ui.components.CenteredLoadingState
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.rememberHeroAmountTextStyle
 import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
 
 @Composable
@@ -420,10 +422,11 @@ internal fun CurrentMonthKpiSection(
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = stringResource(
@@ -433,8 +436,7 @@ internal fun CurrentMonthKpiSection(
                                 R.string.resumen_net_balance_month
                             }
                         ),
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.weight(1f)
+                        style = MaterialTheme.typography.labelLarge
                     )
                     val savingsText = data.tasaAhorroPct?.let { pct ->
                         stringResource(
@@ -456,8 +458,8 @@ internal fun CurrentMonthKpiSection(
                 }
                 Text(
                     text = formatSignedClp(data.balanceNetoMesClp),
-                    style = MaterialTheme.typography.displaySmall,
-                    maxLines = 1,
+                    style = rememberHeroAmountTextStyle(),
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     color = balanceContentColor
                 )
@@ -465,7 +467,7 @@ internal fun CurrentMonthKpiSection(
         }
     }
 
-    val stackKpis = LocalDensity.current.fontScale >= 1.5f
+    val stackKpis = rememberShouldStackCompact(fontScaleThreshold = 1.25f)
     if (isExpanded && !stackKpis) {
         Row(
             modifier = Modifier.fillMaxWidth(),

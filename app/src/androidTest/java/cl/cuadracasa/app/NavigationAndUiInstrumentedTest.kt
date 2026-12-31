@@ -165,9 +165,9 @@ class NavigationAndUiInstrumentedTest {
                     expenseCategories = listOf("Arriendo/Dividendo", "Cuentas y Servicios"),
                     integrantes = listOf(Integrante("ana@hogar.cl", "Ana")),
                     defaultPayerEmail = "ana@hogar.cl",
-                    onSave = { _, desc, _, monto, _, _, _ ->
-                        savedDesc = desc
-                        savedMonto = monto
+                    onSave = { input ->
+                        savedDesc = input.descripcion
+                        savedMonto = input.montoClp
                     },
                     onToggleActive = { _, _ -> },
                     onDelete = {},

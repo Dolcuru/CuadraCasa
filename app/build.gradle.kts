@@ -52,8 +52,8 @@ android {
         applicationId = "cl.cuadracasa.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 29
-        versionName = "2.6.3"
+        versionCode = 30
+        versionName = "2.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -105,6 +105,10 @@ android {
         compose = true
     }
 
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     @Suppress("UnstableApiUsage")
     androidResources {
         localeFilters += listOf("es")
@@ -123,9 +127,6 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1,DEPENDENCIES,INDEX.LIST}"
             // Tablas post-cuánticas (Picnic/SIKE, ~4 MB) de BouncyCastle no usadas por PDFBox
             excludes += "/org/bouncycastle/pqc/**"
-            // Keystores legacy de Java SE no usados en Android (Android usa su propio TrustStore)
-            excludes += "/com/google/api/client/googleapis/google.p12"
-            excludes += "/com/google/api/client/googleapis/google.jks"
         }
     }
 
@@ -173,6 +174,7 @@ configurations.all {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.activity.compose)
@@ -194,6 +196,7 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.kotlinx.serialization.core)
+    implementation(libs.kotlinx.serialization.json)
 
     // Hilt + Hilt Work (ambos procesadores KSP obligatorios para @HiltWorker en runtime)
     implementation(libs.hilt.android)
@@ -219,21 +222,6 @@ dependencies {
 
     // Google Play Services Auth (Identity.getAuthorizationClient)
     implementation(libs.play.services.auth)
-
-    // Google APIs (Sheets, Drive) y cliente HTTP unificado Gson + NetHttpTransport
-    implementation(libs.google.api.services.sheets) {
-        exclude(group = "org.apache.httpcomponents")
-        exclude(group = "com.google.guava", module = "listenablefuture")
-    }
-    implementation(libs.google.api.services.drive) {
-        exclude(group = "org.apache.httpcomponents")
-        exclude(group = "com.google.guava", module = "listenablefuture")
-    }
-    implementation(libs.google.http.client.gson) {
-        exclude(group = "org.apache.httpcomponents")
-        exclude(group = "com.google.guava", module = "listenablefuture")
-    }
-    implementation(libs.gson)
 
     // Lectura local de boletas: Gemini Nano (on-device) + OCR Play Services como respaldo universal
     implementation(libs.mlkit.genai.prompt)
@@ -325,6 +313,7 @@ kover {
                     "dagger.hilt.internal.*",
                     "*ComposableSingletons*",
                     "cl.cuadracasa.app.ui.theme.CuadraCasaIcons*",
+                    "cl.cuadracasa.app.ui.theme.CuadraCasaPreviewMatrix*",
                     "hilt_aggregated_deps.*"
                 )
             }

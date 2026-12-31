@@ -13,7 +13,6 @@ import cl.cuadracasa.app.domain.logic.MovimientosCsvExporter
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
-import com.google.api.client.http.javanet.NetHttpTransport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -75,7 +74,7 @@ class ValidationUtilsTest {
 
     @Test
     fun `findMissingScopes valida autorizacion incremental por modo`() {
-        val authManager = GoogleAuthManager(NetHttpTransport())
+        val authManager = GoogleAuthManager(FakeHttpClientTransport())
         val basicOnlyAbbreviated = listOf(
             Constants.SCOPE_OPENID,
             "email",

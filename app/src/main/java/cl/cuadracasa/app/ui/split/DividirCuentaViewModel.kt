@@ -131,8 +131,7 @@ class DividirCuentaViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val cached = preferencesRepository.getCachedMembers()
-            if (cached.isNotEmpty()) {
+            preferencesRepository.cachedMembersFlow.collect { cached ->
                 _uiState.update { it.copy(householdMembers = cached) }
             }
         }
@@ -314,9 +313,12 @@ class DividirCuentaViewModel @Inject constructor(
         viewModelScope.launch {
             val previousShareUri = _uiState.value.receiptShareUri
             _uiState.update { it.copy(isScanningReceipt = true, scanBadge = null) }
-            val result = receiptImageAnalyzer.analyzeItems(uri)
-            if (result == null) {
+            val result = try {
+                receiptImageAnalyzer.analyzeItems(uri)
+            } finally {
                 _uiState.update { it.copy(isScanningReceipt = false) }
+            }
+            if (result == null) {
                 emitSnackbar(
                     "No se detectaron productos ni total claros. " +
                         "Prueba con mejor luz o ingrésalos manualmente."
@@ -449,14 +451,37 @@ class DividirCuentaViewModel @Inject constructor(
     }
 
     fun addScannedDifferenceAsItem() {
-        val diff = _uiState.value.calculation.scannedTotalDiffClp ?: return
+        val currentState = _uiState.value
+        val diff = currentState.calculation.scannedTotalDiffClp ?: return
         if (diff <= 0L) return
         updateDraft { draft ->
+            val targetTotal = draft.scannedTotalClp
+            val tipPct = draft.tipPercent?.takeIf { it > 0 }
+            val itemPrice = if (tipPct != null && targetTotal != null) {
+                val baseEstimate = (diff * 100.0 / (100 + tipPct)).roundToLong().coerceAtLeast(1L)
+                listOf(baseEstimate, (baseEstimate - 1L).coerceAtLeast(1L), baseEstimate + 1L)
+                    .distinct()
+                    .minBy { candidatePrice ->
+                        val candidateDraft = draft.copy(
+                            items = draft.items + BillSplitItem(
+                                nombre = "Otros consumos",
+                                cantidad = 1,
+                                precioTotalClp = candidatePrice
+                            )
+                        )
+                        abs(
+                            BillSplitCalculator.calculate(candidateDraft).finalTotalClp -
+                                targetTotal
+                        )
+                    }
+            } else {
+                diff
+            }
             draft.copy(
                 items = draft.items + BillSplitItem(
                     nombre = "Otros consumos",
                     cantidad = 1,
-                    precioTotalClp = diff
+                    precioTotalClp = itemPrice
                 )
             )
         }

@@ -41,7 +41,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -64,7 +63,9 @@ import cl.cuadracasa.app.ui.summary.TopCategoryRow
 import cl.cuadracasa.app.ui.summary.TwelveMonthHistoryCard
 import cl.cuadracasa.app.ui.summary.formatSignedClp
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import cl.cuadracasa.app.ui.theme.rememberHeroAmountTextStyle
 import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlin.math.abs
 
@@ -395,10 +396,11 @@ private fun BankFlowKpiSection(data: PersonalBalanceData, isExpanded: Boolean) {
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = stringResource(
@@ -408,8 +410,7 @@ private fun BankFlowKpiSection(data: PersonalBalanceData, isExpanded: Boolean) {
                                 R.string.personal_bank_flow_month
                             }
                         ),
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.weight(1f)
+                        style = MaterialTheme.typography.labelLarge
                     )
                     val savingsText = data.tasaAhorroFlujoPct?.let { pct ->
                         stringResource(
@@ -431,8 +432,8 @@ private fun BankFlowKpiSection(data: PersonalBalanceData, isExpanded: Boolean) {
                 }
                 Text(
                     text = formatSignedClp(data.flujoNetoClp),
-                    style = MaterialTheme.typography.displaySmall,
-                    maxLines = 1,
+                    style = rememberHeroAmountTextStyle(),
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     color = heroContentColor
                 )
@@ -531,7 +532,7 @@ private fun BankFlowKpiSection(data: PersonalBalanceData, isExpanded: Boolean) {
         }
     }
 
-    val stackKpis = LocalDensity.current.fontScale >= 1.5f
+    val stackKpis = rememberShouldStackCompact(fontScaleThreshold = 1.25f)
     if (isExpanded && !stackKpis) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -565,6 +566,7 @@ private fun BankFlowKpiSection(data: PersonalBalanceData, isExpanded: Boolean) {
 @Composable
 private fun RealSpendCard(data: PersonalBalanceData) {
     val semanticColors = MaterialTheme.semanticColors
+    val stackCompact = rememberShouldStackCompact()
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -577,12 +579,11 @@ private fun RealSpendCard(data: PersonalBalanceData) {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            if (stackCompact) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
                         text = stringResource(R.string.personal_real_spend_title),
                         style = MaterialTheme.typography.titleMedium,
@@ -596,51 +597,110 @@ private fun RealSpendCard(data: PersonalBalanceData) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Text(
+                        text = ValidationUtils.formatClp(data.gastoRealTotalClp),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
-                Text(
-                    text = ValidationUtils.formatClp(data.gastoRealTotalClp),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.personal_real_spend_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.personal_real_spend_subtitle,
+                                data.periodLabel.lowercase()
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = ValidationUtils.formatClp(data.gastoRealTotalClp),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            if (stackCompact) {
                 Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.personal_real_spend_individual),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = ValidationUtils.formatClp(data.gastoRealIndividualClp),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.personal_real_spend_individual),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = ValidationUtils.formatClp(data.gastoRealIndividualClp),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.personal_real_spend_shared),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = ValidationUtils.formatClp(data.gastoRealCompartidoClp),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    horizontalAlignment = Alignment.End
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.personal_real_spend_shared),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.End
-                    )
-                    Text(
-                        text = ValidationUtils.formatClp(data.gastoRealCompartidoClp),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.personal_real_spend_individual),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = ValidationUtils.formatClp(data.gastoRealIndividualClp),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Text(
+                            text = stringResource(R.string.personal_real_spend_shared),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End
+                        )
+                        Text(
+                            text = ValidationUtils.formatClp(data.gastoRealCompartidoClp),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
 

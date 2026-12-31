@@ -21,17 +21,11 @@ import cl.cuadracasa.app.ui.onboarding.SilentRestoreDecision
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
-import com.google.api.client.http.LowLevelHttpRequest
-import com.google.api.client.http.LowLevelHttpResponse
-import com.google.api.client.http.javanet.NetHttpTransport
-import com.google.api.client.json.gson.GsonFactory
-import com.google.api.client.testing.http.MockHttpTransport
-import com.google.api.client.testing.http.MockLowLevelHttpRequest
-import com.google.api.client.testing.http.MockLowLevelHttpResponse
 import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -75,7 +69,7 @@ class OAuthShortcutsAndBudgetTest {
     @Test
     fun findMissingScopes_detectsPartialScopeDenialAndShortAliases() {
         val authManager = GoogleAuthManager(
-            httpTransport = NetHttpTransport(),
+            httpTransport = FakeHttpClientTransport(),
             ioDispatcher = UnconfinedTestDispatcher()
         )
 
@@ -117,30 +111,28 @@ class OAuthShortcutsAndBudgetTest {
     @Test
     fun fetchUserInfo_parsesSuccessHttp403AndNetworkErrors() = runTest {
         val authManager = GoogleAuthManager(
-            httpTransport = NetHttpTransport(),
+            httpTransport = FakeHttpClientTransport(),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler)
         )
 
-        val okTransport = mockTransport(
+        val okTransport = FakeHttpClientTransport.staticResponse(
             statusCode = 200,
-            content = """{"email":"  ana@hogar.cl ","name":" Ana "}"""
+            body = """{"email":"  ana@hogar.cl ","name":" Ana "}"""
         )
         assertEquals(
             UserInfoResult.Success(email = "ana@hogar.cl", name = "Ana"),
             authManager.fetchUserInfo("tok", okTransport)
         )
 
-        val forbiddenTransport = mockTransport(statusCode = 403, content = """{"error":"denied"}""")
+        val forbiddenTransport = FakeHttpClientTransport.staticResponse(
+            statusCode = 403,
+            body = """{"error":"denied"}"""
+        )
         val forbidden = authManager.fetchUserInfo("tok", forbiddenTransport)
         assertTrue(forbidden is UserInfoResult.HttpError)
         assertEquals(403, (forbidden as UserInfoResult.HttpError).statusCode)
 
-        val networkTransport = object : MockHttpTransport() {
-            override fun buildRequest(method: String, url: String): LowLevelHttpRequest =
-                object : MockLowLevelHttpRequest() {
-                    override fun execute(): LowLevelHttpResponse = throw IOException("Sin conexión")
-                }
-        }
+        val networkTransport = FakeHttpClientTransport.failing(IOException("Sin conexión"))
         assertTrue(
             authManager.fetchUserInfo("tok", networkTransport) is UserInfoResult.NetworkError
         )
@@ -242,8 +234,8 @@ class OAuthShortcutsAndBudgetTest {
     fun mapHttpException_403And404ReturnClearSpanishMessages() {
         val executor = SheetsApiExecutor(
             googleApiProvider = GoogleApiProvider(
-                NetHttpTransport(),
-                GsonFactory.getDefaultInstance()
+                FakeHttpClientTransport(),
+                Json { ignoreUnknownKeys = true }
             ),
             tokenRepository = TokenRepository()
         )
@@ -328,7 +320,7 @@ class OAuthShortcutsAndBudgetTest {
     @Test
     fun silentAuthHelpers_validateAccountHintUsabilityAndTransientErrors() {
         val authManager = GoogleAuthManager(
-            httpTransport = NetHttpTransport(),
+            httpTransport = FakeHttpClientTransport(),
             ioDispatcher = UnconfinedTestDispatcher()
         )
 
@@ -502,15 +494,4 @@ class OAuthShortcutsAndBudgetTest {
             )
         )
     }
-
-    private fun mockTransport(statusCode: Int, content: String): MockHttpTransport =
-        object : MockHttpTransport() {
-            override fun buildRequest(method: String, url: String): LowLevelHttpRequest =
-                object : MockLowLevelHttpRequest() {
-                    override fun execute(): LowLevelHttpResponse = MockLowLevelHttpResponse()
-                        .setStatusCode(statusCode)
-                        .setContentType("application/json")
-                        .setContent(content)
-                }
-        }
 }

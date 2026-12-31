@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class DatosSortOrder(val label: String) {
     RECIENTES("Más recientes"),
@@ -443,7 +444,8 @@ class DatosViewModel @Inject constructor(
     private val syncScheduler: SyncScheduler,
     private val csvExportRepository: CsvExportRepository,
     private val reauthCoordinator: ReauthCoordinator,
-    @DefaultDispatcher defaultDispatcher: CoroutineDispatcher =
+    @param:DefaultDispatcher
+    private val defaultDispatcher: CoroutineDispatcher =
         Dispatchers.Default
 ) : ViewModel() {
 
@@ -629,7 +631,7 @@ class DatosViewModel @Inject constructor(
             remoteState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 val (movimientos, integrantes, categories) = coroutineScope {
-                    val movsDeferred = async {
+                    val movsDeferred = async(defaultDispatcher) {
                         sheetsRepository.getMovimientos(spreadsheetId).sortedByDescending {
                             it.fecha
                         }
@@ -711,8 +713,15 @@ class DatosViewModel @Inject constructor(
 
     fun deletePending(movimiento: Movimiento) {
         viewModelScope.launch {
-            pendingMovimientoDao.deleteByUuid(movimiento.idUuid)
-            _undoableDeletes.trySend(movimiento)
+            val deletedRows = pendingMovimientoDao.deleteByUuid(movimiento.idUuid)
+            if (deletedRows > 0) {
+                _undoableDeletes.trySend(movimiento)
+            } else {
+                _snackbarMessages.trySend(
+                    "Este registro ya fue sincronizado con Google Sheets. " +
+                        "Actualiza la lista para eliminarlo."
+                )
+            }
         }
     }
 
@@ -743,8 +752,10 @@ class DatosViewModel @Inject constructor(
             try {
                 val reloaded = sheetsRepository.withWriteLock {
                     sheetsRepository.updateMovimiento(spreadsheetId, updated)
-                    sheetsRepository.getMovimientos(spreadsheetId)
-                        .sortedByDescending { it.fecha }
+                    val fetched = sheetsRepository.getMovimientos(spreadsheetId)
+                    withContext(defaultDispatcher) {
+                        fetched.sortedByDescending { it.fecha }
+                    }
                 }
                 syncScheduler.enqueueSync()
                 refreshGate.markLoaded(

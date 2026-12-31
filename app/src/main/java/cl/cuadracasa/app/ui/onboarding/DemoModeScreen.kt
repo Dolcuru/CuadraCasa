@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -82,7 +84,9 @@ import cl.cuadracasa.app.ui.summary.TwelveMonthHistoryCard
 import cl.cuadracasa.app.ui.summary.formatSignedClp
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.rememberHeroAmountTextStyle
 import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.rememberUseNavigationRail
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlin.math.roundToInt
@@ -125,6 +129,8 @@ fun DemoModeScreen(
         onBackCompleted = { selectedTabName = DemoTab.RESUMEN.name }
     )
 
+    val compactTopBar = LocalDensity.current.fontScale >= 1.35f
+
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -139,17 +145,19 @@ fun DemoModeScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = stringResource(
-                                    R.string.top_bar_subtitle_house_month,
-                                    snapshot.householdName,
-                                    ResumenCalculator.formatMonthLabel(selectedMonth)
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (!compactTopBar) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.top_bar_subtitle_house_month,
+                                        snapshot.householdName,
+                                        ResumenCalculator.formatMonthLabel(selectedMonth)
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     },
                     navigationIcon = {
@@ -217,25 +225,33 @@ fun DemoModeScreen(
                         WindowInsetsSides.Start + WindowInsetsSides.Vertical
                     )
                 ) {
-                    DemoTab.entries.forEach { tab ->
-                        val tabLabel = stringResource(tab.labelRes)
-                        NavigationRailItem(
-                            selected = selectedTab == tab,
-                            onClick = { selectedTabName = tab.name },
-                            icon = {
-                                Icon(
-                                    imageVector = demoTabIcon(tab),
-                                    contentDescription = null
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = tabLabel,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        DemoTab.entries.forEach { tab ->
+                            val tabLabel = stringResource(tab.labelRes)
+                            NavigationRailItem(
+                                selected = selectedTab == tab,
+                                onClick = { selectedTabName = tab.name },
+                                icon = {
+                                    Icon(
+                                        imageVector = demoTabIcon(tab),
+                                        contentDescription = null
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = tabLabel,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -283,7 +299,9 @@ fun DemoModeScreen(
 
 @Composable
 private fun DemoModeBanner(onConnectGoogleSheets: () -> Unit) {
-    val stackVertically = LocalDensity.current.fontScale >= 1.2f
+    val fontScale = LocalDensity.current.fontScale
+    val stackVertically = rememberShouldStackCompact(fontScaleThreshold = 1.2f)
+    val hideSubtitleForSpace = fontScale >= 1.5f
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth()
@@ -292,8 +310,11 @@ private fun DemoModeBanner(onConnectGoogleSheets: () -> Unit) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(
+                        horizontal = 16.dp,
+                        vertical = if (hideSubtitleForSpace) 6.dp else 10.dp
+                    ),
+                verticalArrangement = Arrangement.spacedBy(if (hideSubtitleForSpace) 4.dp else 8.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
@@ -301,11 +322,13 @@ private fun DemoModeBanner(onConnectGoogleSheets: () -> Unit) {
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = stringResource(R.string.demo_banner_subtitle_stacked),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (!hideSubtitleForSpace) {
+                        Text(
+                            text = stringResource(R.string.demo_banner_subtitle_stacked),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 FilledTonalButton(
                     onClick = onConnectGoogleSheets,
@@ -477,40 +500,79 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
                                 )
                             }
                         } else {
+                            val stackTransferRow = rememberShouldStackCompact()
                             liquidacion.transferencias.forEach { tx ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.weight(1f)
+                                if (stackTransferRow) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            itemVerticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = snapshot.displayNameFor(tx.deudor),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Icon(
+                                                imageVector =
+                                                    Icons.AutoMirrored.Filled.ArrowForward,
+                                                contentDescription = stringResource(
+                                                    R.string.demo_saldos_pays_to_a11y
+                                                ),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = snapshot.displayNameFor(tx.acreedor),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
                                         Text(
-                                            text = snapshot.displayNameFor(tx.deudor),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                            contentDescription = stringResource(
-                                                R.string.demo_saldos_pays_to_a11y
-                                            ),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = snapshot.displayNameFor(tx.acreedor),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.SemiBold
+                                            text = ValidationUtils.formatClp(tx.montoClp),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
-                                    Text(
-                                        text = ValidationUtils.formatClp(tx.montoClp),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = snapshot.displayNameFor(tx.deudor),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Icon(
+                                                imageVector =
+                                                    Icons.AutoMirrored.Filled.ArrowForward,
+                                                contentDescription = stringResource(
+                                                    R.string.demo_saldos_pays_to_a11y
+                                                ),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = snapshot.displayNameFor(tx.acreedor),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        Text(
+                                            text = ValidationUtils.formatClp(tx.montoClp),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -564,6 +626,7 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
 
                                     else -> stringResource(R.string.demo_saldos_tag_even)
                                 }
+                                val stackBalanceRow = rememberShouldStackCompact()
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -571,28 +634,50 @@ private fun DemoSaldosTab(snapshot: DemoSnapshot) {
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = snapshot.displayNameFor(saldo.integrante),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = stringResource(
-                                                R.string.demo_saldos_tag_amount,
-                                                saldoTag,
-                                                formatSignedClp(saldo.saldoNetoClp)
-                                            ),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = saldoColor,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
+                                    if (stackBalanceRow) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = snapshot.displayNameFor(saldo.integrante),
+                                                style = MaterialTheme.typography.titleMedium
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.demo_saldos_tag_amount,
+                                                    saldoTag,
+                                                    formatSignedClp(saldo.saldoNetoClp)
+                                                ),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = saldoColor
+                                            )
+                                        }
+                                    } else {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = snapshot.displayNameFor(saldo.integrante),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.demo_saldos_tag_amount,
+                                                    saldoTag,
+                                                    formatSignedClp(saldo.saldoNetoClp)
+                                                ),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = saldoColor,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                     FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
@@ -661,7 +746,7 @@ private fun DemoPresupuestoTab(snapshot: DemoSnapshot, onCategoryClick: () -> Un
                         )
                         Text(
                             text = ValidationUtils.formatClp(totalAvailable),
-                            style = MaterialTheme.typography.displaySmall
+                            style = rememberHeroAmountTextStyle()
                         )
                         Text(
                             text = stringResource(
@@ -719,16 +804,16 @@ private fun DemoPresupuestoTab(snapshot: DemoSnapshot, onCategoryClick: () -> Un
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = item.categoria,
                                 style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(

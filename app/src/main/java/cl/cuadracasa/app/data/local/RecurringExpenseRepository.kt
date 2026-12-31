@@ -7,6 +7,7 @@ import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.local.db.RecurringExpenseDao
 import cl.cuadracasa.app.data.local.db.RecurringExpenseEntity
 import cl.cuadracasa.app.data.sync.SyncScheduler
+import cl.cuadracasa.app.di.DefaultDispatcher
 import cl.cuadracasa.app.domain.logic.EvaluatedRecurringExpense
 import cl.cuadracasa.app.domain.logic.RecurringExpensePlanner
 import cl.cuadracasa.app.domain.logic.RecurringMonthSummary
@@ -18,10 +19,13 @@ import java.time.YearMonth
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -67,7 +71,8 @@ class RecurringExpenseRepository internal constructor(
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val preferencesRepository: PreferencesRepository,
     private val onEnqueueSync: () -> Unit,
-    private val database: CuadraCasaDatabase? = null
+    private val database: CuadraCasaDatabase? = null,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
 
     @Inject
@@ -76,13 +81,15 @@ class RecurringExpenseRepository internal constructor(
         recurringExpenseDao: RecurringExpenseDao,
         pendingMovimientoDao: PendingMovimientoDao,
         preferencesRepository: PreferencesRepository,
-        syncScheduler: SyncScheduler
+        syncScheduler: SyncScheduler,
+        @DefaultDispatcher defaultDispatcher: CoroutineDispatcher
     ) : this(
         recurringExpenseDao = recurringExpenseDao,
         pendingMovimientoDao = pendingMovimientoDao,
         preferencesRepository = preferencesRepository,
         onEnqueueSync = syncScheduler::enqueueSync,
-        database = database
+        database = database,
+        defaultDispatcher = defaultDispatcher
     )
 
     private val registerMutex = Mutex()
@@ -101,6 +108,7 @@ class RecurringExpenseRepository internal constructor(
                 RecurringExpensePlanner.evaluateForMonth(items, today = todayProvider())
             }
         }
+        .flowOn(defaultDispatcher)
 
     suspend fun save(
         existingId: String?,
