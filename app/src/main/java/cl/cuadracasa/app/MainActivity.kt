@@ -8,6 +8,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
+import android.view.Menu
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,6 +42,8 @@ import cl.cuadracasa.app.data.local.AppShortcutAction
 import cl.cuadracasa.app.data.local.ThemeMode
 import cl.cuadracasa.app.data.remote.safeLogSummary
 import cl.cuadracasa.app.ui.navigation.CuadraCasaAppRoot
+import cl.cuadracasa.app.ui.navigation.MainKeyboardShortcut
+import cl.cuadracasa.app.ui.navigation.resolveAndroidKeyboardShortcut
 import cl.cuadracasa.app.ui.onboarding.AuthOnboardingViewModel
 import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -45,6 +51,7 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
@@ -55,6 +62,9 @@ class MainActivity : ComponentActivity() {
     lateinit var googleAuthManager: GoogleAuthManager
 
     private val mainViewModel: MainViewModel by viewModels()
+    private val hardwareShortcutFlow = MutableSharedFlow<MainKeyboardShortcut>(
+        extraBufferCapacity = 1
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,6 +99,12 @@ class MainActivity : ComponentActivity() {
 
             CuadraCasaTheme(darkTheme = darkTheme, themeOption = mainState.appTheme) {
                 val onboardingViewModel: AuthOnboardingViewModel = hiltViewModel()
+                val benchmarkSeedSession = remember { isBenchmarkSeedIntent(intent) }
+                if (benchmarkSeedSession) {
+                    SideEffect(onboardingViewModel) {
+                        onboardingViewModel.enableBenchmarkOfflineSession()
+                    }
+                }
                 val coroutineScope = rememberCoroutineScope()
                 val snackbarChannel = remember {
                     Channel<String>(capacity = Channel.BUFFERED)
@@ -231,14 +247,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(Unit) {
+                LaunchedEffect(benchmarkSeedSession) {
                     mainViewModel.reauthRequests.collect { request ->
-                        currentRequestGoogleAuth(
-                            AuthScopeMode.DRIVE_FILE,
-                            true,
-                            true
-                        ) { authorized ->
-                            request.complete(authorized)
+                        if (benchmarkSeedSession) {
+                            request.complete(false)
+                        } else {
+                            currentRequestGoogleAuth(
+                                AuthScopeMode.DRIVE_FILE,
+                                true,
+                                true
+                            ) { authorized ->
+                                request.complete(authorized)
+                            }
                         }
                     }
                 }
@@ -355,6 +375,7 @@ class MainActivity : ComponentActivity() {
                     externalSnackbarMessages = snackbarFlow,
                     sharedPurchaseTextFlow = mainViewModel.sharedPurchaseTextFlow,
                     sharedPurchaseImageFlow = mainViewModel.sharedPurchaseImageFlow,
+                    hardwareShortcuts = hardwareShortcutFlow,
                     onRequestBasicSignIn = { onAuthorized ->
                         requestGoogleAuth(AuthScopeMode.BASIC_SIGN_IN, false, false) { granted ->
                             if (granted) onAuthorized()
@@ -385,16 +406,20 @@ class MainActivity : ComponentActivity() {
                     onPickDriveSpreadsheet = requestDriveFilePicker,
                     onRetryManualSync = mainViewModel::retryManualSync,
                     onOpenSpreadsheet = { spreadsheetId ->
-                        val canonicalUrl = ValidationUtils.canonicalSpreadsheetUrl(
-                            spreadsheetId
-                        )
-                        val intent = Intent(Intent.ACTION_VIEW, canonicalUrl.toUri())
-                        try {
-                            startActivity(intent)
-                        } catch (_: ActivityNotFoundException) {
-                            snackbarChannel.trySend(
-                                "No se encontró una app para abrir Google Sheets."
+                        if (!ValidationUtils.isValidSpreadsheetId(spreadsheetId)) {
+                            snackbarChannel.trySend("El enlace de la planilla no es válido.")
+                        } else {
+                            val canonicalUrl = ValidationUtils.canonicalSpreadsheetUrl(
+                                spreadsheetId
                             )
+                            val intent = Intent(Intent.ACTION_VIEW, canonicalUrl.toUri())
+                            try {
+                                startActivity(intent)
+                            } catch (_: ActivityNotFoundException) {
+                                snackbarChannel.trySend(
+                                    "No se encontró una app para abrir Google Sheets."
+                                )
+                            }
                         }
                     },
                     onShareSpreadsheet = { spreadsheetId ->
@@ -478,16 +503,83 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        if (event.repeatCount == 0 && hardwareShortcutFlow.subscriptionCount.value > 0) {
+            val shortcut = resolveAndroidKeyboardShortcut(
+                keyCode = keyCode,
+                isCtrlPressed = event.isCtrlPressed,
+                isAltPressed = event.isAltPressed,
+                isShiftPressed = event.isShiftPressed,
+                isMetaPressed = event.isMetaPressed
+            )
+            if (shortcut != null) {
+                hardwareShortcutFlow.tryEmit(shortcut)
+                return true
+            }
+        }
+        return super.onKeyShortcut(keyCode, event)
+    }
+
+    override fun onProvideKeyboardShortcuts(
+        data: MutableList<KeyboardShortcutGroup>?,
+        menu: Menu?,
+        deviceId: Int
+    ) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data?.add(
+            KeyboardShortcutGroup(
+                getString(R.string.app_name),
+                listOf(
+                    KeyboardShortcutInfo(
+                        getString(R.string.keyboard_shortcut_register),
+                        KeyEvent.KEYCODE_N,
+                        KeyEvent.META_CTRL_ON
+                    ),
+                    KeyboardShortcutInfo(
+                        getString(R.string.keyboard_shortcut_search_datos),
+                        KeyEvent.KEYCODE_F,
+                        KeyEvent.META_CTRL_ON
+                    ),
+                    KeyboardShortcutInfo(
+                        getString(R.string.keyboard_shortcut_sync),
+                        KeyEvent.KEYCODE_R,
+                        KeyEvent.META_CTRL_ON
+                    ),
+                    KeyboardShortcutInfo(
+                        getString(R.string.keyboard_shortcut_clear_datos_search),
+                        KeyEvent.KEYCODE_ESCAPE,
+                        0
+                    )
+                )
+            )
+        )
+    }
+
     private fun isSelfFileProviderUri(uri: Uri): Boolean {
         if (uri.userInfo != null) return true
         val authority = uri.authority?.substringAfter('@').orEmpty()
-        return authority.equals("$packageName.fileprovider", ignoreCase = true)
+        val host = uri.host.orEmpty()
+        return isSelfAuthority(authority) || isSelfAuthority(host)
     }
+
+    private fun isSelfAuthority(value: String): Boolean {
+        if (value.isBlank()) return false
+        return value.equals(packageName, ignoreCase = true) ||
+            value.startsWith("$packageName.", ignoreCase = true)
+    }
+
+    private fun isBenchmarkSeedIntent(intent: Intent?): Boolean =
+        BuildConfig.ALLOW_BENCHMARK_SEED &&
+            runCatching {
+                intent?.getBooleanExtra(EXTRA_BENCHMARK_SEED_MAIN, false) == true
+            }.getOrDefault(false)
 
     companion object {
         private const val TAG = "MainActivity"
         private const val MAX_SHARED_TEXT_LENGTH = 4_000
         internal const val ACTION_SHORTCUT = "cl.cuadracasa.app.ACTION_SHORTCUT"
         internal const val EXTRA_SHORTCUT_TARGET = "shortcut_target"
+        internal const val EXTRA_BENCHMARK_SEED_MAIN =
+            "cl.cuadracasa.app.extra.BENCHMARK_SEED_MAIN"
     }
 }

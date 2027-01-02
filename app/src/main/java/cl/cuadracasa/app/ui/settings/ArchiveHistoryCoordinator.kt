@@ -2,10 +2,10 @@ package cl.cuadracasa.app.ui.settings
 
 import cl.cuadracasa.app.core.NetworkChecker
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
+import cl.cuadracasa.app.data.local.PendingMovimientosRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.SyncStatusRepository
-import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
@@ -39,7 +39,7 @@ class ArchiveHistoryCoordinator @Inject constructor(
     private val householdConfigRepository: HouseholdConfigRepository,
     private val sheetsRepository: SheetsRepository,
     private val preferencesRepository: PreferencesRepository,
-    private val pendingMovimientoDao: PendingMovimientoDao,
+    private val pendingMovimientosRepository: PendingMovimientosRepository,
     private val syncScheduler: SyncScheduler,
     private val syncStatusRepository: SyncStatusRepository,
     private val networkChecker: NetworkChecker,
@@ -98,7 +98,9 @@ class ArchiveHistoryCoordinator @Inject constructor(
                     emitSnackbar("Vincula una planilla antes de revisar el historial.")
                     return@launchWithReauthRetry
                 }
-                val pendingCount = pendingMovimientoDao.countPending()
+                val pendingCount = pendingMovimientosRepository.countPending(
+                    includeTombstones = true
+                )
                 val syncActive =
                     syncStatusRepository.syncStatus.first() == SyncStatus.SINCRONIZANDO
                 val integrantes = householdConfigRepository.getConfiguracion(spreadsheetId)
@@ -217,7 +219,9 @@ class ArchiveHistoryCoordinator @Inject constructor(
 
                 val result = sheetsRepository.withWriteLock {
                     // Relectura en vivo (anti-TOCTOU) antes de tocar la planilla
-                    val pendingCount = pendingMovimientoDao.countPending()
+                    val pendingCount = pendingMovimientosRepository.countPending(
+                        includeTombstones = true
+                    )
                     val syncActive =
                         syncStatusRepository.syncStatus.first() == SyncStatus.SINCRONIZANDO
                     val integrantes = householdConfigRepository.getConfiguracion(spreadsheetId)

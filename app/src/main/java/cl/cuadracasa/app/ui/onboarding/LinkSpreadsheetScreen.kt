@@ -45,6 +45,7 @@ import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.ManualEmailDialog
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 
@@ -82,11 +83,14 @@ fun LinkSpreadsheetScreen(
                         )
                     },
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.common_back)
-                            )
+                        val backLabel = stringResource(R.string.common_back)
+                        PlainTooltipBox(tooltip = backLabel, placeBelow = true) {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = backLabel
+                                )
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(

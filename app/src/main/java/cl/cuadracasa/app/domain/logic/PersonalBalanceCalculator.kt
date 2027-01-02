@@ -355,45 +355,64 @@ object PersonalBalanceCalculator {
         var compartido = 0L
         val byCat = LinkedHashMap<String, Pair<String, Long>>()
 
-        for (mov in movimientos) {
-            if (mov.tipoMovimiento != TipoMovimiento.GASTO) continue
-            val parsedDetalle = parsedDetalles[mov].orEmpty()
-            val effectiveDetalle = when {
-                parsedDetalle.isNotEmpty() -> parsedDetalle
-
-                mov.modoReparto == ModoReparto.PERSONAL && mov.pagadoPor.isNotBlank() ->
-                    mapOf(mov.pagadoPor.trim() to 100.0)
-
-                else -> continue
+        movimientos
+            .asSequence()
+            .filter { it.tipoMovimiento == TipoMovimiento.GASTO }
+            .forEach { mov ->
+                val effectiveDetalle = resolveRealSpendDetalle(mov, parsedDetalles)
+                val shares = if (effectiveDetalle.isEmpty()) {
+                    emptyMap()
+                } else {
+                    RepartoCalculator.distribuirMovimientoClp(mov, effectiveDetalle)
+                }
+                val shareClp = shares[personKey] ?: 0L
+                if (shareClp > 0L) {
+                    val isIndividual = mov.modoReparto == ModoReparto.PERSONAL ||
+                        (shares.size == 1 && shareClp == mov.montoClp)
+                    if (isIndividual) {
+                        individual += shareClp
+                    } else {
+                        compartido += shareClp
+                    }
+                    accumulateCategoryShare(byCat, mov.categoria, shareClp)
+                }
             }
-
-            val shares = RepartoCalculator.distribuirMovimientoClp(mov, effectiveDetalle)
-            val shareClp = shares[personKey] ?: 0L
-            if (shareClp <= 0L) continue
-
-            val isIndividual = mov.modoReparto == ModoReparto.PERSONAL ||
-                (shares.size == 1 && shareClp == mov.montoClp)
-            if (isIndividual) {
-                individual += shareClp
-            } else {
-                compartido += shareClp
-            }
-
-            val displayName = mov.categoria.trim().ifBlank { "Sin categoría" }
-            val key = displayName.lowercase(Locale.ROOT)
-            val existing = byCat[key]
-            byCat[key] = if (existing == null) {
-                displayName to shareClp
-            } else {
-                existing.first to (existing.second + shareClp)
-            }
-        }
 
         return RealSpendResult(
             individualClp = individual,
             compartidoClp = compartido,
             byCategory = byCat.values.associate { it }
         )
+    }
+
+    private fun resolveRealSpendDetalle(
+        mov: Movimiento,
+        parsedDetalles: Map<Movimiento, Map<String, Double>>
+    ): Map<String, Double> {
+        val parsedDetalle = parsedDetalles[mov].orEmpty()
+        return when {
+            parsedDetalle.isNotEmpty() -> parsedDetalle
+
+            mov.modoReparto == ModoReparto.PERSONAL && mov.pagadoPor.isNotBlank() ->
+                mapOf(mov.pagadoPor.trim() to 100.0)
+
+            else -> emptyMap()
+        }
+    }
+
+    private fun accumulateCategoryShare(
+        byCat: MutableMap<String, Pair<String, Long>>,
+        rawCategory: String,
+        shareClp: Long
+    ) {
+        val displayName = rawCategory.trim().ifBlank { "Sin categoría" }
+        val key = displayName.lowercase(Locale.ROOT)
+        val existing = byCat[key]
+        byCat[key] = if (existing == null) {
+            displayName to shareClp
+        } else {
+            existing.first to (existing.second + shareClp)
+        }
     }
 
     private fun buildCategories(

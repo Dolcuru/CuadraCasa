@@ -34,7 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -48,6 +47,7 @@ import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.SupportedBank
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 
@@ -154,7 +154,7 @@ internal fun BankNotificationsSettingsCard(
 
 @Composable
 private fun BankNotificationStatusRow(hasNotificationAccess: Boolean) {
-    val stackNotifStatus = LocalDensity.current.fontScale >= 1.35f
+    val stackNotifStatus = rememberShouldStackCompact()
     val notifStatusText = if (hasNotificationAccess) {
         stringResource(R.string.settings_bank_notif_status_active)
     } else {
@@ -578,25 +578,31 @@ private fun MemberRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onEditClick, enabled = enabled) {
-            Icon(
-                imageVector = Icons.Default.Edit,
-                contentDescription = stringResource(
-                    R.string.movimiento_card_action_edit,
-                    member.displayName
+        val editMemberLabel = stringResource(
+            R.string.movimiento_card_action_edit,
+            member.displayName
+        )
+        PlainTooltipBox(tooltip = editMemberLabel) {
+            IconButton(onClick = onEditClick, enabled = enabled) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = editMemberLabel
                 )
-            )
+            }
         }
         if (canDelete) {
-            IconButton(onClick = onDeleteClick, enabled = enabled) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = stringResource(
-                        R.string.movimiento_card_action_delete,
-                        member.displayName
-                    ),
-                    tint = MaterialTheme.colorScheme.error
-                )
+            val deleteMemberLabel = stringResource(
+                R.string.movimiento_card_action_delete,
+                member.displayName
+            )
+            PlainTooltipBox(tooltip = deleteMemberLabel) {
+                IconButton(onClick = onDeleteClick, enabled = enabled) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = deleteMemberLabel,
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
     }

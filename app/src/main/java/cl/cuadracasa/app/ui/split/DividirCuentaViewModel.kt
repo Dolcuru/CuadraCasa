@@ -3,39 +3,24 @@ package cl.cuadracasa.app.ui.split
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cl.cuadracasa.app.core.ValidationUtils
-import cl.cuadracasa.app.data.local.BillSplitRepository
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
-import cl.cuadracasa.app.data.local.PreferencesRepository
-import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
 import cl.cuadracasa.app.domain.logic.BillSplitCalculator
-import cl.cuadracasa.app.domain.logic.BillSplitShareFormatter
 import cl.cuadracasa.app.domain.model.BillSplitCalculation
 import cl.cuadracasa.app.domain.model.BillSplitDraft
-import cl.cuadracasa.app.domain.model.BillSplitItem
 import cl.cuadracasa.app.domain.model.BillSplitMode
-import cl.cuadracasa.app.domain.model.BillSplitParticipant
 import cl.cuadracasa.app.domain.model.BillSplitPrefillScope
 import cl.cuadracasa.app.domain.model.BillSplitRecord
 import cl.cuadracasa.app.domain.model.ExtraDistributionMode
 import cl.cuadracasa.app.domain.model.Integrante
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.util.UUID
 import javax.inject.Inject
-import kotlin.math.abs
-import kotlin.math.roundToLong
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 enum class DividirCuentaStep {
     BOLETA,
@@ -114,9 +99,8 @@ sealed interface DividirCuentaEvent {
 
 @HiltViewModel
 class DividirCuentaViewModel @Inject constructor(
-    private val receiptImageAnalyzer: ReceiptImageAnalyzer,
-    private val billSplitRepository: BillSplitRepository,
-    private val preferencesRepository: PreferencesRepository,
+    private val receiptCoordinator: BillSplitReceiptCoordinator,
+    private val draftCoordinator: BillSplitDraftCoordinator,
     private val crossTabNavigationRepository: CrossTabNavigationRepository
 ) : ViewModel() {
 
@@ -126,141 +110,40 @@ class DividirCuentaViewModel @Inject constructor(
     private val _events = Channel<DividirCuentaEvent>(capacity = Channel.BUFFERED)
     val events: Flow<DividirCuentaEvent> = _events.receiveAsFlow()
 
-    private var transferInfoLoadedOnce = false
-    private var transferInfoSaveJob: Job? = null
+    private val receiptCallbacks = BillSplitReceiptCallbacks(
+        getState = _uiState::value,
+        updateState = _uiState::update,
+        emitSnackbar = ::emitSnackbar
+    )
 
     init {
-        viewModelScope.launch {
-            preferencesRepository.cachedMembersFlow.collect { cached ->
-                _uiState.update { it.copy(householdMembers = cached) }
-            }
-        }
-        viewModelScope.launch {
-            combine(
-                preferencesRepository.userEmailFlow,
-                preferencesRepository.userNameFlow
-            ) { email, name -> email.orEmpty() to name.orEmpty() }
-                .collect { (email, name) ->
-                    _uiState.update { state ->
-                        state.copy(
-                            currentUserEmail = email,
-                            currentUserName = name
-                        )
-                    }
-                }
-        }
-        viewModelScope.launch {
-            billSplitRepository.observeHistory().collect { records ->
-                _uiState.update { it.copy(history = records) }
-            }
-        }
-        viewModelScope.launch {
-            preferencesRepository.billSplitTransferInfoFlow.collect { info ->
-                if (!transferInfoLoadedOnce) {
-                    transferInfoLoadedOnce = true
-                    _uiState.update { state ->
-                        state.copy(
-                            transferInfo = info,
-                            includeTransferInfo = info.isNotBlank()
-                        )
-                    }
-                }
-            }
-        }
+        receiptCoordinator.observeLocalState(
+            scope = viewModelScope,
+            updateState = _uiState::update
+        )
     }
 
     fun selectStep(step: DividirCuentaStep) {
-        if (step == DividirCuentaStep.REPARTO) {
-            ensureInitialParticipant()
+        val transition = draftCoordinator.resolveStepTransition(_uiState.value, step)
+        _uiState.value = transition.updatedState
+        transition.snackbarMessage?.let(::emitSnackbar)
+        if (transition.shouldPersistDraft) {
+            receiptCoordinator.persistDraft(viewModelScope, transition.updatedState.draft)
         }
-        if (step == DividirCuentaStep.COBRO) {
-            ensureInitialParticipant()
-            val updated = _uiState.value
-            if (updated.draft.participants.size < 2 || updated.calculation.finalTotalClp <= 0L) {
-                emitSnackbar(
-                    "Completa el monto y al menos 2 participantes para ver el cobro."
-                )
-                return
-            }
-            if (updated.draft.mode == BillSplitMode.POR_ITEM &&
-                updated.calculation.unassignedItemsCount > 0
-            ) {
-                val missing = updated.calculation.unassignedItemsCount
-                val label = if (missing == 1) "1 ítem" else "$missing ítems"
-                emitSnackbar("Falta repartir toda la boleta: quedan $label sin asignar.")
-                _uiState.update { it.copy(currentStep = DividirCuentaStep.REPARTO) }
-                return
-            }
-            persistCurrentDraft()
-        }
-        _uiState.update { it.copy(currentStep = step) }
     }
 
     fun startNewSplit() {
-        val previousShareUri = _uiState.value.receiptShareUri
-        if (!previousShareUri.isNullOrBlank()) {
-            viewModelScope.launch {
-                receiptImageAnalyzer.deleteShareableImage(previousShareUri)
-            }
-        }
-        val freshDraft = BillSplitDraft()
-        _uiState.update { state ->
-            state.copy(
-                currentStep = DividirCuentaStep.BOLETA,
-                draft = freshDraft,
-                calculation = BillSplitCalculator.calculate(freshDraft),
-                manualTotalInput = "",
-                customTipInput = "",
-                adjustmentType = BillSplitAdjustmentType.DESCUENTO,
-                adjustmentInput = "",
-                scanBadge = null,
-                receiptShareUri = null,
-                attachReceiptImage = true,
-                showPrefillScopeSheet = false
-            )
-        }
+        receiptCoordinator.deleteShareableImage(viewModelScope, _uiState.value.receiptShareUri)
+        _uiState.update(draftCoordinator::createFreshState)
     }
 
     fun loadFromHistory(record: BillSplitRecord) {
-        val previousShareUri = _uiState.value.receiptShareUri
-        if (!previousShareUri.isNullOrBlank()) {
-            viewModelScope.launch {
-                receiptImageAnalyzer.deleteShareableImage(previousShareUri)
-            }
-        }
-        val draft = record.draft
-        val calc = BillSplitCalculator.calculate(draft)
-        val adjType = if (draft.adjustmentClp < 0L) {
-            BillSplitAdjustmentType.DESCUENTO
-        } else {
-            BillSplitAdjustmentType.CARGO
-        }
-        val adjDigits = abs(draft.adjustmentClp).takeIf { it > 0L }?.toString().orEmpty()
-        _uiState.update { state ->
-            state.copy(
-                currentStep = DividirCuentaStep.COBRO,
-                draft = draft,
-                calculation = calc,
-                manualTotalInput = draft.manualTotalClp.takeIf { it > 0L }?.toString().orEmpty(),
-                customTipInput = if (draft.tipPercent == null && draft.customTipClp > 0L) {
-                    draft.customTipClp.toString()
-                } else {
-                    ""
-                },
-                adjustmentType = adjType,
-                adjustmentInput = adjDigits,
-                scanBadge = null,
-                receiptShareUri = null,
-                attachReceiptImage = false
-            )
-        }
+        receiptCoordinator.deleteShareableImage(viewModelScope, _uiState.value.receiptShareUri)
+        _uiState.update { draftCoordinator.applyHistoryRecord(it, record) }
     }
 
     fun deleteHistoryRecord(recordId: String) {
-        viewModelScope.launch {
-            billSplitRepository.deleteById(recordId)
-            emitSnackbar("Cuenta eliminada del historial.")
-        }
+        receiptCoordinator.deleteHistoryRecord(viewModelScope, recordId, ::emitSnackbar)
     }
 
     fun onTitleChanged(title: String) {
@@ -272,27 +155,7 @@ class DividirCuentaViewModel @Inject constructor(
     }
 
     fun onModeSelected(mode: BillSplitMode) {
-        _uiState.update { state ->
-            val currentDraft = state.draft
-            if (currentDraft.mode == mode) return@update state
-            val syncedManual = if (mode == BillSplitMode.IGUALES &&
-                currentDraft.manualTotalClp == 0L &&
-                state.calculation.itemsSubtotalClp > 0L
-            ) {
-                state.calculation.itemsSubtotalClp
-            } else {
-                currentDraft.manualTotalClp
-            }
-            val updated = currentDraft.copy(
-                mode = mode,
-                manualTotalClp = syncedManual
-            )
-            state.copy(
-                draft = updated,
-                calculation = BillSplitCalculator.calculate(updated),
-                manualTotalInput = syncedManual.takeIf { it > 0L }?.toString().orEmpty()
-            )
-        }
+        _uiState.update { draftCoordinator.selectMode(it, mode) }
     }
 
     fun onManualTotalChanged(raw: String) {
@@ -309,94 +172,11 @@ class DividirCuentaViewModel @Inject constructor(
     }
 
     fun scanReceiptImage(uri: Uri) {
-        if (_uiState.value.isScanningReceipt) return
-        viewModelScope.launch {
-            val previousShareUri = _uiState.value.receiptShareUri
-            _uiState.update { it.copy(isScanningReceipt = true, scanBadge = null) }
-            val result = try {
-                receiptImageAnalyzer.analyzeItems(uri)
-            } finally {
-                _uiState.update { it.copy(isScanningReceipt = false) }
-            }
-            if (result == null) {
-                emitSnackbar(
-                    "No se detectaron productos ni total claros. " +
-                        "Prueba con mejor luz o ingrésalos manualmente."
-                )
-                return@launch
-            }
-            receiptImageAnalyzer.deleteShareableImage(previousShareUri)
-            val parsed = result.parsed
-            val shareUriString = result.shareableImageUri?.toString()
-
-            val items = parsed.items.map { item ->
-                BillSplitItem(
-                    nombre = item.nombre,
-                    cantidad = item.cantidad,
-                    precioTotalClp = item.precioTotalClp,
-                    descuentoAplicadoClp = item.descuentoAplicadoClp
-                )
-            }
-            val detectedMode = if (items.isNotEmpty()) {
-                BillSplitMode.POR_ITEM
-            } else {
-                BillSplitMode.IGUALES
-            }
-            val baseForTip = if (items.isNotEmpty()) {
-                items.sumOf { it.precioTotalClp }
-            } else {
-                parsed.subtotalClp ?: parsed.totalClp ?: 0L
-            }
-            val detectedTip = parsed.propinaClp?.takeIf { it > 0L }
-            val isTenPercentTip = detectedTip != null &&
-                baseForTip > 0L &&
-                abs(detectedTip - (baseForTip * 0.10).roundToLong()) <= 15L
-            val tipPercent = when {
-                detectedTip == null -> 0
-                isTenPercentTip -> 10
-                else -> null
-            }
-            val customTip = if (tipPercent == null) detectedTip ?: 0L else 0L
-            val discount = parsed.descuentoClp?.takeIf { it > 0L } ?: 0L
-            val manualTotal = parsed.totalClp ?: baseForTip
-
-            _uiState.update { state ->
-                val updated = state.draft.copy(
-                    titulo = parsed.comercio.ifBlank { state.draft.titulo },
-                    fechaIso = parsed.fechaIso ?: state.draft.fechaIso,
-                    mode = detectedMode,
-                    manualTotalClp = manualTotal,
-                    scannedTotalClp = parsed.totalClp,
-                    items = items,
-                    tipPercent = tipPercent,
-                    customTipClp = customTip,
-                    adjustmentClp = if (discount > 0L) -discount else 0L
-                )
-                state.copy(
-                    isScanningReceipt = false,
-                    scanBadge = ReceiptScanBadgeInfo(
-                        engineLabel = parsed.engine.label,
-                        itemsCount = items.size
-                    ),
-                    draft = updated,
-                    calculation = BillSplitCalculator.calculate(updated),
-                    manualTotalInput = manualTotal.takeIf { it > 0L }?.toString().orEmpty(),
-                    customTipInput = customTip.takeIf { it > 0L }?.toString().orEmpty(),
-                    adjustmentType = BillSplitAdjustmentType.DESCUENTO,
-                    adjustmentInput = discount.takeIf { it > 0L }?.toString().orEmpty(),
-                    receiptShareUri = shareUriString,
-                    attachReceiptImage = shareUriString != null
-                )
-            }
-
-            val msg = if (items.isNotEmpty()) {
-                "Boleta leída: ${items.size} ítems en ${parsed.comercio}"
-            } else {
-                val totalLabel = ValidationUtils.formatClp(manualTotal)
-                "Total leído: ${parsed.comercio} · $totalLabel"
-            }
-            emitSnackbar(msg)
-        }
+        receiptCoordinator.scanReceiptImage(
+            scope = viewModelScope,
+            uri = uri,
+            callbacks = receiptCallbacks
+        )
     }
 
     fun dismissScanBadge() {
@@ -404,30 +184,8 @@ class DividirCuentaViewModel @Inject constructor(
     }
 
     fun upsertItem(editingId: String?, nombre: String, cantidad: Int, precioTotalClp: Long) {
-        val cleanName = nombre.trim().take(MAX_ITEM_NAME_LENGTH)
-        if (cleanName.isBlank() || precioTotalClp <= 0L) return
-        val safeQty = cantidad.coerceIn(1, MAX_ITEM_QTY)
-        updateDraft { draft ->
-            val updatedItems = if (editingId == null) {
-                draft.items + BillSplitItem(
-                    nombre = cleanName,
-                    cantidad = safeQty,
-                    precioTotalClp = precioTotalClp
-                )
-            } else {
-                draft.items.map { item ->
-                    if (item.id == editingId) {
-                        item.copy(
-                            nombre = cleanName,
-                            cantidad = safeQty,
-                            precioTotalClp = precioTotalClp
-                        )
-                    } else {
-                        item
-                    }
-                }
-            }
-            draft.copy(mode = BillSplitMode.POR_ITEM, items = updatedItems)
+        _uiState.update {
+            draftCoordinator.upsertItem(it, editingId, nombre, cantidad, precioTotalClp)
         }
     }
 
@@ -451,40 +209,7 @@ class DividirCuentaViewModel @Inject constructor(
     }
 
     fun addScannedDifferenceAsItem() {
-        val currentState = _uiState.value
-        val diff = currentState.calculation.scannedTotalDiffClp ?: return
-        if (diff <= 0L) return
-        updateDraft { draft ->
-            val targetTotal = draft.scannedTotalClp
-            val tipPct = draft.tipPercent?.takeIf { it > 0 }
-            val itemPrice = if (tipPct != null && targetTotal != null) {
-                val baseEstimate = (diff * 100.0 / (100 + tipPct)).roundToLong().coerceAtLeast(1L)
-                listOf(baseEstimate, (baseEstimate - 1L).coerceAtLeast(1L), baseEstimate + 1L)
-                    .distinct()
-                    .minBy { candidatePrice ->
-                        val candidateDraft = draft.copy(
-                            items = draft.items + BillSplitItem(
-                                nombre = "Otros consumos",
-                                cantidad = 1,
-                                precioTotalClp = candidatePrice
-                            )
-                        )
-                        abs(
-                            BillSplitCalculator.calculate(candidateDraft).finalTotalClp -
-                                targetTotal
-                        )
-                    }
-            } else {
-                diff
-            }
-            draft.copy(
-                items = draft.items + BillSplitItem(
-                    nombre = "Otros consumos",
-                    cantidad = 1,
-                    precioTotalClp = itemPrice
-                )
-            )
-        }
+        _uiState.update(draftCoordinator::addScannedDifferenceAsItem)
     }
 
     fun dismissScannedDifference() {
@@ -554,32 +279,9 @@ class DividirCuentaViewModel @Inject constructor(
     }
 
     fun addParticipant(nombre: String, householdEmail: String? = null) {
-        val cleanName = nombre.trim().take(MAX_PARTICIPANT_NAME)
-        if (cleanName.isBlank()) return
-        val current = _uiState.value.draft.participants
-        val duplicate = current.any {
-            it.nombre.equals(cleanName, ignoreCase = true) ||
-                (
-                    !householdEmail.isNullOrBlank() &&
-                        it.householdEmail.equals(householdEmail, ignoreCase = true)
-                    )
-        }
-        if (duplicate) {
-            emitSnackbar("«$cleanName» ya está en la lista.")
-            return
-        }
-        val participant = BillSplitParticipant(
-            id = UUID.randomUUID().toString(),
-            nombre = cleanName,
-            householdEmail = householdEmail?.trim()?.takeIf { it.isNotBlank() }
-        )
-        updateDraft { draft ->
-            val nextParticipants = draft.participants + participant
-            draft.copy(
-                participants = nextParticipants,
-                payerId = draft.payerId ?: participant.id
-            )
-        }
+        val result = draftCoordinator.addParticipant(_uiState.value, nombre, householdEmail)
+        _uiState.value = result.updatedState
+        result.snackbarMessage?.let(::emitSnackbar)
     }
 
     fun toggleHouseholdMember(member: Integrante) {
@@ -594,26 +296,7 @@ class DividirCuentaViewModel @Inject constructor(
     }
 
     fun removeParticipant(participantId: String) {
-        updateDraft { draft ->
-            val remaining = draft.participants.filterNot { it.id == participantId }
-            val nextItems = draft.items.map { item ->
-                if (participantId in item.asignadosIds) {
-                    item.copy(asignadosIds = item.asignadosIds - participantId)
-                } else {
-                    item
-                }
-            }
-            val nextPayer = if (draft.payerId == participantId) {
-                remaining.firstOrNull()?.id
-            } else {
-                draft.payerId
-            }
-            draft.copy(
-                participants = remaining,
-                items = nextItems,
-                payerId = nextPayer
-            )
-        }
+        _uiState.update { draftCoordinator.removeParticipant(it, participantId) }
     }
 
     fun selectPayer(participantId: String) {
@@ -692,7 +375,7 @@ class DividirCuentaViewModel @Inject constructor(
                 }
             )
         }
-        persistCurrentDraft()
+        receiptCoordinator.persistDraft(viewModelScope, _uiState.value.draft)
     }
 
     fun onIncludeItemBreakdownChanged(include: Boolean) {
@@ -709,42 +392,14 @@ class DividirCuentaViewModel @Inject constructor(
 
     fun onTransferInfoChanged(info: String) {
         val capped = info.take(MAX_TRANSFER_INFO)
-        transferInfoLoadedOnce = true
         _uiState.update { it.copy(transferInfo = capped) }
-        transferInfoSaveJob?.cancel()
-        transferInfoSaveJob = viewModelScope.launch {
-            delay(TRANSFER_INFO_SAVE_DEBOUNCE)
-            preferencesRepository.saveBillSplitTransferInfo(capped)
-        }
+        receiptCoordinator.saveTransferInfoDebounced(viewModelScope, capped)
     }
 
-    fun buildShareText(): String {
-        val state = _uiState.value
-        val transferSnippet = if (state.includeTransferInfo) state.transferInfo else null
-        return BillSplitShareFormatter.formatForSharing(
-            draft = state.draft,
-            calculation = state.calculation,
-            includeItemBreakdown = state.includeItemBreakdown,
-            transferInfo = transferSnippet
-        )
-    }
+    fun buildShareText(): String = draftCoordinator.buildShareText(_uiState.value)
 
     fun onRequestLoadInRegistrar() {
-        val state = _uiState.value
-        val hasExternals = state.draft.participants.any { !it.isHouseholdMember }
-        val householdCount = state.householdParticipantsCount
-        val canOfferBoth = hasExternals &&
-            householdCount >= 2 &&
-            state.myShareAmountClp > 0L &&
-            state.householdShareAmountClp > state.myShareAmountClp
-
-        if (canOfferBoth) {
-            _uiState.update { it.copy(showPrefillScopeSheet = true) }
-        } else if (!hasExternals && householdCount >= 1) {
-            loadInRegistrar(BillSplitPrefillScope.HOUSEHOLD_SHARE)
-        } else {
-            loadInRegistrar(BillSplitPrefillScope.MY_SHARE)
-        }
+        applyRegistrarPrefillDecision(draftCoordinator.resolveRegistrarPrefill(_uiState.value))
     }
 
     fun dismissPrefillScopeSheet() {
@@ -753,51 +408,23 @@ class DividirCuentaViewModel @Inject constructor(
 
     fun loadInRegistrar(scope: BillSplitPrefillScope) {
         _uiState.update { it.copy(showPrefillScopeSheet = false) }
-        val state = _uiState.value
-        val prefill = BillSplitCalculator.buildRegistrarPrefill(
-            draft = state.draft,
-            calculation = state.calculation,
-            householdMembers = state.householdMembers,
-            currentUserEmail = state.currentUserEmail,
-            scope = scope
+        applyRegistrarPrefillDecision(
+            draftCoordinator.resolveRegistrarPrefill(_uiState.value, scopeOverride = scope)
         )
-        if (prefill == null) {
-            emitSnackbar("No hay un monto válido para cargar en Registrar.")
-            return
-        }
-        persistCurrentDraft()
-        crossTabNavigationRepository.requestBillSplitPrefill(prefill)
-        _events.trySend(DividirCuentaEvent.NavigateToRegistrar)
     }
 
-    private fun ensureInitialParticipant() {
-        val state = _uiState.value
-        if (state.draft.participants.isNotEmpty()) return
-        val matchedMember = state.householdMembers.firstOrNull {
-            it.email.equals(state.currentUserEmail, ignoreCase = true)
-        }
-        val initialName = matchedMember?.displayName
-            ?: state.currentUserName.ifBlank { "Yo" }
-        val initialEmail = matchedMember?.email
-            ?: state.currentUserEmail.takeIf { it.isNotBlank() }
-        val participant = BillSplitParticipant(
-            id = UUID.randomUUID().toString(),
-            nombre = initialName,
-            householdEmail = initialEmail
-        )
-        updateDraft { draft ->
-            draft.copy(
-                participants = listOf(participant),
-                payerId = participant.id
-            )
-        }
-    }
+    private fun applyRegistrarPrefillDecision(decision: RegistrarPrefillDecision) {
+        when (decision) {
+            RegistrarPrefillDecision.ShowScopeSheet ->
+                _uiState.update { it.copy(showPrefillScopeSheet = true) }
 
-    private fun persistCurrentDraft() {
-        val draft = _uiState.value.draft
-        if (draft.participants.isEmpty()) return
-        viewModelScope.launch {
-            billSplitRepository.saveDraft(draft)
+            is RegistrarPrefillDecision.Invalid -> emitSnackbar(decision.snackbarMessage)
+
+            is RegistrarPrefillDecision.Ready -> {
+                receiptCoordinator.persistDraft(viewModelScope, _uiState.value.draft)
+                crossTabNavigationRepository.requestBillSplitPrefill(decision.prefill)
+                _events.trySend(DividirCuentaEvent.NavigateToRegistrar)
+            }
         }
     }
 
@@ -816,16 +443,12 @@ class DividirCuentaViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        receiptImageAnalyzer.deleteShareableImageAsync(_uiState.value.receiptShareUri)
+        receiptCoordinator.deleteShareableImageAsync(_uiState.value.receiptShareUri)
     }
 
     companion object {
-        private val TRANSFER_INFO_SAVE_DEBOUNCE = 300.milliseconds
         private const val MAX_CLP_DIGITS = 9
         private const val MAX_TITLE_LENGTH = 60
-        private const val MAX_ITEM_NAME_LENGTH = 56
-        private const val MAX_ITEM_QTY = 30
-        private const val MAX_PARTICIPANT_NAME = 32
         private const val MAX_TRANSFER_INFO = 240
 
         internal fun sanitizeDigits(raw: String): String =

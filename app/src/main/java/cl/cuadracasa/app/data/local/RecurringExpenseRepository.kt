@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -71,26 +72,28 @@ class RecurringExpenseRepository internal constructor(
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val preferencesRepository: PreferencesRepository,
     private val onEnqueueSync: () -> Unit,
-    private val database: CuadraCasaDatabase? = null,
+    private val isSyncing: suspend () -> Boolean = { false },
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
+    private var database: CuadraCasaDatabase? = null
 
     @Inject
     constructor(
         database: CuadraCasaDatabase,
-        recurringExpenseDao: RecurringExpenseDao,
-        pendingMovimientoDao: PendingMovimientoDao,
         preferencesRepository: PreferencesRepository,
         syncScheduler: SyncScheduler,
+        syncStatusRepository: SyncStatusRepository,
         @DefaultDispatcher defaultDispatcher: CoroutineDispatcher
     ) : this(
-        recurringExpenseDao = recurringExpenseDao,
-        pendingMovimientoDao = pendingMovimientoDao,
+        recurringExpenseDao = database.recurringExpenseDao(),
+        pendingMovimientoDao = database.pendingMovimientoDao(),
         preferencesRepository = preferencesRepository,
         onEnqueueSync = syncScheduler::enqueueSync,
-        database = database,
+        isSyncing = { syncStatusRepository.syncStatus.first() == SyncStatus.SINCRONIZANDO },
         defaultDispatcher = defaultDispatcher
-    )
+    ) {
+        this.database = database
+    }
 
     private val registerMutex = Mutex()
 
@@ -166,6 +169,10 @@ class RecurringExpenseRepository internal constructor(
         recurringExpenseDao.deleteById(id)
     }
 
+    suspend fun deleteByHousehold(spreadsheetId: String) {
+        recurringExpenseDao.deleteByHousehold(spreadsheetId)
+    }
+
     suspend fun markApplied(id: String, mesAnio: String?) {
         recurringExpenseDao.markApplied(id, mesAnio)
     }
@@ -221,15 +228,29 @@ class RecurringExpenseRepository internal constructor(
         previousAppliedMesAnio: String?,
         pendingUuid: String
     ): Boolean = registerMutex.withLock {
-        runInTransaction {
-            val deleted = pendingMovimientoDao.deleteByUuid(pendingUuid)
-            if (deleted > 0) {
-                recurringExpenseDao.markApplied(entityId, previousAppliedMesAnio)
-                true
-            } else {
+        val syncingNow = isSyncing()
+        val undone = runInTransaction {
+            val existing = pendingMovimientoDao.getByUuid(pendingUuid)
+            if (existing == null || existing.isDeletedPending) {
                 false
+            } else {
+                val affected = if (syncingNow) {
+                    pendingMovimientoDao.markDeletedPending(pendingUuid)
+                } else {
+                    pendingMovimientoDao.deleteByUuid(pendingUuid)
+                }
+                if (affected > 0) {
+                    recurringExpenseDao.markApplied(entityId, previousAppliedMesAnio)
+                    true
+                } else {
+                    false
+                }
             }
         }
+        if (undone && syncingNow) {
+            onEnqueueSync()
+        }
+        undone
     }
 
     suspend fun registerAllDue(

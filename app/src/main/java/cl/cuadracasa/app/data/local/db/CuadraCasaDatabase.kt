@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RecurringExpenseEntity::class,
         BillSplitEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class CuadraCasaDatabase : RoomDatabase() {
@@ -153,6 +153,14 @@ object CuadraCasaMigrations {
                 CREATE INDEX IF NOT EXISTS index_bill_splits_updatedAt
                 ON bill_splits (updatedAt)
                 """.trimIndent()
+            )
+        }
+    }
+
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE pending_movimientos ADD COLUMN isDeletedPending INTEGER NOT NULL DEFAULT 0"
             )
         }
     }

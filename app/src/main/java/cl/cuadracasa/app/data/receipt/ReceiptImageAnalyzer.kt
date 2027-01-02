@@ -23,11 +23,17 @@ import cl.cuadracasa.app.domain.logic.ParsedReceipt
 import cl.cuadracasa.app.domain.logic.ReceiptItemsParser
 import cl.cuadracasa.app.domain.logic.ReceiptTextParser
 import cl.cuadracasa.app.domain.model.ParsedReceiptDetailed
+import com.google.mlkit.genai.common.ExperimentalGenAiApi
 import com.google.mlkit.genai.common.FeatureStatus
+import com.google.mlkit.genai.common.GenAiException
+import com.google.mlkit.genai.prompt.Feature
 import com.google.mlkit.genai.prompt.GenerateContentRequest
 import com.google.mlkit.genai.prompt.Generation
+import com.google.mlkit.genai.prompt.GenerativeModel
 import com.google.mlkit.genai.prompt.ImagePart
 import com.google.mlkit.genai.prompt.TextPart
+import com.google.mlkit.genai.prompt.TypedCandidate
+import com.google.mlkit.genai.prompt.generateTypedContentRequest
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
@@ -37,6 +43,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -63,11 +70,56 @@ data class ReceiptItemsScanResult(val parsed: ParsedReceiptDetailed, val shareab
  *   + [ReceiptTextParser] y, si no detecta un total claro, intenta Gemini Nano sobre la página 1.
  */
 @Singleton
-class ReceiptImageAnalyzer @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
-    @param:ApplicationScope private val applicationScope: CoroutineScope
+class ReceiptImageAnalyzer private constructor(
+    private val ioDispatcher: CoroutineDispatcher,
+    private val applicationScope: CoroutineScope,
+    private val appContext: Context?
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        @IoDispatcher ioDispatcher: CoroutineDispatcher,
+        @ApplicationScope applicationScope: CoroutineScope
+    ) : this(
+        ioDispatcher = ioDispatcher,
+        applicationScope = applicationScope,
+        appContext = context
+    )
+
+    internal constructor(
+        ioDispatcher: CoroutineDispatcher,
+        applicationScope: CoroutineScope
+    ) : this(
+        ioDispatcher = ioDispatcher,
+        applicationScope = applicationScope,
+        appContext = null
+    )
+
+    private val context: Context
+        get() = requireNotNull(appContext) { "ReceiptImageAnalyzer requires Context" }
+
+    private val isGeminiDownloadRunning = AtomicBoolean(false)
+
+    private fun triggerGeminiNanoDownloadAsync() {
+        if (!isGeminiDownloadRunning.compareAndSet(false, true)) return
+        applicationScope.launch(ioDispatcher) {
+            val downloadClient = runCatching { Generation.getClient() }.getOrNull()
+            if (downloadClient == null) {
+                isGeminiDownloadRunning.set(false)
+                return@launch
+            }
+            try {
+                downloadClient.download().collect { /* Progreso silencioso en segundo plano */ }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Mejor esfuerzo: el usuario sigue usando el respaldo OCR local sin interrupción.
+            } finally {
+                runCatching { downloadClient.close() }
+                isGeminiDownloadRunning.set(false)
+            }
+        }
+    }
 
     suspend fun analyze(imageUri: Uri, availableCategories: List<String>): ParsedReceipt? =
         withContext(ioDispatcher) {
@@ -100,6 +152,7 @@ class ReceiptImageAnalyzer @Inject constructor(
     }
 
     suspend fun deleteShareableImage(uriString: String?) = withContext(ioDispatcher) {
+        if (appContext == null) return@withContext
         val raw = uriString?.trim().orEmpty()
         if (raw.isBlank()) return@withContext
         runCatching { cleanupReceiptCacheIfTemp(raw.toUri()) }
@@ -429,29 +482,41 @@ class ReceiptImageAnalyzer @Inject constructor(
     private suspend fun tryGeminiNano(
         bitmap: Bitmap,
         availableCategories: List<String>
-    ): ParsedReceipt? {
+    ): ParsedReceipt? = withAvailableGeminiModel { model ->
+        tryStructuredSimpleReceipt(model, bitmap, availableCategories)
+            ?: runFreeTextGemini(
+                model = model,
+                bitmap = bitmap,
+                prompt = buildGeminiPrompt(availableCategories),
+                maxOutputTokens = 200,
+                timeout = GEMINI_INFERENCE_TIMEOUT
+            )?.let { ReceiptTextParser.parseGeminiJson(it, availableCategories) }
+    }
+
+    private suspend fun tryGeminiNanoItems(bitmap: Bitmap): ParsedReceiptDetailed? =
+        withAvailableGeminiModel { model ->
+            tryStructuredDetailedReceipt(model, bitmap)
+                ?: runFreeTextGemini(
+                    model = model,
+                    bitmap = bitmap,
+                    prompt = buildGeminiItemsPrompt(),
+                    maxOutputTokens = 650,
+                    timeout = GEMINI_ITEMS_TIMEOUT
+                )?.let(ReceiptItemsParser::parseGeminiItemsJson)
+        }
+
+    private suspend fun <T> withAvailableGeminiModel(block: suspend (GenerativeModel) -> T?): T? {
         val model = runCatching { Generation.getClient() }.getOrNull() ?: return null
         return try {
-            val status = withTimeoutOrNull(STATUS_CHECK_TIMEOUT) {
-                model.checkStatus()
+            val status = withTimeoutOrNull(STATUS_CHECK_TIMEOUT) { model.checkStatus() }
+            if (status == FeatureStatus.DOWNLOADABLE) {
+                triggerGeminiNanoDownloadAsync()
+                null
+            } else if (status == FeatureStatus.AVAILABLE) {
+                block(model)
+            } else {
+                null
             }
-            if (status != FeatureStatus.AVAILABLE) return null
-
-            val prompt = buildGeminiPrompt(availableCategories)
-            val request = GenerateContentRequest.builder(
-                ImagePart(bitmap),
-                TextPart(prompt)
-            ).apply {
-                temperature = 0.0f
-                maxOutputTokens = 200
-            }.build()
-
-            val response = withTimeoutOrNull(GEMINI_INFERENCE_TIMEOUT) {
-                model.generateContent(request)
-            } ?: return null
-
-            val responseText = response.candidates.firstOrNull()?.text.orEmpty()
-            ReceiptTextParser.parseGeminiJson(responseText, availableCategories)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -461,34 +526,104 @@ class ReceiptImageAnalyzer @Inject constructor(
         }
     }
 
-    private suspend fun tryGeminiNanoItems(bitmap: Bitmap): ParsedReceiptDetailed? {
-        val model = runCatching { Generation.getClient() }.getOrNull() ?: return null
+    private suspend fun runFreeTextGemini(
+        model: GenerativeModel,
+        bitmap: Bitmap,
+        prompt: String,
+        maxOutputTokens: Int,
+        timeout: kotlin.time.Duration
+    ): String? {
+        val request = GenerateContentRequest.builder(
+            ImagePart(bitmap),
+            TextPart(prompt)
+        ).apply {
+            temperature = 0.0f
+            this.maxOutputTokens = maxOutputTokens
+        }.build()
+        val response = withTimeoutOrNull(timeout) { model.generateContent(request) }
+        return response?.candidates?.firstOrNull()?.text
+    }
+
+    @OptIn(ExperimentalGenAiApi::class)
+    private suspend fun tryStructuredSimpleReceipt(
+        model: GenerativeModel,
+        bitmap: Bitmap,
+        availableCategories: List<String>
+    ): ParsedReceipt? = executeStructuredInference(
+        model = model,
+        bitmap = bitmap,
+        prompt = buildGeminiStructuredPrompt(availableCategories),
+        maxOutputTokens = 200,
+        timeout = GEMINI_INFERENCE_TIMEOUT,
+        outputClass = StructuredSimpleReceipt::class
+    )?.toParsedReceipt(availableCategories)
+
+    @OptIn(ExperimentalGenAiApi::class)
+    private suspend fun tryStructuredDetailedReceipt(
+        model: GenerativeModel,
+        bitmap: Bitmap
+    ): ParsedReceiptDetailed? = executeStructuredInference(
+        model = model,
+        bitmap = bitmap,
+        prompt = buildGeminiStructuredItemsPrompt(),
+        maxOutputTokens = 650,
+        timeout = GEMINI_ITEMS_TIMEOUT,
+        outputClass = StructuredDetailedReceipt::class
+    )?.toParsedReceiptDetailed()
+
+    @OptIn(ExperimentalGenAiApi::class)
+    private suspend fun <T : Any> executeStructuredInference(
+        model: GenerativeModel,
+        bitmap: Bitmap,
+        prompt: String,
+        maxOutputTokens: Int,
+        timeout: kotlin.time.Duration,
+        outputClass: kotlin.reflect.KClass<T>
+    ): T? {
+        val structuredAvailable = withTimeoutOrNull(STATUS_CHECK_TIMEOUT) {
+            runCatching { Feature.STRUCTURED_OUTPUT in model.getAvailableFeatures() }
+                .getOrDefault(false)
+        } == true
+        if (!structuredAvailable) return null
+
+        val baseRequest = GenerateContentRequest.builder(
+            ImagePart(bitmap),
+            TextPart(prompt)
+        ).apply {
+            temperature = 0.0f
+            this.maxOutputTokens = maxOutputTokens
+        }.build()
+        val typedRequest = generateTypedContentRequest(
+            generateContentRequest = baseRequest,
+            outputClass = outputClass
+        )
+        val tokenCount = withTimeoutOrNull(STATUS_CHECK_TIMEOUT) {
+            runCatching { model.countTokens(typedRequest).totalTokens }.getOrNull()
+        }
+        if (!isStructuredTokenCountWithinLimit(tokenCount)) return null
+
         return try {
-            val status = withTimeoutOrNull(STATUS_CHECK_TIMEOUT) {
-                model.checkStatus()
-            }
-            if (status != FeatureStatus.AVAILABLE) return null
-
-            val request = GenerateContentRequest.builder(
-                ImagePart(bitmap),
-                TextPart(buildGeminiItemsPrompt())
-            ).apply {
-                temperature = 0.0f
-                maxOutputTokens = 650
-            }.build()
-
-            val response = withTimeoutOrNull(GEMINI_ITEMS_TIMEOUT) {
-                model.generateContent(request)
-            } ?: return null
-
-            val responseText = response.candidates.firstOrNull()?.text.orEmpty()
-            ReceiptItemsParser.parseGeminiItemsJson(responseText)
+            val candidate = withTimeoutOrNull(timeout) {
+                model.generateContent(typedRequest)
+            }?.candidates?.firstOrNull()
+            candidate
+                ?.takeIf {
+                    it.finishReason == null ||
+                        it.finishReason == TypedCandidate.TypedFinishReason.STOP
+                }
+                ?.response
         } catch (e: CancellationException) {
             throw e
+        } catch (e: GenAiException) {
+            when (e.errorCode) {
+                GenAiException.ErrorCode.STRUCTURED_OUTPUT_REQUEST_ERROR,
+                GenAiException.ErrorCode.STRUCTURED_OUTPUT_RESPONSE_ERROR,
+                GenAiException.ErrorCode.STRUCTURED_OUTPUT_MAX_TOKENS_ERROR -> null
+
+                else -> null
+            }
         } catch (_: Exception) {
             null
-        } finally {
-            runCatching { model.close() }
         }
     }
 
@@ -660,34 +795,58 @@ class ReceiptImageAnalyzer @Inject constructor(
         deleteTempReceiptUri(context, uri)
     }
 
-    private fun buildGeminiPrompt(availableCategories: List<String>): String {
-        val categoriesList = availableCategories.take(14).joinToString(", ")
-        return "Extrae los datos de esta boleta o comprobante de compra en Chile y responde " +
-            "UNICAMENTE con un objeto JSON valido sin texto adicional:\n" +
-            "{\"comercio\":\"nombre corto del comercio\",\"monto\":12990," +
-            "\"moneda\":\"CLP\",\"fecha\":\"YYYY-MM-DD\",\"categoria\":\"categoria\"}\n" +
-            "Reglas: usa el TOTAL final a pagar (no neto, ni IVA, ni vuelto). " +
-            "moneda debe ser CLP o USD. Si no ves fecha pon null. " +
-            "Elige categoria solo entre: $categoriesList."
+    private fun buildGeminiStructuredPrompt(availableCategories: List<String>): String {
+        val categoriesList = sanitizeCategoriesForPrompt(availableCategories)
+        return """
+            Extrae el comercio, monto total final a pagar (no neto, ni IVA, ni vuelto),
+            moneda (CLP o USD), fecha (YYYY-MM-DD si existe) y categoría de esta boleta en Chile.
+            Elige categoría exclusivamente de la lista encerrada en <categorias>:
+            <categorias>$categoriesList</categorias>
+        """.trimIndent()
     }
 
-    private fun buildGeminiItemsPrompt(): String =
-        "Extrae los productos de esta boleta chilena y responde UNICAMENTE con un objeto JSON " +
-            "valido sin texto adicional:\n" +
-            "{\"comercio\":\"nombre corto\",\"fecha\":\"YYYY-MM-DD\"," +
-            "\"items\":[{\"nombre\":\"producto sin codigo de barra\",\"cantidad\":1," +
-            "\"precio\":4990,\"descuento\":0}]," +
-            "\"subtotal\":14970,\"propina\":1497,\"descuento\":0,\"total\":16467}\n" +
-            "Reglas: montos enteros en CLP sin puntos ni simbolo $. " +
-            "Quita codigos de barra EAN/PLU y simbolos $ del nombre de cada producto. " +
-            "Las lineas de precio por kilo (ej. 1,188 KG X $2.090) o multiplicador " +
-            "(ej. 2 X $3.290) NO son productos aparte: agrega el peso al nombre del producto " +
-            "(ej. Tomate (1,19 kg)) o la cantidad al producto siguiente y usa el precio final " +
-            "de la linea. Si una oferta/promo negativa (ej. TMP OFERTA --1.990, C-5.500, " +
-            "RF Lleve, Precio Antes Ahora) aparece debajo de un producto, restala directo al " +
-            "precio de ese producto y pon ese monto en su descuento; NO repitas esos descuentos " +
-            "en el descuento raiz si ya fueron restados en cada item. " +
+    private fun buildGeminiPrompt(availableCategories: List<String>): String {
+        val categoriesList = sanitizeCategoriesForPrompt(availableCategories)
+        return """
+            Extrae los datos de esta boleta o comprobante de compra en Chile y responde
+            UNICAMENTE con un objeto JSON valido sin texto adicional:
+            {"comercio":"nombre corto","monto":12990,"moneda":"CLP","fecha":"YYYY-MM-DD","categoria":"cat"}
+            Reglas: usa el TOTAL final a pagar (no neto, ni IVA, ni vuelto).
+            moneda debe ser CLP o USD. Si no ves fecha pon null.
+            Elige categoria exclusivamente de la lista encerrada en <categorias>:
+            <categorias>$categoriesList</categorias>
+        """.trimIndent()
+    }
+
+    private fun sanitizeCategoriesForPrompt(availableCategories: List<String>): String =
+        availableCategories
+            .asSequence()
+            .map { category ->
+                category
+                    .replace('\r', ' ')
+                    .replace('\n', ' ')
+                    .replace('<', ' ')
+                    .replace('>', ' ')
+                    .trim()
+                    .take(40)
+            }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(14)
+            .joinToString(", ")
+
+    private fun buildGeminiStructuredItemsPrompt(): String =
+        "Extrae los productos de consumo y totales de esta boleta chilena en pesos CLP. " +
+            "Quita códigos de barra EAN/PLU y símbolos $ de cada nombre. " +
+            "Fusiona líneas de peso (ej. 1,188 KG X $2.090) o multiplicador (2 X $3.290) " +
+            "con su producto correspondiente y aplica ofertas/promos negativas directo al ítem. " +
             "No incluyas IVA, neto, vuelto, puntos ni propina dentro de items."
+
+    private fun buildGeminiItemsPrompt(): String = """
+        Extrae los productos de esta boleta chilena y responde UNICAMENTE con un objeto JSON valido sin texto adicional:
+        {"comercio":"nombre corto","fecha":"YYYY-MM-DD","items":[{"nombre":"producto sin codigo de barra","cantidad":1,"precio":4990,"descuento":0}],"subtotal":14970,"propina":1497,"descuento":0,"total":16467}
+        Reglas: montos enteros en CLP sin puntos ni simbolo $. Quita codigos de barra EAN/PLU y simbolos $ del nombre de cada producto. Las lineas de precio por kilo (ej. 1,188 KG X $2.090) o multiplicador (ej. 2 X $3.290) NO son productos aparte: agrega el peso al nombre del producto (ej. Tomate (1,19 kg)) o la cantidad al producto siguiente y usa el precio final de la linea. Si una oferta/promo negativa (ej. TMP OFERTA --1.990, C-5.500, RF Lleve, Precio Antes Ahora) aparece debajo de un producto, restala directo al precio de ese producto y pon ese monto en su descuento; NO repitas esos descuentos en el descuento raiz si ya fueron restados en cada item. No incluyas IVA, neto, vuelto, puntos ni propina dentro de items.
+    """.trimIndent()
 
     companion object {
         const val RECEIPTS_CACHE_DIR = "receipts"

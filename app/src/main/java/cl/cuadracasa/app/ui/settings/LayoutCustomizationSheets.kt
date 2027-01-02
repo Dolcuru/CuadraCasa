@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -15,8 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -62,6 +59,7 @@ import cl.cuadracasa.app.domain.model.PresupuestoSection
 import cl.cuadracasa.app.domain.model.ResumenSection
 import cl.cuadracasa.app.domain.model.SaldosSection
 import cl.cuadracasa.app.domain.model.SectionLayout
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.navigation.icon
 import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 
@@ -256,16 +254,14 @@ internal fun TabsCustomizationSheet(
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.semantics { heading() }
                 )
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(end = 8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(end = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(
-                        items = AppNavTab.entries,
-                        key = { it.name },
-                        contentType = { "nav_tab_chip" }
-                    ) { tab ->
+                    AppNavTab.entries.forEach { tab ->
                         val selected = layoutConfig.startTab == tab
                         FilterChip(
                             selected = selected,
@@ -453,20 +449,23 @@ private fun TabOrderRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End
             ) {
-                IconButton(onClick = onMoveUp, enabled = canMoveUp) {
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowUp,
-                        contentDescription = stringResource(R.string.layout_move_up_a11y, tab.label)
-                    )
-                }
-                IconButton(onClick = onMoveDown, enabled = canMoveDown) {
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = stringResource(
-                            R.string.layout_move_down_a11y,
-                            tab.label
+                val moveUpLabel = stringResource(R.string.layout_move_up_a11y, tab.label)
+                PlainTooltipBox(tooltip = moveUpLabel) {
+                    IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowUp,
+                            contentDescription = moveUpLabel
                         )
-                    )
+                    }
+                }
+                val moveDownLabel = stringResource(R.string.layout_move_down_a11y, tab.label)
+                PlainTooltipBox(tooltip = moveDownLabel) {
+                    IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = moveDownLabel
+                        )
+                    }
                 }
                 Switch(
                     checked = inBar,
@@ -506,17 +505,23 @@ private fun TabOrderRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(onClick = onMoveUp, enabled = canMoveUp) {
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowUp,
-                    contentDescription = stringResource(R.string.layout_move_up_a11y, tab.label)
-                )
+            val moveUpLabel = stringResource(R.string.layout_move_up_a11y, tab.label)
+            PlainTooltipBox(tooltip = moveUpLabel) {
+                IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowUp,
+                        contentDescription = moveUpLabel
+                    )
+                }
             }
-            IconButton(onClick = onMoveDown, enabled = canMoveDown) {
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
-                    contentDescription = stringResource(R.string.layout_move_down_a11y, tab.label)
-                )
+            val moveDownLabel = stringResource(R.string.layout_move_down_a11y, tab.label)
+            PlainTooltipBox(tooltip = moveDownLabel) {
+                IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = moveDownLabel
+                    )
+                }
             }
             Switch(
                 checked = inBar,
@@ -703,26 +708,35 @@ private fun <T : Enum<T>> SectionOrderList(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.End
                         ) {
-                            IconButton(onClick = { onMove(section, -1) }, enabled = index > 0) {
-                                Icon(
-                                    imageVector = Icons.Default.KeyboardArrowUp,
-                                    contentDescription = stringResource(
-                                        R.string.layout_move_up_a11y,
-                                        sectionLabel
+                            val moveUpLabel = stringResource(
+                                R.string.layout_move_up_a11y,
+                                sectionLabel
+                            )
+                            PlainTooltipBox(tooltip = moveUpLabel) {
+                                IconButton(
+                                    onClick = { onMove(section, -1) },
+                                    enabled = index > 0
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowUp,
+                                        contentDescription = moveUpLabel
                                     )
-                                )
+                                }
                             }
-                            IconButton(
-                                onClick = { onMove(section, 1) },
-                                enabled = index < layout.order.lastIndex
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = stringResource(
-                                        R.string.layout_move_down_a11y,
-                                        sectionLabel
+                            val moveDownLabel = stringResource(
+                                R.string.layout_move_down_a11y,
+                                sectionLabel
+                            )
+                            PlainTooltipBox(tooltip = moveDownLabel) {
+                                IconButton(
+                                    onClick = { onMove(section, 1) },
+                                    enabled = index < layout.order.lastIndex
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = moveDownLabel
                                     )
-                                )
+                                }
                             }
                             Switch(
                                 checked = isVisible,
@@ -755,26 +769,32 @@ private fun <T : Enum<T>> SectionOrderList(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = { onMove(section, -1) }, enabled = index > 0) {
-                            Icon(
-                                imageVector = Icons.Default.KeyboardArrowUp,
-                                contentDescription = stringResource(
-                                    R.string.layout_move_up_a11y,
-                                    sectionLabel
+                        val moveUpLabel = stringResource(
+                            R.string.layout_move_up_a11y,
+                            sectionLabel
+                        )
+                        PlainTooltipBox(tooltip = moveUpLabel) {
+                            IconButton(onClick = { onMove(section, -1) }, enabled = index > 0) {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowUp,
+                                    contentDescription = moveUpLabel
                                 )
-                            )
+                            }
                         }
-                        IconButton(
-                            onClick = { onMove(section, 1) },
-                            enabled = index < layout.order.lastIndex
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = stringResource(
-                                    R.string.layout_move_down_a11y,
-                                    sectionLabel
+                        val moveDownLabel = stringResource(
+                            R.string.layout_move_down_a11y,
+                            sectionLabel
+                        )
+                        PlainTooltipBox(tooltip = moveDownLabel) {
+                            IconButton(
+                                onClick = { onMove(section, 1) },
+                                enabled = index < layout.order.lastIndex
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = moveDownLabel
                                 )
-                            )
+                            }
                         }
                         Switch(
                             checked = isVisible,

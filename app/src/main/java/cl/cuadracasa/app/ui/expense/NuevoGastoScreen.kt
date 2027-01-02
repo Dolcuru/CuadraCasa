@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -53,16 +54,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
+import cl.cuadracasa.app.domain.logic.EvaluatedRecurringExpense
+import cl.cuadracasa.app.domain.model.GastoPlantilla
+import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.categories.CategoryEditorDialog
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.ManualEmailDialog
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.settings.MemberEditorDialog
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.LocalBottomNavigationInsetPadding
 import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -96,20 +103,12 @@ fun NuevoGastoScreen(
 
     val pasteFromClipboard: () -> Unit = {
         coroutineScope.launch {
-            val pasted = runCatching {
-                clipboard.getClipEntry()
-                    ?.clipData
-                    ?.takeIf { it.itemCount > 0 }
-                    ?.getItemAt(0)
-                    ?.coerceToText(context)
-                    ?.toString()
-            }.getOrNull().orEmpty()
+            val pasted = readClipboardTextSafely(clipboard, context)
             viewModel.importPurchaseText(pasted)
         }
     }
 
     val isIngreso = uiState.tipoMovimiento == TipoMovimiento.INGRESO
-    val isTransferencia = uiState.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
     val undoLabel = stringResource(R.string.common_undo)
 
     NuevoGastoEffects(
@@ -139,6 +138,93 @@ fun NuevoGastoScreen(
         viewModel = viewModel
     )
 
+    NuevoGastoContent(
+        uiState = uiState,
+        categoryExpanded = categoryExpanded,
+        onCategoryExpandedChange = { categoryExpanded = it },
+        onEnterEmail = viewModel::openManualEmailDialog,
+        bankSuggestionsSlot = if (uiState.bankSuggestions.isNotEmpty()) {
+            {
+                BankSuggestionsCarouselHost(
+                    uiState = uiState,
+                    undoLabel = undoLabel,
+                    onShowActionSnackbar = onShowActionSnackbar,
+                    viewModel = viewModel
+                )
+            }
+        } else {
+            null
+        },
+        onTipoMovimientoSelected = viewModel::onTipoMovimientoSelected,
+        onOpenRecurringSheet = { showRecurringSheet = true },
+        onOpenReceiptSheet = { showReceiptSourceSheet = true },
+        onNavigateToDividirCuenta = onNavigateToDividirCuenta,
+        onPastePurchase = pasteFromClipboard,
+        onRegisterRecurringNow = viewModel::registerRecurringExpenseNow,
+        onPrefillRecurring = viewModel::prefillFromRecurringExpense,
+        onSkipRecurring = viewModel::skipRecurringExpenseForMonth,
+        onDismissReceiptBadge = viewModel::dismissReceiptScanBadge,
+        onApplyTemplate = viewModel::applyTemplate,
+        onDeleteTemplate = viewModel::deleteTemplate,
+        onRetryLoadMembers = { viewModel.loadMembers() },
+        onOpenDatePicker = { showDatePicker = true },
+        onPayerSelected = viewModel::onPayerSelected,
+        onAddMemberClick = { showAddMemberDialog = true },
+        onToggleTransferRecipient = viewModel::onTransferRecipientToggled,
+        onAddCategoryClick = { showAddCategoryDialog = true },
+        onCategorySelected = viewModel::onCategorySelected,
+        onDescriptionChanged = viewModel::onDescriptionChanged,
+        onAmountChanged = viewModel::onAmountChanged,
+        onAppendPlus = viewModel::appendPlusToAmount,
+        onMonedaSelected = viewModel::onMonedaSelected,
+        onTransferRecipientAmountChanged = viewModel::onTransferRecipientAmountChanged,
+        onTipoCambioChanged = viewModel::onTipoCambioChanged,
+        onModoRepartoSelected = viewModel::onModoRepartoSelected,
+        onPorcentajeChanged = viewModel::onPorcentajeChanged,
+        onSaveTemplate = viewModel::saveCurrentAsTemplate,
+        onSave = viewModel::guardarGasto
+    )
+}
+
+@Composable
+internal fun NuevoGastoContent(
+    uiState: NuevoGastoUiState,
+    categoryExpanded: Boolean = false,
+    onCategoryExpandedChange: (Boolean) -> Unit = {},
+    onEnterEmail: () -> Unit = {},
+    bankSuggestionsSlot: (@Composable () -> Unit)? = null,
+    onTipoMovimientoSelected: (TipoMovimiento) -> Unit = {},
+    onOpenRecurringSheet: () -> Unit = {},
+    onOpenReceiptSheet: () -> Unit = {},
+    onNavigateToDividirCuenta: () -> Unit = {},
+    onPastePurchase: () -> Unit = {},
+    onRegisterRecurringNow: (EvaluatedRecurringExpense) -> Unit = {},
+    onPrefillRecurring: (EvaluatedRecurringExpense) -> Unit = {},
+    onSkipRecurring: (EvaluatedRecurringExpense) -> Unit = {},
+    onDismissReceiptBadge: () -> Unit = {},
+    onApplyTemplate: (GastoPlantilla) -> Unit = {},
+    onDeleteTemplate: (String) -> Unit = {},
+    onRetryLoadMembers: () -> Unit = {},
+    onOpenDatePicker: () -> Unit = {},
+    onPayerSelected: (String) -> Unit = {},
+    onAddMemberClick: () -> Unit = {},
+    onToggleTransferRecipient: (String) -> Unit = {},
+    onAddCategoryClick: () -> Unit = {},
+    onCategorySelected: (String) -> Unit = {},
+    onDescriptionChanged: (String) -> Unit = {},
+    onAmountChanged: (String) -> Unit = {},
+    onAppendPlus: () -> Unit = {},
+    onMonedaSelected: (Moneda) -> Unit = {},
+    onTransferRecipientAmountChanged: (String, String) -> Unit = { _, _ -> },
+    onTipoCambioChanged: (String) -> Unit = {},
+    onModoRepartoSelected: (ModoReparto) -> Unit = {},
+    onPorcentajeChanged: (String, String) -> Unit = { _, _ -> },
+    onSaveTemplate: () -> Unit = {},
+    onSave: () -> Unit = {}
+) {
+    val isIngreso = uiState.tipoMovimiento == TipoMovimiento.INGRESO
+    val isTransferencia = uiState.tipoMovimiento == TipoMovimiento.TRANSFERENCIA
+
     AdaptiveContentContainer(maxWidth = 640.dp) {
         Column(
             modifier = Modifier
@@ -153,36 +239,29 @@ fun NuevoGastoScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 if (uiState.userEmail.isBlank()) {
-                    MissingUserEmailBanner(onEnterEmail = viewModel::openManualEmailDialog)
+                    MissingUserEmailBanner(onEnterEmail = onEnterEmail)
                 }
 
-                if (uiState.bankSuggestions.isNotEmpty()) {
-                    BankSuggestionsCarouselHost(
-                        uiState = uiState,
-                        undoLabel = undoLabel,
-                        onShowActionSnackbar = onShowActionSnackbar,
-                        viewModel = viewModel
-                    )
-                }
+                bankSuggestionsSlot?.invoke()
 
                 MovementTypeSelector(
                     selected = uiState.tipoMovimiento,
-                    onSelected = viewModel::onTipoMovimientoSelected
+                    onSelected = onTipoMovimientoSelected
                 )
 
                 if (!isIngreso && !isTransferencia) {
                     ExpenseQuickActionsSection(
                         uiState = uiState,
-                        onOpenRecurringSheet = { showRecurringSheet = true },
-                        onOpenReceiptSheet = { showReceiptSourceSheet = true },
+                        onOpenRecurringSheet = onOpenRecurringSheet,
+                        onOpenReceiptSheet = onOpenReceiptSheet,
                         onNavigateToDividirCuenta = onNavigateToDividirCuenta,
-                        onPastePurchase = pasteFromClipboard,
-                        onRegisterRecurringNow = viewModel::registerRecurringExpenseNow,
-                        onPrefillRecurring = viewModel::prefillFromRecurringExpense,
-                        onSkipRecurring = viewModel::skipRecurringExpenseForMonth,
-                        onDismissReceiptBadge = viewModel::dismissReceiptScanBadge,
-                        onApplyTemplate = viewModel::applyTemplate,
-                        onDeleteTemplate = viewModel::deleteTemplate
+                        onPastePurchase = onPastePurchase,
+                        onRegisterRecurringNow = onRegisterRecurringNow,
+                        onPrefillRecurring = onPrefillRecurring,
+                        onSkipRecurring = onSkipRecurring,
+                        onDismissReceiptBadge = onDismissReceiptBadge,
+                        onApplyTemplate = onApplyTemplate,
+                        onDeleteTemplate = onDeleteTemplate
                     )
                 }
 
@@ -190,16 +269,16 @@ fun NuevoGastoScreen(
                     uiState = uiState,
                     isIngreso = isIngreso,
                     isTransferencia = isTransferencia,
-                    onRetryLoadMembers = { viewModel.loadMembers() },
-                    onOpenDatePicker = { showDatePicker = true },
-                    onPayerSelected = viewModel::onPayerSelected,
-                    onAddMemberClick = { showAddMemberDialog = true }
+                    onRetryLoadMembers = onRetryLoadMembers,
+                    onOpenDatePicker = onOpenDatePicker,
+                    onPayerSelected = onPayerSelected,
+                    onAddMemberClick = onAddMemberClick
                 )
 
                 if (isTransferencia) {
                     TransferRecipientsSection(
                         uiState = uiState,
-                        onToggleRecipient = viewModel::onTransferRecipientToggled
+                        onToggleRecipient = onToggleTransferRecipient
                     )
                 }
 
@@ -207,32 +286,32 @@ fun NuevoGastoScreen(
                     uiState = uiState,
                     isTransferencia = isTransferencia,
                     categoryExpanded = categoryExpanded,
-                    onExpandedChange = { categoryExpanded = it },
-                    onAddCategoryClick = { showAddCategoryDialog = true },
-                    onCategorySelected = viewModel::onCategorySelected
+                    onExpandedChange = onCategoryExpandedChange,
+                    onAddCategoryClick = onAddCategoryClick,
+                    onCategorySelected = onCategorySelected
                 )
 
                 DescriptionInputField(
                     descripcion = uiState.descripcion,
                     isIngreso = isIngreso,
                     isTransferencia = isTransferencia,
-                    onDescriptionChanged = viewModel::onDescriptionChanged
+                    onDescriptionChanged = onDescriptionChanged
                 )
 
                 AmountAndCurrencySection(
                     uiState = uiState,
-                    onAmountChanged = viewModel::onAmountChanged,
-                    onAppendPlus = viewModel::appendPlusToAmount,
-                    onMonedaSelected = viewModel::onMonedaSelected,
-                    onTransferRecipientAmountChanged = viewModel::onTransferRecipientAmountChanged,
-                    onTipoCambioChanged = viewModel::onTipoCambioChanged
+                    onAmountChanged = onAmountChanged,
+                    onAppendPlus = onAppendPlus,
+                    onMonedaSelected = onMonedaSelected,
+                    onTransferRecipientAmountChanged = onTransferRecipientAmountChanged,
+                    onTipoCambioChanged = onTipoCambioChanged
                 )
 
                 if (!isTransferencia && !isIngreso) {
                     SplitModeSection(
                         uiState = uiState,
-                        onModoRepartoSelected = viewModel::onModoRepartoSelected,
-                        onPorcentajeChanged = viewModel::onPorcentajeChanged
+                        onModoRepartoSelected = onModoRepartoSelected,
+                        onPorcentajeChanged = onPorcentajeChanged
                     )
                 }
 
@@ -247,8 +326,8 @@ fun NuevoGastoScreen(
                 uiState = uiState,
                 isIngreso = isIngreso,
                 isTransferencia = isTransferencia,
-                onSaveTemplate = viewModel::saveCurrentAsTemplate,
-                onSave = viewModel::guardarGasto
+                onSaveTemplate = onSaveTemplate,
+                onSave = onSave
             )
         }
     }
@@ -327,22 +406,28 @@ private fun NuevoGastoEffects(
             shouldPaste && isFocused
         }.collect { readyToPaste ->
             if (readyToPaste && viewModel.consumeAutoPasteRequest()) {
-                val clip = runCatching {
-                    val clipItem = clipboard.getClipEntry()
-                        ?.clipData
-                        ?.takeIf { it.itemCount > 0 }
-                        ?.getItemAt(0)
-                    clipItem?.text?.toString() ?: clipItem?.let { item ->
-                        withContext(Dispatchers.IO) {
-                            item.coerceToText(context)?.toString()
-                        }
-                    }
-                }.getOrNull().orEmpty()
+                val clip = readClipboardTextSafely(clipboard, context)
                 viewModel.importPurchaseText(clip)
             }
         }
     }
 }
+
+private suspend fun readClipboardTextSafely(
+    clipboard: androidx.compose.ui.platform.Clipboard,
+    context: android.content.Context,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+): String = runCatching {
+    val clipItem = clipboard.getClipEntry()
+        ?.clipData
+        ?.takeIf { it.itemCount > 0 }
+        ?.getItemAt(0)
+    clipItem?.text?.toString() ?: clipItem?.let { item ->
+        withContext(ioDispatcher) {
+            item.coerceToText(context.applicationContext)?.toString()
+        }
+    }
+}.getOrNull().orEmpty()
 
 @Composable
 private fun NuevoGastoOverlays(
@@ -507,7 +592,8 @@ private class ReceiptCaptureActions(
 @Composable
 private fun rememberReceiptCaptureActions(
     onReceiptCaptured: (android.net.Uri) -> Unit,
-    onShowSnackbar: (String) -> Unit
+    onShowSnackbar: (String) -> Unit,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ): ReceiptCaptureActions {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -523,7 +609,7 @@ private fun rememberReceiptCaptureActions(
         if (success && !uriString.isNullOrBlank()) {
             currentOnCaptured(uriString.toUri())
         } else if (!uriString.isNullOrBlank()) {
-            coroutineScope.launch(Dispatchers.IO) {
+            coroutineScope.launch(ioDispatcher) {
                 deleteTempReceiptUri(context, uriString.toUri())
             }
         }
@@ -545,18 +631,18 @@ private fun rememberReceiptCaptureActions(
     return ReceiptCaptureActions(
         onTakePhoto = {
             coroutineScope.launch {
-                val photoUri = withContext(Dispatchers.IO) { createTempReceiptUri(context) }
+                val photoUri = withContext(ioDispatcher) { createTempReceiptUri(context) }
                 if (photoUri != null) {
                     pendingCameraUriString = photoUri.toString()
                     try {
                         takePictureLauncher.launch(photoUri)
                     } catch (_: ActivityNotFoundException) {
                         pendingCameraUriString = null
-                        withContext(Dispatchers.IO) { deleteTempReceiptUri(context, photoUri) }
+                        withContext(ioDispatcher) { deleteTempReceiptUri(context, photoUri) }
                         currentOnShowSnackbar(cameraUnavailableMsg)
                     } catch (_: SecurityException) {
                         pendingCameraUriString = null
-                        withContext(Dispatchers.IO) { deleteTempReceiptUri(context, photoUri) }
+                        withContext(ioDispatcher) { deleteTempReceiptUri(context, photoUri) }
                         currentOnShowSnackbar(cameraUnavailableMsg)
                     }
                 } else {
@@ -601,12 +687,24 @@ private fun NuevoGastoBottomBar(
         uiState.descripcion.isNotBlank() &&
         uiState.montoOriginalParsed > 0.0
 
+    val bottomNavInset = LocalBottomNavigationInsetPadding.current
+
     Surface(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (bottomNavInset > 0.dp) {
+                        Modifier.navigationBarsPadding()
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             if (rememberShouldStackCompact(fontScaleThreshold = 1.25f, minWidthDp = 380.dp)) {
                 Column(
@@ -749,11 +847,14 @@ private fun BottomBarSaveButton(
 
 @Composable
 private fun SaveTemplateIconButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
-        Icon(
-            imageVector = CuadraCasaIcons.BookmarkAdd,
-            contentDescription = stringResource(R.string.expense_save_template_a11y),
-            tint = MaterialTheme.colorScheme.primary
-        )
+    val label = stringResource(R.string.expense_save_template_a11y)
+    PlainTooltipBox(tooltip = label) {
+        IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = CuadraCasaIcons.BookmarkAdd,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
     }
 }

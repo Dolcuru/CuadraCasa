@@ -47,6 +47,7 @@ fun MovimientoCard(
     recipientDisplayName: String? = null,
     isPending: Boolean = false,
     actionsEnabled: Boolean = true,
+    stackCompact: Boolean = rememberShouldStackCompact(),
     onDuplicateClick: (() -> Unit)? = null,
     onEditClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null
@@ -103,8 +104,6 @@ fun MovimientoCard(
     } else {
         movimiento.fecha
     }
-
-    val stackCompact = rememberShouldStackCompact()
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -220,49 +219,15 @@ fun MovimientoCard(
                     }
                 }
                 if (hasActions) {
-                    Row(
+                    MovimientoCardActionsRow(
+                        itemLabel = itemLabel,
+                        actionsEnabled = actionsEnabled,
+                        onDuplicateClick = onDuplicateClick,
+                        onEditClick = onEditClick,
+                        onDeleteClick = onDeleteClick,
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (onDuplicateClick != null) {
-                            IconButton(onClick = onDuplicateClick, enabled = actionsEnabled) {
-                                Icon(
-                                    imageVector = CuadraCasaIcons.ContentCopy,
-                                    contentDescription = stringResource(
-                                        R.string.movimiento_card_action_duplicate,
-                                        itemLabel
-                                    ),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        if (onEditClick != null) {
-                            IconButton(onClick = onEditClick, enabled = actionsEnabled) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = stringResource(
-                                        R.string.movimiento_card_action_edit,
-                                        itemLabel
-                                    ),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        if (onDeleteClick != null) {
-                            IconButton(onClick = onDeleteClick, enabled = actionsEnabled) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = stringResource(
-                                        R.string.movimiento_card_action_delete,
-                                        itemLabel
-                                    ),
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
+                        horizontalArrangement = Arrangement.End
+                    )
                 }
             } else {
                 Row(
@@ -338,45 +303,13 @@ fun MovimientoCard(
                     }
 
                     if (hasActions) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (onDuplicateClick != null) {
-                                IconButton(onClick = onDuplicateClick, enabled = actionsEnabled) {
-                                    Icon(
-                                        imageVector = CuadraCasaIcons.ContentCopy,
-                                        contentDescription = stringResource(
-                                            R.string.movimiento_card_action_duplicate,
-                                            itemLabel
-                                        ),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            if (onEditClick != null) {
-                                IconButton(onClick = onEditClick, enabled = actionsEnabled) {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = stringResource(
-                                            R.string.movimiento_card_action_edit,
-                                            itemLabel
-                                        ),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            if (onDeleteClick != null) {
-                                IconButton(onClick = onDeleteClick, enabled = actionsEnabled) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = stringResource(
-                                            R.string.movimiento_card_action_delete,
-                                            itemLabel
-                                        ),
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
+                        MovimientoCardActionsRow(
+                            itemLabel = itemLabel,
+                            actionsEnabled = actionsEnabled,
+                            onDuplicateClick = onDuplicateClick,
+                            onEditClick = onEditClick,
+                            onDeleteClick = onDeleteClick
+                        )
                     } else {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -397,7 +330,8 @@ fun MovimientoCard(
 }
 
 @Preview(showBackground = true, widthDp = 360)
-@Preview(showBackground = true, widthDp = 360, fontScale = 1.3f)
+@Preview(showBackground = true, widthDp = 360, fontScale = 1.35f)
+@Preview(showBackground = true, widthDp = 320, fontScale = 2.0f)
 @Composable
 private fun MovimientoCardActionsPreview() {
     CuadraCasaTheme(darkTheme = false, dynamicColor = false) {
@@ -440,5 +374,63 @@ internal fun buildStableMovimientoKeys(items: List<Movimiento>, prefix: String =
         val count = (seen[base] ?: 0) + 1
         seen[base] = count
         if (count == 1) base else "$base#$count"
+    }
+}
+
+@Composable
+private fun MovimientoCardActionsRow(
+    itemLabel: String,
+    actionsEnabled: Boolean,
+    onDuplicateClick: (() -> Unit)?,
+    onEditClick: (() -> Unit)?,
+    onDeleteClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.Start
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = horizontalArrangement,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onDuplicateClick != null) {
+            val duplicateLabel = stringResource(
+                R.string.movimiento_card_action_duplicate,
+                itemLabel
+            )
+            PlainTooltipBox(tooltip = duplicateLabel) {
+                IconButton(onClick = onDuplicateClick, enabled = actionsEnabled) {
+                    Icon(
+                        imageVector = CuadraCasaIcons.ContentCopy,
+                        contentDescription = duplicateLabel,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+        if (onEditClick != null) {
+            val editLabel = stringResource(R.string.movimiento_card_action_edit, itemLabel)
+            PlainTooltipBox(tooltip = editLabel) {
+                IconButton(onClick = onEditClick, enabled = actionsEnabled) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = editLabel,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+        if (onDeleteClick != null) {
+            val deleteLabel = stringResource(R.string.movimiento_card_action_delete, itemLabel)
+            PlainTooltipBox(tooltip = deleteLabel) {
+                IconButton(onClick = onDeleteClick, enabled = actionsEnabled) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = deleteLabel,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
     }
 }

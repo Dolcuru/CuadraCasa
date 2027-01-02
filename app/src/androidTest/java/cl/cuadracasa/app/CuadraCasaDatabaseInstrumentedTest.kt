@@ -225,7 +225,8 @@ class CuadraCasaDatabaseInstrumentedTest {
         val roomDb = Room.databaseBuilder(context, CuadraCasaDatabase::class.java, dbName)
             .addMigrations(
                 CuadraCasaMigrations.MIGRATION_4_5,
-                CuadraCasaMigrations.MIGRATION_5_6
+                CuadraCasaMigrations.MIGRATION_5_6,
+                CuadraCasaMigrations.MIGRATION_6_7
             )
             .build()
         try {
@@ -326,7 +327,10 @@ class CuadraCasaDatabaseInstrumentedTest {
         migrated.close()
 
         val roomDb = Room.databaseBuilder(context, CuadraCasaDatabase::class.java, dbName)
-            .addMigrations(CuadraCasaMigrations.MIGRATION_5_6)
+            .addMigrations(
+                CuadraCasaMigrations.MIGRATION_5_6,
+                CuadraCasaMigrations.MIGRATION_6_7
+            )
             .build()
         try {
             assertEquals(
@@ -400,21 +404,25 @@ class CuadraCasaDatabaseInstrumentedTest {
 
         val migrated = migrationHelper.runMigrationsAndValidate(
             dbName,
-            6,
+            7,
             true,
             CuadraCasaMigrations.MIGRATION_4_5,
-            CuadraCasaMigrations.MIGRATION_5_6
+            CuadraCasaMigrations.MIGRATION_5_6,
+            CuadraCasaMigrations.MIGRATION_6_7
         )
         migrated.close()
 
         val roomDb = Room.databaseBuilder(context, CuadraCasaDatabase::class.java, dbName)
             .addMigrations(
                 CuadraCasaMigrations.MIGRATION_4_5,
-                CuadraCasaMigrations.MIGRATION_5_6
+                CuadraCasaMigrations.MIGRATION_5_6,
+                CuadraCasaMigrations.MIGRATION_6_7
             )
             .build()
         try {
-            assertEquals("chain-u1", roomDb.pendingMovimientoDao().getByUuid("chain-u1")?.idUuid)
+            val migratedPending = roomDb.pendingMovimientoDao().getByUuid("chain-u1")
+            assertEquals("chain-u1", migratedPending?.idUuid)
+            assertEquals(false, migratedPending?.isDeletedPending)
             assertEquals(
                 "chain-dup-1",
                 roomDb.bankSuggestionDao().observeAll().first().single().dedupKey
@@ -444,6 +452,78 @@ class CuadraCasaDatabaseInstrumentedTest {
             )
             assertEquals(1, roomDb.recurringExpenseDao().getByHousehold("sheet-chain").size)
             assertEquals(1, roomDb.billSplitDao().observeAll().first().size)
+        } finally {
+            roomDb.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migrate1To6_legacyV1ChainPreservesPendingAndDropsSyncedRows() = runBlocking {
+        val dbName = "migration-1-6-legacy-test.db"
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(dbName)
+
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { legacyDb ->
+            legacyDb.version = 1
+            legacyDb.execSQL(
+                """
+                CREATE TABLE pending_movimientos (
+                    idUuid TEXT NOT NULL PRIMARY KEY,
+                    fecha TEXT NOT NULL,
+                    mesAnio TEXT NOT NULL,
+                    pagadoPor TEXT NOT NULL,
+                    categoria TEXT NOT NULL,
+                    descripcion TEXT NOT NULL,
+                    moneda TEXT NOT NULL,
+                    montoOriginal REAL NOT NULL,
+                    tipoCambio REAL NOT NULL,
+                    montoClp INTEGER NOT NULL,
+                    modoReparto TEXT NOT NULL,
+                    detalleRepartoJson TEXT NOT NULL,
+                    registradoPor TEXT NOT NULL,
+                    isSynced INTEGER NOT NULL,
+                    createdAt INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            legacyDb.execSQL(
+                """
+                INSERT INTO pending_movimientos VALUES (
+                    'legacy-pending', '2025-05-01', '2025-05', 'ana@hogar.cl', 'Supermercado',
+                    'Pendiente v1', 'CLP', 12000.0, 1.0, 12000, 'Partes iguales',
+                    '{"ana@hogar.cl":100.0}', 'ana@hogar.cl', 0, 1000
+                )
+                """.trimIndent()
+            )
+            legacyDb.execSQL(
+                """
+                INSERT INTO pending_movimientos VALUES (
+                    'legacy-synced', '2025-05-01', '2025-05', 'ana@hogar.cl', 'Supermercado',
+                    'Sincronizado v1', 'CLP', 5000.0, 1.0, 5000, 'Partes iguales',
+                    '{"ana@hogar.cl":100.0}', 'ana@hogar.cl', 1, 1001
+                )
+                """.trimIndent()
+            )
+        }
+
+        val roomDb = Room.databaseBuilder(context, CuadraCasaDatabase::class.java, dbName)
+            .addMigrations(
+                CuadraCasaMigrations.MIGRATION_1_2,
+                CuadraCasaMigrations.MIGRATION_2_3,
+                CuadraCasaMigrations.MIGRATION_3_4,
+                CuadraCasaMigrations.MIGRATION_4_5,
+                CuadraCasaMigrations.MIGRATION_5_6,
+                CuadraCasaMigrations.MIGRATION_6_7
+            )
+            .build()
+        try {
+            val pending = roomDb.pendingMovimientoDao().getByUuid("legacy-pending")
+            assertEquals("legacy-pending", pending?.idUuid)
+            assertEquals("GASTO", pending?.tipoMovimiento)
+            assertEquals(null, roomDb.pendingMovimientoDao().getByUuid("legacy-synced"))
         } finally {
             roomDb.close()
             context.deleteDatabase(dbName)
@@ -572,5 +652,66 @@ class CuadraCasaDatabaseInstrumentedTest {
         assertTrue(err is IllegalStateException)
         assertEquals(0, pendingDao.countPending())
         assertEquals(null, recurringDao.getByHousehold("sheet-tx").single().lastAppliedMesAnio)
+    }
+
+    @Test
+    fun pendingMovimientoDao_tombstoneHidesFromUiAndProtectsUndo() = runBlocking {
+        val dao = db.pendingMovimientoDao()
+        val item = PendingMovimientoEntity(
+            idUuid = "tombstone-1",
+            fecha = "2026-12-20",
+            mesAnio = "2026-12",
+            pagadoPor = "ana@hogar.cl",
+            categoria = "Supermercado",
+            descripcion = "Compra cancelada",
+            moneda = "CLP",
+            montoOriginal = 15_000.0,
+            tipoCambio = 1.0,
+            montoClp = 15_000L,
+            modoReparto = "Partes iguales",
+            detalleRepartoJson = """{"ana@hogar.cl":100.0}""",
+            registradoPor = "ana@hogar.cl",
+            tipoMovimiento = "GASTO",
+            createdAt = 1_000L
+        )
+        dao.insert(item)
+
+        assertEquals(1, dao.markDeletedPending("tombstone-1"))
+        // Oculto para la UI pero visible para el Worker de sync
+        assertEquals(0, dao.countPending())
+        assertEquals(0, dao.observePending().first().size)
+        assertEquals(0, dao.getPendingBatch(10).size)
+        assertEquals(1, dao.countPendingForSync())
+        assertEquals(true, dao.getSyncBatch(10).single().isDeletedPending)
+
+        // deleteIfUnchanged NO borra una fila marcada como tombstone
+        assertEquals(
+            0,
+            dao.deleteIfUnchanged(
+                idUuid = item.idUuid,
+                fecha = item.fecha,
+                mesAnio = item.mesAnio,
+                pagadoPor = item.pagadoPor,
+                categoria = item.categoria,
+                descripcion = item.descripcion,
+                moneda = item.moneda,
+                montoOriginal = item.montoOriginal,
+                tipoCambio = item.tipoCambio,
+                montoClp = item.montoClp,
+                modoReparto = item.modoReparto,
+                detalleRepartoJson = item.detalleRepartoJson,
+                tipoMovimiento = item.tipoMovimiento
+            )
+        )
+
+        // Si el usuario hace Deshacer (re-inserta con isDeletedPending = false), deleteTombstoneByUuid NO la borra
+        dao.insert(item.copy(isDeletedPending = false))
+        assertEquals(0, dao.deleteTombstoneByUuid("tombstone-1"))
+        assertEquals(1, dao.countPending())
+
+        // Al volver a marcar tombstone, deleteTombstoneByUuid sí la limpia tras confirmación remota
+        assertEquals(1, dao.markDeletedPending("tombstone-1"))
+        assertEquals(1, dao.deleteTombstoneByUuid("tombstone-1"))
+        assertEquals(0, dao.countPendingForSync())
     }
 }

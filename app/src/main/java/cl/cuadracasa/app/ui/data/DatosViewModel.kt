@@ -10,10 +10,10 @@ import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
 import cl.cuadracasa.app.data.local.CsvExportRepository
 import cl.cuadracasa.app.data.local.ExportedCsvFile
+import cl.cuadracasa.app.data.local.PendingMovimientosRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
+import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.SyncStatusRepository
-import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
-import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
@@ -37,6 +37,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -47,8 +48,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -397,28 +398,13 @@ private fun applyDatosFilters(
     }
     val query = filter.searchQuery.trim().lowercase(Locale.ROOT)
     val filtered = source.filter { m ->
-        if (yearPrefix != null && !m.mesAnio.startsWith(yearPrefix)) return@filter false
-        if (month != null && m.mesAnio != month) return@filter false
-        if (payer != null && !m.pagadoPor.equals(payer, ignoreCase = true)) return@filter false
-        if (requiredTipo != null && m.tipoMovimiento != requiredTipo) return@filter false
-        if (query.isNotEmpty()) {
-            val payerKey = m.pagadoPor.trim().lowercase(Locale.ROOT)
-            val payerName = memberNamesByEmail[payerKey]?.takeIf { it.isNotBlank() } ?: m.pagadoPor
-            val recipientName = if (m.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
-                val key = m.idUuid.ifBlank { m.detalleRepartoJson }
-                transferRecipientsByKey[key].orEmpty()
-            } else {
-                ""
-            }
-            val matches = m.descripcion.lowercase(Locale.ROOT).contains(query) ||
-                m.categoria.lowercase(Locale.ROOT).contains(query) ||
-                m.fecha.lowercase(Locale.ROOT).contains(query) ||
-                payerKey.contains(query) ||
-                payerName.lowercase(Locale.ROOT).contains(query) ||
-                recipientName.lowercase(Locale.ROOT).contains(query)
-            if (!matches) return@filter false
-        }
-        true
+        val matchesPeriod = (yearPrefix == null || m.mesAnio.startsWith(yearPrefix)) &&
+            (month == null || m.mesAnio == month)
+        val matchesMetadata = (payer == null || m.pagadoPor.equals(payer, ignoreCase = true)) &&
+            (requiredTipo == null || m.tipoMovimiento == requiredTipo)
+        matchesPeriod &&
+            matchesMetadata &&
+            matchesDatosSearchQuery(m, query, memberNamesByEmail, transferRecipientsByKey)
     }
     return when (filter.sortOrder) {
         DatosSortOrder.RECIENTES -> filtered.sortedByDescending { it.fecha }
@@ -433,14 +419,37 @@ private fun applyDatosFilters(
     }
 }
 
+private fun matchesDatosSearchQuery(
+    m: Movimiento,
+    query: String,
+    memberNamesByEmail: Map<String, String>,
+    transferRecipientsByKey: Map<String, String>
+): Boolean {
+    if (query.isEmpty()) return true
+    val payerKey = m.pagadoPor.trim().lowercase(Locale.ROOT)
+    val payerName = memberNamesByEmail[payerKey]?.takeIf { it.isNotBlank() } ?: m.pagadoPor
+    val recipientName = if (m.tipoMovimiento == TipoMovimiento.TRANSFERENCIA) {
+        val key = m.idUuid.ifBlank { m.detalleRepartoJson }
+        transferRecipientsByKey[key].orEmpty()
+    } else {
+        ""
+    }
+    return m.descripcion.lowercase(Locale.ROOT).contains(query) ||
+        m.categoria.lowercase(Locale.ROOT).contains(query) ||
+        m.fecha.lowercase(Locale.ROOT).contains(query) ||
+        payerKey.contains(query) ||
+        payerName.lowercase(Locale.ROOT).contains(query) ||
+        recipientName.lowercase(Locale.ROOT).contains(query)
+}
+
 @HiltViewModel
 class DatosViewModel @Inject constructor(
     private val sheetsRepository: SheetsRepository,
     private val householdConfigRepository: HouseholdConfigRepository,
     private val preferencesRepository: PreferencesRepository,
-    private val pendingMovimientoDao: PendingMovimientoDao,
+    private val pendingMovimientosRepository: PendingMovimientosRepository,
     private val crossTabNavigationRepository: CrossTabNavigationRepository,
-    syncStatusRepository: SyncStatusRepository,
+    private val syncStatusRepository: SyncStatusRepository,
     private val syncScheduler: SyncScheduler,
     private val csvExportRepository: CsvExportRepository,
     private val reauthCoordinator: ReauthCoordinator,
@@ -451,9 +460,7 @@ class DatosViewModel @Inject constructor(
 
     private val remoteState = MutableStateFlow(DatosRemoteState())
     private val filterState = MutableStateFlow(DatosFilterState())
-    private val pendingMovimientosFlow = pendingMovimientoDao
-        .observePending()
-        .map { entities -> entities.map { it.toDomain() } }
+    private val pendingMovimientosFlow = pendingMovimientosRepository.observePending()
 
     private val preparedBaseFlow = combine(
         remoteState,
@@ -485,6 +492,7 @@ class DatosViewModel @Inject constructor(
     val exportedCsvFiles: Flow<ExportedCsvFile> = _exportedCsvFiles.receiveAsFlow()
 
     private val refreshGate = RefreshGate()
+    private var activeRefreshJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -526,6 +534,7 @@ class DatosViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {
+                    activeRefreshJob?.cancel()
                     refreshGate.invalidate()
                     remoteState.update { state ->
                         state.copy(
@@ -611,7 +620,8 @@ class DatosViewModel @Inject constructor(
         ) {
             return
         }
-        viewModelScope.launchWithReauthRetry(
+        activeRefreshJob?.cancel()
+        activeRefreshJob = viewModelScope.launchWithReauthRetry(
             reauthCoordinator = if (allowInteractiveReauth) reauthCoordinator else null,
             onBeforeRetryOrExpire = { remoteState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
@@ -647,6 +657,9 @@ class DatosViewModel @Inject constructor(
                         }
                     }
                     Triple(movsDeferred.await(), membersDeferred.await(), catsDeferred.await())
+                }
+                if (preferencesRepository.getSpreadsheetId() != spreadsheetId) {
+                    return@launchWithReauthRetry
                 }
 
                 refreshGate.markLoaded(
@@ -686,22 +699,8 @@ class DatosViewModel @Inject constructor(
 
     fun updatePending(updated: Movimiento) {
         viewModelScope.launch {
-            val updatedRows = pendingMovimientoDao.updatePendingIfUnsynced(
-                idUuid = updated.idUuid,
-                fecha = updated.fecha,
-                mesAnio = updated.mesAnio,
-                pagadoPor = updated.pagadoPor,
-                categoria = updated.categoria,
-                descripcion = updated.descripcion,
-                moneda = updated.moneda.code,
-                montoOriginal = updated.montoOriginal,
-                tipoCambio = updated.tipoCambio,
-                montoClp = updated.montoClp,
-                modoReparto = updated.modoReparto.sheetValue,
-                detalleRepartoJson = updated.detalleRepartoJson,
-                tipoMovimiento = updated.tipoMovimiento.sheetValue
-            )
-            if (updatedRows > 0) {
+            val wasUpdated = pendingMovimientosRepository.updatePendingIfUnsynced(updated)
+            if (wasUpdated) {
                 _snackbarMessages.trySend("Registro pendiente actualizado.")
             } else {
                 _snackbarMessages.trySend(
@@ -713,8 +712,15 @@ class DatosViewModel @Inject constructor(
 
     fun deletePending(movimiento: Movimiento) {
         viewModelScope.launch {
-            val deletedRows = pendingMovimientoDao.deleteByUuid(movimiento.idUuid)
-            if (deletedRows > 0) {
+            val isSyncing = syncStatusRepository.syncStatus.first() == SyncStatus.SINCRONIZANDO
+            val deleted = pendingMovimientosRepository.deletePending(
+                idUuid = movimiento.idUuid,
+                markAsTombstone = isSyncing
+            )
+            if (deleted) {
+                if (isSyncing) {
+                    syncScheduler.enqueueSync()
+                }
                 _undoableDeletes.trySend(movimiento)
             } else {
                 _snackbarMessages.trySend(
@@ -727,7 +733,7 @@ class DatosViewModel @Inject constructor(
 
     fun restoreDeletedMovimiento(movimiento: Movimiento) {
         viewModelScope.launch {
-            pendingMovimientoDao.insert(PendingMovimientoEntity.fromDomain(movimiento))
+            pendingMovimientosRepository.insert(movimiento)
             syncScheduler.enqueueSync()
             _snackbarMessages.trySend("Registro restaurado. Sincronización encolada.")
         }

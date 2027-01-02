@@ -14,8 +14,18 @@ interface PendingMovimientoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(entities: List<PendingMovimientoEntity>)
 
-    @Query("SELECT * FROM pending_movimientos ORDER BY createdAt ASC LIMIT :limit")
+    @Query(
+        """
+        SELECT * FROM pending_movimientos
+        WHERE isDeletedPending = 0
+        ORDER BY createdAt ASC
+        LIMIT :limit
+        """
+    )
     suspend fun getPendingBatch(limit: Int): List<PendingMovimientoEntity>
+
+    @Query("SELECT * FROM pending_movimientos ORDER BY createdAt ASC LIMIT :limit")
+    suspend fun getSyncBatch(limit: Int): List<PendingMovimientoEntity>
 
     @Query(
         """
@@ -33,6 +43,7 @@ interface PendingMovimientoDao {
             detalleRepartoJson = :detalleRepartoJson,
             tipoMovimiento = :tipoMovimiento
         WHERE idUuid = :idUuid
+          AND isDeletedPending = 0
         """
     )
     suspend fun updatePendingIfUnsynced(
@@ -70,6 +81,7 @@ interface PendingMovimientoDao {
           AND modoReparto = :modoReparto
           AND detalleRepartoJson = :detalleRepartoJson
           AND tipoMovimiento = :tipoMovimiento
+          AND isDeletedPending = 0
         """
     )
     suspend fun deleteIfUnchanged(
@@ -88,19 +100,34 @@ interface PendingMovimientoDao {
         tipoMovimiento: String
     ): Int
 
-    @Query("SELECT idUuid FROM pending_movimientos WHERE idUuid IN (:uuids)")
+    @Query(
+        """
+        SELECT idUuid FROM pending_movimientos
+        WHERE idUuid IN (:uuids)
+          AND isDeletedPending = 0
+        """
+    )
     suspend fun getExistingUuids(uuids: List<String>): List<String>
 
     @Query("DELETE FROM pending_movimientos WHERE idUuid IN (:uuids)")
     suspend fun deleteByUuids(uuids: List<String>): Int
 
-    @Query("SELECT COUNT(*) FROM pending_movimientos")
+    @Query("SELECT COUNT(*) FROM pending_movimientos WHERE isDeletedPending = 0")
     suspend fun countPending(): Int
 
     @Query("SELECT COUNT(*) FROM pending_movimientos")
+    suspend fun countPendingForSync(): Int
+
+    @Query("SELECT COUNT(*) FROM pending_movimientos WHERE isDeletedPending = 0")
     fun observePendingCount(): Flow<Int>
 
-    @Query("SELECT * FROM pending_movimientos ORDER BY createdAt DESC")
+    @Query(
+        """
+        SELECT * FROM pending_movimientos
+        WHERE isDeletedPending = 0
+        ORDER BY createdAt DESC
+        """
+    )
     fun observePending(): Flow<List<PendingMovimientoEntity>>
 
     @Query(
@@ -109,6 +136,7 @@ interface PendingMovimientoDao {
         SET categoria = :newName
         WHERE LOWER(categoria) = LOWER(:oldName)
           AND UPPER(tipoMovimiento) = UPPER(:tipoMovimiento)
+          AND isDeletedPending = 0
         """
     )
     suspend fun renameCategory(oldName: String, newName: String, tipoMovimiento: String): Int
@@ -120,6 +148,7 @@ interface PendingMovimientoDao {
           AND montoClp = :montoClp
           AND LOWER(TRIM(descripcion)) = LOWER(TRIM(:descripcion))
           AND UPPER(tipoMovimiento) = UPPER(:tipoMovimiento)
+          AND isDeletedPending = 0
         """
     )
     suspend fun countMatchingRecent(
@@ -128,6 +157,25 @@ interface PendingMovimientoDao {
         descripcion: String,
         tipoMovimiento: String
     ): Int
+
+    @Query(
+        """
+        UPDATE pending_movimientos
+        SET isDeletedPending = 1
+        WHERE idUuid = :idUuid
+          AND isDeletedPending = 0
+        """
+    )
+    suspend fun markDeletedPending(idUuid: String): Int
+
+    @Query(
+        """
+        DELETE FROM pending_movimientos
+        WHERE idUuid = :idUuid
+          AND isDeletedPending = 1
+        """
+    )
+    suspend fun deleteTombstoneByUuid(idUuid: String): Int
 
     @Query("DELETE FROM pending_movimientos WHERE idUuid = :idUuid")
     suspend fun deleteByUuid(idUuid: String): Int

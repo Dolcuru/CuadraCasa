@@ -5,6 +5,7 @@ import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -17,23 +18,21 @@ internal fun CoroutineScope.launchWithReauthRetry(
     onBeforeRetryOrExpire: () -> Unit = {},
     onAuthExpired: suspend () -> Unit = {},
     block: suspend () -> Unit
-) {
-    launch {
-        try {
-            block()
-        } catch (_: UnauthorizedException) {
-            onBeforeRetryOrExpire()
-            val reauthorized = reauthCoordinator?.requestDriveReauth() == true
-            if (reauthorized) {
-                try {
-                    block()
-                } catch (_: UnauthorizedException) {
-                    onBeforeRetryOrExpire()
-                    onAuthExpired()
-                }
-            } else {
+): Job = launch {
+    try {
+        block()
+    } catch (_: UnauthorizedException) {
+        onBeforeRetryOrExpire()
+        val reauthorized = reauthCoordinator?.requestDriveReauth() == true
+        if (reauthorized) {
+            try {
+                block()
+            } catch (_: UnauthorizedException) {
+                onBeforeRetryOrExpire()
                 onAuthExpired()
             }
+        } else {
+            onAuthExpired()
         }
     }
 }

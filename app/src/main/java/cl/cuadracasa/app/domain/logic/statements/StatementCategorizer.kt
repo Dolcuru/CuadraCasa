@@ -11,7 +11,7 @@ import java.util.Locale
  */
 object StatementCategorizer {
 
-    private val FOOTER_GARBAGE_REGEX = Regex("\\(600\\)\\s*686\\s*0888.*")
+    private val FOOTER_GARBAGE_REGEX = Regex("""\(600\)\s*686\s*0888.*""")
     private val PAGE_MARKER_REGEX = Regex("P[áa]gina\\s*\\d+", RegexOption.IGNORE_CASE)
     private val MULTI_SPACE_REGEX = Regex("\\s+")
     private val BONO_WORD_REGEX = Regex("\\bBONO\\b")

@@ -23,9 +23,9 @@ import kotlin.math.roundToLong
 internal object SheetsRowMapper {
     private val FORMULA_PREFIXES = charArrayOf('=', '+', '-', '@')
     private val SHEETS_SERIAL_EPOCH: LocalDate = LocalDate.of(1899, 12, 30)
-    private val ISO_DATE_PREFIX_REGEX = Regex("^(\\d{4})[-/](\\d{2})[-/](\\d{2}).*$")
-    private val DMY_DATE_REGEX = Regex("^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})$")
-    private val ISO_MONTH_REGEX = Regex("^(\\d{4})[-/](\\d{2})$")
+    private val ISO_DATE_PREFIX_REGEX = Regex("""^(\d{4})[-/](\d{2})[-/](\d{2}).*$""")
+    private val DMY_DATE_REGEX = Regex("""^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$""")
+    private val ISO_MONTH_REGEX = Regex("""^(\d{4})[-/](\d{2})$""")
     private const val MIN_PLAUSIBLE_SERIAL_DATE = 20_000L // ~1954
     private const val MAX_PLAUSIBLE_SERIAL_DATE = 90_000L // ~2146
 
@@ -76,19 +76,19 @@ internal object SheetsRowMapper {
             Constants.MAX_HOUSEHOLD_MEMBERS + 2
         }
 
-        val saldos = mutableListOf<SaldoIntegrante>()
-        for (idx in 0 until saldosLimit) {
-            val row = rows.getOrNull(idx) ?: continue
+        val saldos = (0 until saldosLimit).mapNotNull { idx ->
+            val row = rows.getOrNull(idx) ?: return@mapNotNull null
             val integrante = row.getOrNull(0)?.toString()?.trim().orEmpty()
-            if (integrante.isBlank()) continue
-            saldos.add(
+            if (integrante.isBlank()) {
+                null
+            } else {
                 SaldoIntegrante(
                     integrante = integrante,
                     pagadoClp = parseCellToLong(row.getOrNull(1)),
                     correspondeClp = parseCellToLong(row.getOrNull(2)),
                     saldoNetoClp = parseCellToLong(row.getOrNull(3))
                 )
-            )
+            }
         }
 
         val transferencias = mutableListOf<TransferenciaSugerida>()
@@ -170,16 +170,24 @@ internal object SheetsRowMapper {
         parseSerialDate(cell)?.let { return it.toString() }
         val raw = cell?.toString()?.trim()?.removePrefix("'").orEmpty()
         if (raw.isBlank()) return ""
-        ISO_DATE_PREFIX_REGEX.matchEntire(raw)?.let { m ->
-            return "${m.groupValues[1]}-${m.groupValues[2]}-${m.groupValues[3]}"
+        val iso = ISO_DATE_PREFIX_REGEX.matchEntire(raw)?.let { m ->
+            "${m.groupValues[1]}-${m.groupValues[2]}-${m.groupValues[3]}"
         }
-        DMY_DATE_REGEX.matchEntire(raw)?.let { m ->
-            val day = m.groupValues[1].toIntOrNull() ?: return raw
-            val month = m.groupValues[2].toIntOrNull() ?: return raw
-            val year = m.groupValues[3].toIntOrNull() ?: return raw
-            return runCatching { LocalDate.of(year, month, day).toString() }.getOrDefault(raw)
+        val dmy = if (iso == null) {
+            DMY_DATE_REGEX.matchEntire(raw)?.let { m ->
+                val day = m.groupValues[1].toIntOrNull()
+                val month = m.groupValues[2].toIntOrNull()
+                val year = m.groupValues[3].toIntOrNull()
+                if (day != null && month != null && year != null) {
+                    runCatching { LocalDate.of(year, month, day).toString() }.getOrNull()
+                } else {
+                    null
+                }
+            }
+        } else {
+            null
         }
-        return raw
+        return iso ?: dmy ?: raw
     }
 
     /**
@@ -245,12 +253,22 @@ internal object SheetsRowMapper {
      * SUMIFS frente a celdas de texto escritas con RAW), sin límite de 5.000 filas y
      * excluyendo INGRESO y TRANSFERENCIA.
      */
-    fun buildPresupuestoGastoFormula(argSeparator: String = ","): String = "=SUMPRODUCT(" +
-        "(Movimientos!\$E\$2:\$E=INDEX(A:A${argSeparator}ROW()))*" +
-        "(TO_TEXT(Movimientos!\$C\$2:\$C)=TO_TEXT(INDEX(C:C${argSeparator}ROW())))*" +
-        "(Movimientos!\$N\$2:\$N<>\"INGRESO\")*" +
-        "(Movimientos!\$N\$2:\$N<>\"TRANSFERENCIA\")$argSeparator" +
-        "Movimientos!\$J\$2:\$J)"
+    fun buildPresupuestoGastoFormula(argSeparator: String = ","): String {
+        val dollar = '$'
+        return buildString {
+            append("=SUMPRODUCT(")
+            append("(Movimientos!${dollar}E${dollar}2:${dollar}E=INDEX(A:A${argSeparator}ROW()))*")
+            append(
+                "(TO_TEXT(Movimientos!${dollar}C${dollar}2:${dollar}C)=" +
+                    "TO_TEXT(INDEX(C:C${argSeparator}ROW())))*"
+            )
+            append("""(Movimientos!${dollar}N${dollar}2:${dollar}N<>"INGRESO")*""")
+            append(
+                """(Movimientos!${dollar}N${dollar}2:${dollar}N<>"TRANSFERENCIA")$argSeparator"""
+            )
+            append("Movimientos!${dollar}J${dollar}2:${dollar}J)")
+        }
+    }
 
     fun buildPresupuestoDisponibleFormula(argSeparator: String = ","): String =
         "=INDEX(B:B${argSeparator}ROW())-INDEX(D:D${argSeparator}ROW())"

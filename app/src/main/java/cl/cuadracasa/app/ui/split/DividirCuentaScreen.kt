@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -59,6 +60,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
@@ -70,10 +74,12 @@ import cl.cuadracasa.app.ui.expense.deleteTempReceiptUri
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.AdaptiveSegmentedSelector
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.LocalBottomNavigationInsetPadding
 import cl.cuadracasa.app.ui.theme.rememberReducedMotionEnabled
 import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
 import java.time.LocalDate
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,6 +95,7 @@ private val DIVIDIR_CUENTA_STEPS = listOf(
 fun DividirCuentaScreen(
     onShowSnackbar: (String) -> Unit,
     onNavigateToRegistrar: () -> Unit,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     viewModel: DividirCuentaViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -117,7 +124,7 @@ fun DividirCuentaScreen(
         if (success && !uriString.isNullOrBlank()) {
             viewModel.scanReceiptImage(uriString.toUri())
         } else if (!uriString.isNullOrBlank()) {
-            coroutineScope.launch(Dispatchers.IO) {
+            coroutineScope.launch(ioDispatcher) {
                 deleteTempReceiptUri(context, uriString.toUri())
             }
         }
@@ -148,18 +155,18 @@ fun DividirCuentaScreen(
 
     val launchCamera: () -> Unit = {
         coroutineScope.launch {
-            val photoUri = withContext(Dispatchers.IO) { createTempReceiptUri(context) }
+            val photoUri = withContext(ioDispatcher) { createTempReceiptUri(context) }
             if (photoUri != null) {
                 pendingCameraUriString = photoUri.toString()
                 try {
                     takePictureLauncher.launch(photoUri)
                 } catch (_: ActivityNotFoundException) {
                     pendingCameraUriString = null
-                    withContext(Dispatchers.IO) { deleteTempReceiptUri(context, photoUri) }
+                    withContext(ioDispatcher) { deleteTempReceiptUri(context, photoUri) }
                     currentOnShowSnackbar(cameraUnavailableMsg)
                 } catch (_: SecurityException) {
                     pendingCameraUriString = null
-                    withContext(Dispatchers.IO) { deleteTempReceiptUri(context, photoUri) }
+                    withContext(ioDispatcher) { deleteTempReceiptUri(context, photoUri) }
                     currentOnShowSnackbar(cameraUnavailableMsg)
                 }
             } else {
@@ -338,7 +345,7 @@ fun DividirCuentaScreen(
                 ?.toUri()
             coroutineScope.launch {
                 val imageAttachment = if (candidateUri != null) {
-                    withContext(Dispatchers.IO) {
+                    withContext(ioDispatcher) {
                         val readable = runCatching {
                             context.contentResolver.openAssetFileDescriptor(candidateUri, "r")
                                 ?.use { true }
@@ -380,6 +387,8 @@ fun DividirCuentaScreen(
                 }
                 runCatching {
                     context.startActivity(chooser)
+                }.onFailure {
+                    currentOnShowSnackbar("No se pudo abrir el menú para compartir el resumen.")
                 }
             }
         },
@@ -442,6 +451,19 @@ internal fun DividirCuentaContent(
 ) {
     val reducedMotion = rememberReducedMotionEnabled()
     val scrollState = rememberScrollState()
+
+    val backState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = backState,
+        isBackEnabled = uiState.currentStep != DividirCuentaStep.BOLETA,
+        onBackCompleted = {
+            when (uiState.currentStep) {
+                DividirCuentaStep.COBRO -> onSelectStep(DividirCuentaStep.REPARTO)
+                DividirCuentaStep.REPARTO -> onSelectStep(DividirCuentaStep.BOLETA)
+                DividirCuentaStep.BOLETA -> Unit
+            }
+        }
+    )
 
     LaunchedEffect(uiState.currentStep) {
         scrollState.scrollTo(0)
@@ -597,17 +619,41 @@ internal fun DividirCuentaContent(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                val bottomNavInset = LocalBottomNavigationInsetPadding.current
+                Spacer(
+                    modifier = Modifier
+                        .height(8.dp)
+                        .then(
+                            if (uiState.currentStep == DividirCuentaStep.COBRO &&
+                                bottomNavInset > 0.dp
+                            ) {
+                                Modifier.navigationBarsPadding()
+                            } else {
+                                Modifier
+                            }
+                        )
+                )
             }
 
             // Barra inferior fija para Pasos 1 y 2
             if (uiState.currentStep != DividirCuentaStep.COBRO) {
+                val bottomNavInset = LocalBottomNavigationInsetPadding.current
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (bottomNavInset > 0.dp) {
+                                    Modifier.navigationBarsPadding()
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         val stackBottomBar = rememberShouldStackCompact(
                             fontScaleThreshold = 1.25f,

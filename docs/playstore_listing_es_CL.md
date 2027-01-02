@@ -34,7 +34,7 @@ Editar una planilla de Excel o Google Sheets en el celular es lento, incómodo y
 
 CuadraCasa une lo mejor de ambos mundos: la rapidez de una app nativa en tu bolsillo con la libertad y transparencia de guardar todos tus datos en tu propio Google Sheets, sin pedirte jamás claves bancarias.
 
-¿QUÉ INCLUYE CUADRACASA v2.7?
+¿QUÉ INCLUYE CUADRACASA v2.8?
 
 • Explora antes de conectar tu cuenta
 Prueba la app con un modo de ejemplo local (sin iniciar sesión ni tocar tu Drive) para ver el resumen de 12 meses, presupuestos y saldos antes de crear o vincular tu planilla.
@@ -58,7 +58,7 @@ Escanea la boleta del restaurante o supermercado (o ingresa los ítems a mano), 
 Define topes por categoría con alertas de ritmo de gasto, compara ingresos vs. gastos en un gráfico anual interactivo y toca cualquier cifra para ir al detalle.
 
 • Pensada para el día a día en Chile
-Modo offline-first (registra sin señal en el supermercado o el metro y sincroniza al volver internet), widget de inicio, CLP y USD con dólar automático, plantillas de gastos frecuentes, Material You y 10 paletas de color en modo claro u oscuro.
+Modo offline-first (registra sin señal en el supermercado o el metro y sincroniza al volver internet), widget de inicio, CLP y USD con dólar automático, plantillas de gastos frecuentes, vistas de 2 columnas en tablets, atajos de teclado en ChromeOS, Material You y 10 paletas de color en modo claro u oscuro.
 
 PRIVACIDAD SIN LETRA CHICA
 
@@ -71,21 +71,21 @@ DISPONIBILIDAD ACTUAL
 CuadraCasa es una app nativa de Android actualmente en prueba abierta gratuita (Open Beta). ¿Tu pareja o familia usa iPhone o computador? Como toda la información vive en tu Google Sheets compartido, pueden revisar y editar la misma planilla directo desde la app de Google Sheets o el navegador sin perder sincronización.
 ```
 
-- **Largo:** 3.827 / 4.000 caracteres.
+- **Largo:** 3.823 / 4.000 caracteres.
 
 ---
 
 ## 4. Notas de la versión / What's New (máx. 500 caracteres)
 
 ```text
-Novedades en v2.7.0:
-• Mejor adaptación con letra grande (hasta 200%) y zoom de pantalla en todas las pantallas y tarjetas.
-• Sincronización más liviana, rápida y confiable con Google Sheets (menor tamaño de app).
-• Widget de inicio mejorado con actualización automática en segundo plano.
-• Correcciones en escaneo de boletas (orientación EXIF), importación CSV, dólar con separador de miles y propina al dividir cuentas.
+Novedades en v2.8.0:
+• Experiencia mejorada en tablets y escritorio/ChromeOS: vistas de 2 columnas en Datos e Importar cartola, tooltips y atajos de teclado (Ctrl+N, Ctrl+F, Ctrl+R, Esc).
+• Escaneo de boletas con salida estructurada en Gemini Nano (100% local en el dispositivo).
+• Sincronización offline más segura al eliminar o deshacer movimientos en vuelo.
+• Navegación atrás paso a paso en Dividir cuenta, barra superior colapsable y mejor rendimiento de inicio.
 ```
 
-- **Largo:** 439 / 500 caracteres.
+- **Largo:** 467 / 500 caracteres.
 
 ---
 
@@ -109,4 +109,14 @@ Configuración exacta correspondiente a la analítica anónima mínima con Fireb
      - Finalidad: **Funcionamiento de la app / Estadísticas técnicas de OCR** (latencia y códigos de error del SDK; nunca envía imágenes ni texto de boletas).
 - **Datos financieros / Información personal / Mensajes:** **No recopilados ni compartidos** por el desarrollador (viven únicamente en el Google Sheets del usuario).
 - **Declaración de ID de publicidad (Advertising ID):** **No** (el permiso `AD_ID` fue removido con `tools:node="remove"`).
+
+---
+
+## 6. Acceso a la app y enlace de eliminación (Google Play Console)
+
+- **Acceso a la app (`App Access`):**
+  - La app permite explorar todas las pantallas principales **sin iniciar sesión** tocando **"Probar con datos de ejemplo"** en la pantalla de bienvenida (modo Demo 100% local sin cuenta ni internet).
+  - Para probar el flujo conectado con Google Sheets/Drive, iniciar sesión con cualquier cuenta de Google estándar desde **"Conectar con Google"** y tocar **"Crear nueva planilla de la casa"** (se crea automáticamente una hoja privada en el propio Google Drive de la cuenta de prueba, usando exclusivamente el scope `drive.file`).
+- **URL pública de eliminación de cuenta/datos:** `https://cuadracasa.cl/privacidad.html#eliminacion` (explica tanto el cierre de sesión como **Ajustes → Borrar todos los datos y partir de 0** y la revocación en Google Drive / `myaccount.google.com/permissions`).
+
 

@@ -30,6 +30,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -43,6 +51,7 @@ import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.Movimiento
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.settings.formatArchiveCount
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.semanticColors
@@ -225,8 +234,14 @@ internal fun DatosArchiveHintBanner(onHide: () -> Unit, onGoToSettings: () -> Un
 }
 
 @Composable
-internal fun DatosSearchField(searchQuery: String, onSearchQueryChanged: (String) -> Unit) {
+internal fun DatosSearchField(
+    searchQuery: String,
+    onSearchQueryChanged: (String) -> Unit,
+    focusRequester: FocusRequester? = null
+) {
     val searchA11y = stringResource(R.string.datos_search_a11y)
+    val clearSearchLabel = stringResource(R.string.datos_search_clear_a11y)
+    val focusManager = LocalFocusManager.current
     OutlinedTextField(
         value = searchQuery,
         onValueChange = onSearchQueryChanged,
@@ -240,17 +255,41 @@ internal fun DatosSearchField(searchQuery: String, onSearchQueryChanged: (String
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = {
             if (searchQuery.isNotEmpty()) {
-                IconButton(onClick = { onSearchQueryChanged("") }) {
-                    Icon(
-                        Icons.Default.Clear,
-                        contentDescription = stringResource(R.string.datos_search_clear_a11y)
-                    )
+                PlainTooltipBox(tooltip = clearSearchLabel) {
+                    IconButton(onClick = { onSearchQueryChanged("") }) {
+                        Icon(
+                            Icons.Default.Clear,
+                            contentDescription = clearSearchLabel
+                        )
+                    }
                 }
             }
         },
         singleLine = true,
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (focusRequester != null) {
+                    Modifier.focusRequester(focusRequester)
+                } else {
+                    Modifier
+                }
+            )
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown &&
+                    event.nativeKeyEvent.repeatCount == 0 &&
+                    event.key == Key.Escape
+                ) {
+                    if (searchQuery.isNotEmpty()) {
+                        onSearchQueryChanged("")
+                    } else {
+                        focusManager.clearFocus()
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
             .semantics { contentDescription = searchA11y }
     )
 }

@@ -14,6 +14,7 @@ import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.HouseholdFullException
 import cl.cuadracasa.app.data.remote.HttpRequest
 import cl.cuadracasa.app.data.remote.HttpResponse
+import cl.cuadracasa.app.data.remote.MovimientoNotFoundException
 import cl.cuadracasa.app.data.remote.RetryableApiException
 import cl.cuadracasa.app.data.remote.SheetAccessDeniedException
 import cl.cuadracasa.app.data.remote.SheetsApiExecutor
@@ -229,21 +230,23 @@ class OfflineSyncChaosTest {
         }
         val sheetsRepo = SheetsRepository(buildExecutor(transport, dispatcher), dispatcher)
 
-        // 1. Primer intento en casa-cl falla la sonda de locale (503) -> fallback ',' sin cachear
-        sheetsRepo.createCurrentMonthPresupuestoRows(
-            spreadsheetId = "casa-cl",
-            currentMonth = "2026-12",
-            categories = listOf("Supermercado")
-        )
-        val firstAppendBody = transport.recordedRequests
-            .last { it.url.contains(":append") }.body.orEmpty()
-        assertTrue(firstAppendBody.contains("SUMPRODUCT("))
-        assertTrue(firstAppendBody.contains(","))
+        // 1. Primer intento en casa-cl falla la sonda de locale (503) -> propaga RetryableApiException
+        // sin corromper la hoja con ',' ni envenenar la caché de separadores.
+        val firstError = runCatching {
+            sheetsRepo.createCurrentMonthPresupuestoRows(
+                spreadsheetId = "casa-cl",
+                currentMonth = "2026-12",
+                categories = listOf("Supermercado")
+            )
+        }.exceptionOrNull()
+        assertTrue(firstError is RetryableApiException)
+        assertTrue(transport.recordedRequests.none { it.url.contains(":append") })
 
         // 2. Segundo intento en casa-cl reintenta sonda y cachea ';' (es_CL)
         sheetsRepo.createCurrentMonthPresupuestoRows("casa-cl", "2026-12", listOf("Salud"))
         val secondAppendBody = transport.recordedRequests
             .last { it.url.contains(":append") }.body.orEmpty()
+        assertTrue(secondAppendBody.contains("SUMPRODUCT("))
         assertTrue(secondAppendBody.contains(";"))
         val callsAfterClCache = localeCallCount.get()
         assertEquals(2, callsAfterClCache)
@@ -490,6 +493,133 @@ class OfflineSyncChaosTest {
                         it.body.orEmpty().contains("deleteDimension")
                 }
             )
+        }
+
+    @Test
+    fun `loadPresupuesto no corrompe formulas es_CL ante error 503 al consultar locale`() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            var localeCalls = 0
+            val transport = FakeHttpClientTransport { req ->
+                when {
+                    req.method == "GET" && req.url.contains("Presupuesto%21A1%3AG") ->
+                        HttpResponse(
+                            200,
+                            """{"values":[["Categoria","Presupuesto","Mes","Gastado","Disp","Pct","Upd"],["Supermercado",200000,"2026-12","#ERROR!",0,0,"2026-12-01"]]}"""
+                        )
+
+                    req.method == "GET" && req.url.contains("Presupuesto%21D2%3AD") ->
+                        HttpResponse(
+                            200,
+                            """{"values":[["=SUMIFS(Movimientos!J:J,Movimientos!E:E,A2)"]]}"""
+                        )
+
+                    req.method == "GET" && req.url.contains("fields=properties.locale") -> {
+                        localeCalls++
+                        if (localeCalls == 1) {
+                            HttpResponse(503, """{"error":{"message":"backend error"}}""")
+                        } else {
+                            HttpResponse(200, """{"properties":{"locale":"es_CL"}}""")
+                        }
+                    }
+
+                    req.method == "POST" && req.url.contains("values:batchUpdate") ->
+                        HttpResponse(200, """{"totalUpdatedCells":3}""")
+
+                    else -> HttpResponse(200, "{}")
+                }
+            }
+            val sheetsRepo = SheetsRepository(buildExecutor(transport, dispatcher), dispatcher)
+
+            // 1° intento: 503 en properties.locale debe fallar como RetryableApiException
+            // y NO escribir fórmulas con ',' ni marcar la planilla como reparada.
+            val firstError = runCatching {
+                sheetsRepo.loadPresupuesto("sheet-es-cl")
+            }.exceptionOrNull()
+            assertTrue(
+                "Se esperaba RetryableApiException ante 503 en locale, pero fue $firstError",
+                firstError is RetryableApiException
+            )
+            assertTrue(
+                "No debe ejecutar values:batchUpdate tras 503 en locale",
+                transport.recordedRequests.none { it.url.contains("values:batchUpdate") }
+            )
+
+            // 2° intento: locale es_CL disponible -> repara con ';'
+            sheetsRepo.loadPresupuesto("sheet-es-cl")
+            val repairRequest = transport.recordedRequests.firstOrNull {
+                it.url.contains("values:batchUpdate")
+            }
+            assertTrue("Debe reparar fórmulas al recuperarse locale", repairRequest != null)
+            assertTrue(
+                "Las fórmulas reparadas deben usar ';' para es_CL",
+                repairRequest!!.body.orEmpty().contains(";")
+            )
+        }
+
+    @Test
+    fun `planPendingBatchWithRemote separa tombstones y processTombstoneStep preserva en error`() =
+        runTest {
+            val active =
+                pendingEntity(idUuid = "UUID-ACTIVO", descripcion = "Lider", montoClp = 12_000L)
+            val tombstone = pendingEntity(
+                idUuid = "UUID-BORRAR",
+                descripcion = "Cancelado en vuelo",
+                montoClp = 8_000L
+            ).copy(isDeletedPending = true)
+
+            val plan = SyncMovimientosWorker.planPendingBatchWithRemote(
+                batch = listOf(active, tombstone),
+                existingByUuid = mapOf("uuid-borrar" to tombstone.toDomain())
+            )
+            assertEquals(listOf("UUID-BORRAR"), plan.deletedPendingEntities.map { it.idUuid })
+            assertEquals(listOf("UUID-ACTIVO"), plan.toSendEntities.map { it.idUuid })
+            assertTrue(plan.unchangedInSheetEntities.isEmpty())
+            assertTrue(plan.modifiedInSheetEntities.isEmpty())
+
+            // 1. Si el borrado remoto falla con 503 (reintentable), NO se borra el tombstone localmente
+            var deletedLocally = false
+            val retryResult = SyncMovimientosWorker.processTombstoneStep(
+                idUuid = tombstone.idUuid,
+                executeRemoteDelete = {
+                    SyncMovimientosWorker.runSyncStep(
+                        stepName = "tombstone-503",
+                        runAttemptCount = 0,
+                        setStatus = {},
+                        logWarn = noopLog,
+                        logError = noopLog
+                    ) {
+                        throw RetryableApiException(statusCode = 503, message = "503 temporal")
+                    }
+                },
+                onConfirmed = { deletedLocally = true }
+            )
+            assertEquals(ListenableWorker.Result.retry(), retryResult)
+            assertTrue("Tombstone debe persistir hasta confirmación remota", !deletedLocally)
+
+            // 2. Si el registro ya no existe en Sheets (MovimientoNotFoundException), se confirma idempotente
+            var confirmedId: String? = null
+            val notFoundResult = SyncMovimientosWorker.processTombstoneStep(
+                idUuid = tombstone.idUuid,
+                executeRemoteDelete = {
+                    SyncMovimientosWorker.runSyncStep(
+                        stepName = "tombstone-not-found",
+                        runAttemptCount = 0,
+                        setStatus = {},
+                        logWarn = noopLog,
+                        logError = noopLog
+                    ) {
+                        try {
+                            throw MovimientoNotFoundException(tombstone.idUuid)
+                        } catch (_: MovimientoNotFoundException) {
+                            // Idempotente
+                        }
+                    }
+                },
+                onConfirmed = { confirmedId = it }
+            )
+            assertNull(notFoundResult)
+            assertEquals("UUID-BORRAR", confirmedId)
         }
 
     private fun pendingEntity(idUuid: String, descripcion: String, montoClp: Long) =

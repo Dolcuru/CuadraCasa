@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.ui.personal
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +16,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
@@ -63,6 +63,7 @@ import cl.cuadracasa.app.ui.summary.TopCategoryRow
 import cl.cuadracasa.app.ui.summary.TwelveMonthHistoryCard
 import cl.cuadracasa.app.ui.summary.formatSignedClp
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import cl.cuadracasa.app.ui.theme.LocalBottomNavigationInsetPadding
 import cl.cuadracasa.app.ui.theme.rememberHeroAmountTextStyle
 import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
 import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
@@ -104,10 +105,16 @@ fun BalancePersonalScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         AdaptiveContentContainer(maxWidth = if (isExpanded) 1200.dp else 840.dp) {
+            val bottomNavInset = LocalBottomNavigationInsetPadding.current
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = 16.dp,
+                    end = 16.dp,
+                    bottom = 16.dp + bottomNavInset
+                ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item(key = "personal_header", contentType = "header") {
@@ -131,15 +138,13 @@ fun BalancePersonalScreen(
                         }
 
                         if (uiState.members.size > 1) {
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(
-                                    items = uiState.members,
-                                    key = { "member_${it.email.lowercase()}" },
-                                    contentType = { "member_chip" }
-                                ) { member ->
+                                uiState.members.forEach { member ->
                                     val selected = member.email.equals(
                                         data.personEmail,
                                         ignoreCase = true
@@ -160,15 +165,13 @@ fun BalancePersonalScreen(
                         }
 
                         if (data.availableYears.isNotEmpty()) {
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(
-                                    items = data.availableYears,
-                                    key = { "year_$it" },
-                                    contentType = { "year_chip" }
-                                ) { year ->
+                                data.availableYears.forEach { year ->
                                     FilterChip(
                                         selected = data.selectedYear == year,
                                         onClick = { viewModel.onSelectYear(year) },
@@ -440,7 +443,7 @@ private fun BankFlowKpiSection(data: PersonalBalanceData, isExpanded: Boolean) {
                 Text(
                     text = stringResource(R.string.personal_bank_flow_caption),
                     style = MaterialTheme.typography.bodySmall,
-                    color = heroContentColor.copy(alpha = 0.85f)
+                    color = heroContentColor
                 )
             }
         }

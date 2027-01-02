@@ -3,6 +3,7 @@ package cl.cuadracasa.app
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.data.local.BankSuggestionRepository
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
+import cl.cuadracasa.app.data.local.PendingMovimientosRepository
 import cl.cuadracasa.app.data.local.SharedPurchaseImageRepository
 import cl.cuadracasa.app.data.local.SharedPurchaseTextRepository
 import cl.cuadracasa.app.data.local.db.BankSuggestionDao
@@ -88,13 +89,21 @@ class NuevoGastoCoordinatorsTest {
     fun `SaveMovimientoCoordinator guarda gasto, descarta sugerencia y detecta duplicado`() =
         runTest {
             val pendingDao = FakePendingMovimientoDao()
+            var txCount = 0
+            val pendingRepo = PendingMovimientosRepository(
+                pendingMovimientoDao = pendingDao,
+                transactionRunner = { block ->
+                    txCount++
+                    block()
+                }
+            )
             val dismissedSuggestions = mutableListOf<Long>()
             val appliedRecurring = mutableListOf<Pair<String, String>>()
             val recordedCategories = mutableListOf<Pair<String, String>>()
             var syncCount = 0
 
             val coordinator = SaveMovimientoCoordinator(
-                pendingMovimientoDao = pendingDao,
+                pendingMovimientosRepository = pendingRepo,
                 dismissSuggestion = { dismissedSuggestions += it },
                 markRecurringApplied = { id, ym -> appliedRecurring += id to ym },
                 recordCategoryForDescription = { d, c -> recordedCategories += d to c },
@@ -126,6 +135,7 @@ class NuevoGastoCoordinatorsTest {
             assertEquals("rec-1", appliedRecurring.first().first)
             assertEquals(listOf("Lider Express" to "Supermercado"), recordedCategories)
             assertEquals(1, syncCount)
+            assertEquals(1, txCount)
 
             val duplicate = coordinator.saveExpenseOrIncome(state, bypassDuplicateCheck = false)
             assertTrue(duplicate is SaveMovimientoResult.DuplicateDetected)
@@ -135,6 +145,7 @@ class NuevoGastoCoordinatorsTest {
             assertTrue(forced is SaveMovimientoResult.SavedExpenseOrIncome)
             assertEquals(2, pendingDao.items.size)
             assertEquals(2, syncCount)
+            assertEquals(2, txCount)
         }
 
     @Test
@@ -143,7 +154,7 @@ class NuevoGastoCoordinatorsTest {
             val pendingDao = FakePendingMovimientoDao()
             var syncCount = 0
             val coordinator = SaveMovimientoCoordinator(
-                pendingMovimientoDao = pendingDao,
+                pendingMovimientosRepository = PendingMovimientosRepository(pendingDao),
                 dismissSuggestion = {},
                 markRecurringApplied = { _, _ -> },
                 recordCategoryForDescription = { _, _ -> },
@@ -437,6 +448,9 @@ class NuevoGastoCoordinatorsTest {
         }
 
         override suspend fun getPendingBatch(limit: Int): List<PendingMovimientoEntity> =
+            items.filterNot { it.isDeletedPending }.take(limit)
+
+        override suspend fun getSyncBatch(limit: Int): List<PendingMovimientoEntity> =
             items.take(limit)
 
         override suspend fun updatePendingIfUnsynced(
@@ -475,16 +489,18 @@ class NuevoGastoCoordinatorsTest {
         ): Int = 0
 
         override suspend fun getExistingUuids(uuids: List<String>): List<String> =
-            items.map { it.idUuid }.filter { it in uuids }
+            items.filterNot { it.isDeletedPending }.map { it.idUuid }.filter { it in uuids }
 
         override suspend fun deleteByUuids(uuids: List<String>): Int {
             val before = items.size
             items.removeAll { it.idUuid in uuids }
-            flow.value = items.toList()
+            flow.value = items.filterNot { it.isDeletedPending }
             return before - items.size
         }
 
-        override suspend fun countPending(): Int = items.size
+        override suspend fun countPending(): Int = items.count { !it.isDeletedPending }
+
+        override suspend fun countPendingForSync(): Int = items.size
 
         override fun observePendingCount(): Flow<Int> = flow.map { it.size }
 
@@ -502,15 +518,30 @@ class NuevoGastoCoordinatorsTest {
             descripcion: String,
             tipoMovimiento: String
         ): Int = items.count {
-            it.fecha == fecha &&
+            !it.isDeletedPending &&
+                it.fecha == fecha &&
                 it.montoClp == montoClp &&
                 it.descripcion.trim().equals(descripcion.trim(), ignoreCase = true) &&
                 it.tipoMovimiento.equals(tipoMovimiento, ignoreCase = true)
         }
 
+        override suspend fun markDeletedPending(idUuid: String): Int {
+            val idx = items.indexOfFirst { it.idUuid == idUuid && !it.isDeletedPending }
+            if (idx < 0) return 0
+            items[idx] = items[idx].copy(isDeletedPending = true)
+            flow.value = items.filterNot { it.isDeletedPending }
+            return 1
+        }
+
+        override suspend fun deleteTombstoneByUuid(idUuid: String): Int {
+            val removed = items.removeAll { it.idUuid == idUuid && it.isDeletedPending }
+            flow.value = items.filterNot { it.isDeletedPending }
+            return if (removed) 1 else 0
+        }
+
         override suspend fun deleteByUuid(idUuid: String): Int {
             val removed = items.removeAll { it.idUuid == idUuid }
-            flow.value = items.toList()
+            flow.value = items.filterNot { it.isDeletedPending }
             return if (removed) 1 else 0
         }
 

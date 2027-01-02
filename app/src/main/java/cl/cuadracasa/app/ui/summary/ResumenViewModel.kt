@@ -4,10 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
+import cl.cuadracasa.app.data.local.PendingMovimientosRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
-import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
-import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
@@ -38,7 +37,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -78,7 +76,7 @@ class ResumenViewModel @Inject constructor(
     private val sheetsRepository: SheetsRepository,
     private val householdConfigRepository: HouseholdConfigRepository,
     private val preferencesRepository: PreferencesRepository,
-    pendingMovimientoDao: PendingMovimientoDao,
+    pendingMovimientosRepository: PendingMovimientosRepository,
     syncStatusRepository: SyncStatusRepository,
     topBarStateRepository: TopBarStateRepository,
     private val reauthCoordinator: ReauthCoordinator,
@@ -92,10 +90,10 @@ class ResumenViewModel @Inject constructor(
     private val refreshGate = RefreshGate()
     private var userPickedPeriod: Boolean = false
     private var selectLast12MonthsJob: Job? = null
+    private var activeRefreshJob: Job? = null
 
-    private val pendingMovimientosState: StateFlow<List<Movimiento>> = pendingMovimientoDao
+    private val pendingMovimientosState: StateFlow<List<Movimiento>> = pendingMovimientosRepository
         .observePending()
-        .map { entities -> entities.map(PendingMovimientoEntity::toDomain) }
         .flowOn(defaultDispatcher)
         .stateIn(
             scope = viewModelScope,
@@ -167,6 +165,7 @@ class ResumenViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {
+                    activeRefreshJob?.cancel()
                     selectLast12MonthsJob?.cancel()
                     userPickedPeriod = false
                     refreshGate.invalidate()
@@ -261,7 +260,8 @@ class ResumenViewModel @Inject constructor(
         ) {
             return
         }
-        viewModelScope.launchWithReauthRetry(
+        activeRefreshJob?.cancel()
+        activeRefreshJob = viewModelScope.launchWithReauthRetry(
             reauthCoordinator = if (allowInteractiveReauth) reauthCoordinator else null,
             onBeforeRetryOrExpire = { remoteState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
@@ -289,6 +289,10 @@ class ResumenViewModel @Inject constructor(
                         presupuestoDeferred.await(),
                         configDeferred.await()
                     )
+                }
+
+                if (preferencesRepository.getSpreadsheetId() != spreadsheetId) {
+                    return@launchWithReauthRetry
                 }
 
                 refreshGate.markLoaded(
@@ -320,11 +324,9 @@ class ResumenViewModel @Inject constructor(
                             null
                         }
                     }
-                    if (!userPickedPeriod &&
-                        periodSelection.value.selectedYear == null &&
-                        latestActive != null &&
-                        latestActive != currentMonth
-                    ) {
+                    val canAutoFocus = !userPickedPeriod &&
+                        periodSelection.value.selectedYear == null
+                    if (canAutoFocus && latestActive != null && latestActive != currentMonth) {
                         periodSelection.update {
                             it.copy(selectedMonth = latestActive, wholeYear = false)
                         }

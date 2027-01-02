@@ -14,6 +14,7 @@ import cl.cuadracasa.app.data.remote.RetryableApiException
 import cl.cuadracasa.app.data.remote.SheetAccessDeniedException
 import cl.cuadracasa.app.data.remote.SheetsApiExecutor
 import cl.cuadracasa.app.data.remote.SheetsRepository
+import cl.cuadracasa.app.data.remote.SheetsRowMapper
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.sync.MissingTokenResolution
 import cl.cuadracasa.app.data.sync.SyncMovimientosWorker
@@ -42,29 +43,29 @@ class SheetsAndSyncTest {
 
     @Test
     fun `sanitizeForUserEntered escapa prefijos de formula y conserva texto normal`() {
-        assertEquals("'=SUM(A1:A2)", SheetsRepository.sanitizeForUserEntered("=SUM(A1:A2)"))
-        assertEquals("'+Bonos", SheetsRepository.sanitizeForUserEntered(" +Bonos "))
-        assertEquals("'-Descuento", SheetsRepository.sanitizeForUserEntered("-Descuento"))
-        assertEquals("'@Casa", SheetsRepository.sanitizeForUserEntered("@Casa"))
-        assertEquals("Supermercado", SheetsRepository.sanitizeForUserEntered(" Supermercado "))
-        assertEquals("", SheetsRepository.sanitizeForUserEntered("   "))
+        assertEquals("'=SUM(A1:A2)", SheetsRowMapper.sanitizeForUserEntered("=SUM(A1:A2)"))
+        assertEquals("'+Bonos", SheetsRowMapper.sanitizeForUserEntered(" +Bonos "))
+        assertEquals("'-Descuento", SheetsRowMapper.sanitizeForUserEntered("-Descuento"))
+        assertEquals("'@Casa", SheetsRowMapper.sanitizeForUserEntered("@Casa"))
+        assertEquals("Supermercado", SheetsRowMapper.sanitizeForUserEntered(" Supermercado "))
+        assertEquals("", SheetsRowMapper.sanitizeForUserEntered("   "))
     }
 
     @Test
     fun `formulaArgSeparatorForLocale distingue locales con coma y punto decimal`() {
-        assertEquals(";", SheetsRepository.formulaArgSeparatorForLocale("es_CL"))
-        assertEquals(";", SheetsRepository.formulaArgSeparatorForLocale("es_AR"))
-        assertEquals(";", SheetsRepository.formulaArgSeparatorForLocale("es_ES"))
-        assertEquals(";", SheetsRepository.formulaArgSeparatorForLocale("pt_BR"))
-        assertEquals(",", SheetsRepository.formulaArgSeparatorForLocale("en_US"))
-        assertEquals(",", SheetsRepository.formulaArgSeparatorForLocale("es_MX"))
-        assertEquals(",", SheetsRepository.formulaArgSeparatorForLocale(null))
-        assertEquals(",", SheetsRepository.formulaArgSeparatorForLocale(""))
+        assertEquals(";", SheetsRowMapper.formulaArgSeparatorForLocale("es_CL"))
+        assertEquals(";", SheetsRowMapper.formulaArgSeparatorForLocale("es_AR"))
+        assertEquals(";", SheetsRowMapper.formulaArgSeparatorForLocale("es_ES"))
+        assertEquals(";", SheetsRowMapper.formulaArgSeparatorForLocale("pt_BR"))
+        assertEquals(",", SheetsRowMapper.formulaArgSeparatorForLocale("en_US"))
+        assertEquals(",", SheetsRowMapper.formulaArgSeparatorForLocale("es_MX"))
+        assertEquals(",", SheetsRowMapper.formulaArgSeparatorForLocale(null))
+        assertEquals(",", SheetsRowMapper.formulaArgSeparatorForLocale(""))
     }
 
     @Test
     fun `buildPresupuestoCategoryRows usa separador de locale y escapa formulas`() {
-        val rowsCl = SheetsRepository.buildPresupuestoCategoryRows(
+        val rowsCl = SheetsRowMapper.buildPresupuestoCategoryRows(
             mesReferencia = "2026-12",
             updatedAt = "2026-12-03T12:00:00Z",
             categories = listOf("Supermercado", "=Hack"),
@@ -89,7 +90,7 @@ class SheetsAndSyncTest {
         assertTrue("Debe excluir ingresos", gastoCl.contains("<>\"INGRESO\""))
         assertTrue("Debe excluir transferencias", gastoCl.contains("<>\"TRANSFERENCIA\""))
 
-        val rowsUs = SheetsRepository.buildPresupuestoCategoryRows(
+        val rowsUs = SheetsRowMapper.buildPresupuestoCategoryRows(
             mesReferencia = "2026-12",
             updatedAt = "2026-12-03T12:00:00Z",
             categories = listOf("Supermercado"),
@@ -109,28 +110,28 @@ class SheetsAndSyncTest {
             listOf<Any>("Ocio", 30000, "2026-12", 0, "#VALUE!", 0, "t")
         )
         val columnDFormulas = listOf(
-            listOf<Any>(SheetsRepository.buildPresupuestoGastoFormula(",")),
-            listOf<Any>(SheetsRepository.buildPresupuestoGastoFormula(";")),
+            listOf<Any>(SheetsRowMapper.buildPresupuestoGastoFormula(",")),
+            listOf<Any>(SheetsRowMapper.buildPresupuestoGastoFormula(";")),
             listOf<Any>("  =sumifs(Movimientos!\$J\$2:\$J, ...)"),
-            listOf<Any>(SheetsRepository.buildPresupuestoGastoFormula(";"))
+            listOf<Any>(SheetsRowMapper.buildPresupuestoGastoFormula(";"))
         )
         assertEquals(
             listOf(2, 4, 5),
-            SheetsRepository.findPresupuestoRowsNeedingFormulaRepair(unformatted, columnDFormulas)
+            SheetsRowMapper.findPresupuestoRowsNeedingFormulaRepair(unformatted, columnDFormulas)
         )
     }
 
     @Test
     fun `parseCellToDouble interpreta numeros y textos con separadores de miles o decimales`() {
-        assertEquals(1000.0, SheetsRepository.parseCellToDouble(1000), 0.0001)
-        assertEquals(1000.0, SheetsRepository.parseCellToDouble("1,000"), 0.0001)
-        assertEquals(1000.0, SheetsRepository.parseCellToDouble("1.000"), 0.0001)
-        assertEquals(1250000.0, SheetsRepository.parseCellToDouble("$1.250.000"), 0.0001)
-        assertEquals(950.25, SheetsRepository.parseCellToDouble("950,25"), 0.0001)
-        assertEquals(950.25, SheetsRepository.parseCellToDouble("950.25"), 0.0001)
-        assertEquals(1250.5, SheetsRepository.parseCellToDouble("1.250,50"), 0.0001)
-        assertEquals(1250.5, SheetsRepository.parseCellToDouble("1,250.50"), 0.0001)
-        assertEquals(0.0, SheetsRepository.parseCellToDouble("invalido"), 0.0001)
+        assertEquals(1000.0, SheetsRowMapper.parseCellToDouble(1000), 0.0001)
+        assertEquals(1000.0, SheetsRowMapper.parseCellToDouble("1,000"), 0.0001)
+        assertEquals(1000.0, SheetsRowMapper.parseCellToDouble("1.000"), 0.0001)
+        assertEquals(1250000.0, SheetsRowMapper.parseCellToDouble("$1.250.000"), 0.0001)
+        assertEquals(950.25, SheetsRowMapper.parseCellToDouble("950,25"), 0.0001)
+        assertEquals(950.25, SheetsRowMapper.parseCellToDouble("950.25"), 0.0001)
+        assertEquals(1250.5, SheetsRowMapper.parseCellToDouble("1.250,50"), 0.0001)
+        assertEquals(1250.5, SheetsRowMapper.parseCellToDouble("1,250.50"), 0.0001)
+        assertEquals(0.0, SheetsRowMapper.parseCellToDouble("invalido"), 0.0001)
     }
 
     @Test
@@ -151,7 +152,7 @@ class SheetsAndSyncTest {
             "ana@hogar.cl",
             "GASTO"
         )
-        val parsedUsd = requireNotNull(SheetsRepository.parseMovimientoRow(usdRow))
+        val parsedUsd = requireNotNull(SheetsRowMapper.parseMovimientoRow(usdRow))
         assertEquals("2026-12", parsedUsd.mesAnio)
         assertEquals(Moneda.USD, parsedUsd.moneda)
         assertEquals(10.5, parsedUsd.montoOriginal, 0.001)
@@ -178,16 +179,16 @@ class SheetsAndSyncTest {
             "ana@hogar.cl",
             "GASTO"
         )
-        val parsedSerial = requireNotNull(SheetsRepository.parseMovimientoRow(serialDateRow))
+        val parsedSerial = requireNotNull(SheetsRowMapper.parseMovimientoRow(serialDateRow))
         assertEquals("2026-11-30", parsedSerial.fecha)
         assertEquals("2026-11", parsedSerial.mesAnio)
 
         // También si Mes_Anio quedó con formato textual distinto, cae al mes de Fecha ISO
         assertEquals(
             "2026-11",
-            SheetsRepository.parseSheetMesAnio("nov-26", fallbackFechaIso = "2026-11-30")
+            SheetsRowMapper.parseSheetMesAnio("nov-26", fallbackFechaIso = "2026-11-30")
         )
-        assertEquals("2026-11-30", SheetsRepository.parseSheetDateToIso("30/11/2026"))
+        assertEquals("2026-11-30", SheetsRowMapper.parseSheetDateToIso("30/11/2026"))
 
         // Fila legada de 13 columnas (sin columna N) y tipoCambio 0 -> debe caer a GASTO y tipoCambio 1.0
         val legacyRow = listOf<Any>(
@@ -205,7 +206,7 @@ class SheetsAndSyncTest {
             """{"ana@hogar.cl":100.0}""",
             "ana@hogar.cl"
         )
-        val parsedLegacy = requireNotNull(SheetsRepository.parseMovimientoRow(legacyRow))
+        val parsedLegacy = requireNotNull(SheetsRowMapper.parseMovimientoRow(legacyRow))
         assertEquals(TipoMovimiento.GASTO, parsedLegacy.tipoMovimiento)
         assertEquals(ModoReparto.PERSONAL, parsedLegacy.modoReparto)
         assertEquals(1.0, parsedLegacy.tipoCambio, 0.001)
@@ -228,12 +229,12 @@ class SheetsAndSyncTest {
             "beto@hogar.cl",
             "TRANSFERENCIA"
         )
-        val parsedTransfer = requireNotNull(SheetsRepository.parseMovimientoRow(transferRow))
+        val parsedTransfer = requireNotNull(SheetsRowMapper.parseMovimientoRow(transferRow))
         assertEquals(TipoMovimiento.TRANSFERENCIA, parsedTransfer.tipoMovimiento)
         assertEquals(ModoReparto.TRANSFERENCIA, parsedTransfer.modoReparto)
 
         // Fila sin UUID se descarta
-        assertNull(SheetsRepository.parseMovimientoRow(listOf("   ", "2026-12-03")))
+        assertNull(SheetsRowMapper.parseMovimientoRow(listOf("   ", "2026-12-03")))
     }
 
     @Test
@@ -247,7 +248,7 @@ class SheetsAndSyncTest {
             0.4,
             "2026-12-03T15:00:00Z"
         )
-        val item = requireNotNull(SheetsRepository.parsePresupuestoRow(rowNumber = 2, row = row))
+        val item = requireNotNull(SheetsRowMapper.parsePresupuestoRow(rowNumber = 2, row = row))
         assertEquals(2, item.rowNumber)
         assertEquals("Supermercado", item.categoria)
         assertEquals(250_000L, item.presupuestoMensualClp)
@@ -256,7 +257,7 @@ class SheetsAndSyncTest {
         assertEquals(150_000L, item.disponibleClp)
         assertEquals(0.4, item.porcentajeUso, 0.0001)
 
-        assertNull(SheetsRepository.parsePresupuestoRow(rowNumber = 3, row = listOf("", 0)))
+        assertNull(SheetsRowMapper.parsePresupuestoRow(rowNumber = 3, row = listOf("", 0)))
     }
 
     @Test
@@ -344,11 +345,11 @@ class SheetsAndSyncTest {
 
         assertEquals(
             listOf(2, 4),
-            SheetsRepository.findCategoryRenameRowNumbers(rows, "Otros", TipoMovimiento.GASTO)
+            SheetsRowMapper.findCategoryRenameRowNumbers(rows, "Otros", TipoMovimiento.GASTO)
         )
         assertEquals(
             listOf(3, 6),
-            SheetsRepository.findCategoryRenameRowNumbers(rows, "Otros", TipoMovimiento.INGRESO)
+            SheetsRowMapper.findCategoryRenameRowNumbers(rows, "Otros", TipoMovimiento.INGRESO)
         )
     }
 

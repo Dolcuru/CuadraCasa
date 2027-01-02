@@ -18,7 +18,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -90,7 +89,7 @@ class SheetsRepository @Inject constructor(
             if (!exists) {
                 apiExecutor.executeApi {
                     val argSeparator = resolveFormulaArgSeparator(sheets, spreadsheetId)
-                    val row = buildPresupuestoCategoryRows(
+                    val row = SheetsRowMapper.buildPresupuestoCategoryRows(
                         mesReferencia = presupuesto.currentMonth,
                         updatedAt = nowUtc,
                         categories = listOf(cleanNew),
@@ -153,7 +152,11 @@ class SheetsRepository @Inject constructor(
         apiExecutor.executeApi {
             val rows = sheets.getValues(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!E2:N")
 
-            val matchingRows = findCategoryRenameRowNumbers(rows, oldName, tipoMovimiento)
+            val matchingRows = SheetsRowMapper.findCategoryRenameRowNumbers(
+                rows,
+                oldName,
+                tipoMovimiento
+            )
             val updates = matchingRows.map { sheetRow ->
                 "${Constants.SHEET_MOVIMIENTOS}!E$sheetRow" to listOf(listOf<Any>(newName))
             }
@@ -196,20 +199,21 @@ class SheetsRepository @Inject constructor(
 
             val byMonth = LinkedHashMap<String, LinkedHashMap<String, PresupuestoItem>>()
 
-            for (index in 1 until rows.size) {
-                val sheetRow = index + 1
-                val item = parsePresupuestoRow(sheetRow, rows[index]) ?: continue
-                val month = item.mesReferencia.trim()
-                if (month.isBlank()) continue
-                val key = item.categoria.trim().lowercase(Locale.ROOT)
-                val monthMap = byMonth.getOrPut(month) { LinkedHashMap() }
-                val existing = monthMap[key]
-                val shouldReplace = existing == null ||
-                    (existing.presupuestoMensualClp == 0L && item.presupuestoMensualClp > 0L)
-                if (shouldReplace) {
-                    monthMap[key] = item
+            (1 until rows.size)
+                .asSequence()
+                .mapNotNull { index -> SheetsRowMapper.parsePresupuestoRow(index + 1, rows[index]) }
+                .filter { it.mesReferencia.isNotBlank() }
+                .forEach { item ->
+                    val month = item.mesReferencia.trim()
+                    val key = item.categoria.trim().lowercase(Locale.ROOT)
+                    val monthMap = byMonth.getOrPut(month) { LinkedHashMap() }
+                    val existing = monthMap[key]
+                    val shouldReplace = existing == null ||
+                        (existing.presupuestoMensualClp == 0L && item.presupuestoMensualClp > 0L)
+                    if (shouldReplace) {
+                        monthMap[key] = item
+                    }
                 }
-            }
 
             val itemsByMonth = byMonth.mapValues { (_, itemsMap) -> itemsMap.values.toList() }
 
@@ -237,7 +241,7 @@ class SheetsRepository @Inject constructor(
 
         apiExecutor.executeApi {
             val argSeparator = resolveFormulaArgSeparator(sheets, spreadsheetId)
-            val rows = buildPresupuestoCategoryRows(
+            val rows = SheetsRowMapper.buildPresupuestoCategoryRows(
                 mesReferencia = currentMonth,
                 updatedAt = nowUtc,
                 categories = effectiveCategories,
@@ -260,19 +264,11 @@ class SheetsRepository @Inject constructor(
         spreadsheetId: String
     ): String {
         spreadsheetArgSeparators[spreadsheetId]?.let { return it }
-        val locale = try {
-            sheets.getSpreadsheet(spreadsheetId = spreadsheetId, fields = "properties.locale")
-                .properties
-                ?.locale
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: HttpStatusException) {
-            if (e.statusCode == 401) throw e
-            null
-        } catch (_: Exception) {
-            null
-        }
-        val separator = formulaArgSeparatorForLocale(locale)
+        val locale = sheets.getSpreadsheet(
+            spreadsheetId = spreadsheetId,
+            fields = "properties.locale"
+        ).properties?.locale
+        val separator = SheetsRowMapper.formulaArgSeparatorForLocale(locale)
         if (!locale.isNullOrBlank()) {
             spreadsheetArgSeparators[spreadsheetId] = separator
         }
@@ -295,16 +291,16 @@ class SheetsRepository @Inject constructor(
             range = "${Constants.SHEET_PRESUPUESTO}!D2:D",
             valueRenderOption = "FORMULA"
         )
-        val rowsToRepair = findPresupuestoRowsNeedingFormulaRepair(
+        val rowsToRepair = SheetsRowMapper.findPresupuestoRowsNeedingFormulaRepair(
             unformattedRowsA1ToG = unformattedRowsA1ToG,
             columnDFormulas = formulaRows
         )
         if (rowsToRepair.isNotEmpty()) {
             val argSeparator = resolveFormulaArgSeparator(sheets, spreadsheetId)
             val repairedFormulas = listOf<Any>(
-                buildPresupuestoGastoFormula(argSeparator),
-                buildPresupuestoDisponibleFormula(argSeparator),
-                buildPresupuestoPorcentajeFormula(argSeparator)
+                SheetsRowMapper.buildPresupuestoGastoFormula(argSeparator),
+                SheetsRowMapper.buildPresupuestoDisponibleFormula(argSeparator),
+                SheetsRowMapper.buildPresupuestoPorcentajeFormula(argSeparator)
             )
             val updates = rowsToRepair.map { rowNumber ->
                 "${Constants.SHEET_PRESUPUESTO}!D$rowNumber:F$rowNumber" to
@@ -334,14 +330,18 @@ class SheetsRepository @Inject constructor(
         )
 
         val rowsByCategory = LinkedHashMap<String, MutableList<Pair<Int, Long>>>()
-        for (index in 1 until allRows.size) {
-            val sheetRow = index + 1
-            val item = parsePresupuestoRow(sheetRow, allRows[index]) ?: continue
-            if (item.mesReferencia != targetMonth) continue
-            val key = item.categoria.trim().lowercase(Locale.ROOT)
-            rowsByCategory.getOrPut(key) { mutableListOf() }
-                .add(sheetRow to item.presupuestoMensualClp)
-        }
+        (1 until allRows.size)
+            .asSequence()
+            .mapNotNull { index ->
+                SheetsRowMapper.parsePresupuestoRow(index + 1, allRows[index])
+                    ?.let { (index + 1) to it }
+            }
+            .filter { (_, item) -> item.mesReferencia == targetMonth }
+            .forEach { (sheetRow, item) ->
+                val key = item.categoria.trim().lowercase(Locale.ROOT)
+                rowsByCategory.getOrPut(key) { mutableListOf() }
+                    .add(sheetRow to item.presupuestoMensualClp)
+            }
         val duplicateRowNumbers = mutableListOf<Int>()
         rowsByCategory.values.forEach { entries ->
             if (entries.size <= 1) return@forEach
@@ -412,7 +412,7 @@ class SheetsRepository @Inject constructor(
                 range = "${Constants.SHEET_PRESUPUESTO}!A$rowNumber:G$rowNumber",
                 valueRenderOption = "UNFORMATTED_VALUE"
             ).firstOrNull() ?: return@executeApi null
-            parsePresupuestoRow(rowNumber, row)
+            SheetsRowMapper.parsePresupuestoRow(rowNumber, row)
         }
     }
 
@@ -445,7 +445,7 @@ class SheetsRepository @Inject constructor(
                 range = "${Constants.SHEET_MOVIMIENTOS}!A2:N",
                 valueRenderOption = "UNFORMATTED_VALUE"
             )
-            rows.mapNotNull { row -> parseMovimientoRow(row) }
+            rows.mapNotNull { row -> SheetsRowMapper.parseMovimientoRow(row) }
         }
     }
 
@@ -456,7 +456,7 @@ class SheetsRepository @Inject constructor(
     suspend fun appendMovimientos(spreadsheetId: String, movimientos: List<Movimiento>) {
         if (movimientos.isEmpty()) return
         val sheets = apiExecutor.sheets()
-        val rows: List<List<Any>> = movimientos.map { movimientoToSheetRow(it) }
+        val rows: List<List<Any>> = movimientos.map { SheetsRowMapper.movimientoToSheetRow(it) }
         apiExecutor.executeApi {
             sheets.appendValues(
                 spreadsheetId = spreadsheetId,
@@ -478,7 +478,7 @@ class SheetsRepository @Inject constructor(
             sheets.updateValues(
                 spreadsheetId = spreadsheetId,
                 range = "${Constants.SHEET_MOVIMIENTOS}!A$rowNumber:N$rowNumber",
-                values = listOf(movimientoToSheetRow(movimiento)),
+                values = listOf(SheetsRowMapper.movimientoToSheetRow(movimiento)),
                 valueInputOption = "RAW"
             )
         }
@@ -604,26 +604,71 @@ class SheetsRepository @Inject constructor(
 
         // Paso 2: copiar únicamente filas que aún no existan en destino
         onProgress(ArchiveProgressStep.COPYING_ROWS)
-        val (archivedCount, skippedCount) = apiExecutor.executeApi {
-            val existingArchiveUuids = readColumnAUuids(sheets, spreadsheetId, targetSheetTitle)
-            val toAppend = filterMovimientosNotInArchive(
-                movimientos = movimientosToArchive,
-                existingArchiveUuidsNormalized = existingArchiveUuids
-            )
-            toAppend.chunked(Constants.ARCHIVE_APPEND_CHUNK_SIZE).forEach { chunk ->
-                sheets.appendValues(
-                    spreadsheetId = spreadsheetId,
-                    range = targetSheetTitle,
-                    values = chunk.map { movimientoToSheetRow(it) },
-                    valueInputOption = "RAW"
-                )
-            }
-            val skipped = targetUuidsNormalized.size - toAppend.size
-            toAppend.size to skipped
-        }
+        val (archivedCount, skippedCount) = copyMissingArchiveRows(
+            sheets = sheets,
+            spreadsheetId = spreadsheetId,
+            targetSheetTitle = targetSheetTitle,
+            movimientosToArchive = movimientosToArchive,
+            targetUuidsNormalized = targetUuidsNormalized
+        )
 
         // Paso 3: verificar que todos los UUID estén en destino antes de borrar en origen
         onProgress(ArchiveProgressStep.VERIFYING_ARCHIVE)
+        verifyArchivedUuidsExist(sheets, spreadsheetId, targetSheetTitle, targetUuidsNormalized)
+
+        // Paso 4: ubicar filas en vivo por UUID y borrar en orden descendente
+        onProgress(ArchiveProgressStep.CLEANING_SOURCE)
+        val deletedCount =
+            deleteArchivedRowsFromSource(sheets, spreadsheetId, targetUuidsNormalized)
+        if (deletedCount > 0) bumpDataVersion()
+
+        // Paso 5: recalcular y sobrescribir Liquidacion con el mismo cliente de 60s
+        onProgress(ArchiveProgressStep.UPDATING_LIQUIDACION)
+        val remainingCount = recalculateLiquidacionAfterArchive(
+            sheets = sheets,
+            spreadsheetId = spreadsheetId,
+            fetchIntegrantes = fetchIntegrantes
+        )
+        bumpDataVersion()
+
+        return ArchiveExecutionResult(
+            targetSheetTitle = targetSheetTitle,
+            archivedCount = archivedCount,
+            skippedAlreadyArchivedCount = skippedCount,
+            deletedFromSourceCount = deletedCount,
+            remainingCount = remainingCount
+        )
+    }
+
+    private suspend fun copyMissingArchiveRows(
+        sheets: GoogleSheetsRestClient,
+        spreadsheetId: String,
+        targetSheetTitle: String,
+        movimientosToArchive: List<Movimiento>,
+        targetUuidsNormalized: Set<String>
+    ): Pair<Int, Int> = apiExecutor.executeApi {
+        val existingArchiveUuids = readColumnAUuids(sheets, spreadsheetId, targetSheetTitle)
+        val toAppend = SheetsRowMapper.filterMovimientosNotInArchive(
+            movimientos = movimientosToArchive,
+            existingArchiveUuidsNormalized = existingArchiveUuids
+        )
+        toAppend.chunked(Constants.ARCHIVE_APPEND_CHUNK_SIZE).forEach { chunk ->
+            sheets.appendValues(
+                spreadsheetId = spreadsheetId,
+                range = targetSheetTitle,
+                values = chunk.map { SheetsRowMapper.movimientoToSheetRow(it) },
+                valueInputOption = "RAW"
+            )
+        }
+        toAppend.size to (targetUuidsNormalized.size - toAppend.size)
+    }
+
+    private suspend fun verifyArchivedUuidsExist(
+        sheets: GoogleSheetsRestClient,
+        spreadsheetId: String,
+        targetSheetTitle: String,
+        targetUuidsNormalized: Set<String>
+    ) {
         apiExecutor.executeApi {
             val verifiedArchiveUuids = readColumnAUuids(sheets, spreadsheetId, targetSheetTitle)
             val missing = targetUuidsNormalized - verifiedArchiveUuids
@@ -634,36 +679,44 @@ class SheetsRepository @Inject constructor(
                 )
             }
         }
+    }
 
-        // Paso 4: ubicar filas en vivo por UUID y borrar en orden descendente
-        onProgress(ArchiveProgressStep.CLEANING_SOURCE)
-        val deletedCount = apiExecutor.executeApi {
-            val sourceColA = sheets.getValues(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!A2:A")
-            val rowNumbersToDelete = findRowNumbersByUuids(sourceColA, targetUuidsNormalized)
-            check(rowNumbersToDelete.all { it >= 2 }) {
-                "Se detectó una fila inválida al limpiar Movimientos."
-            }
-            if (rowNumbersToDelete.isNotEmpty()) {
-                apiExecutor.deleteRows(
-                    sheets = sheets,
-                    spreadsheetId = spreadsheetId,
-                    sheetTitle = Constants.SHEET_MOVIMIENTOS,
-                    rowNumbers1Based = rowNumbersToDelete
-                )
-            }
-            rowNumbersToDelete.size
+    private suspend fun deleteArchivedRowsFromSource(
+        sheets: GoogleSheetsRestClient,
+        spreadsheetId: String,
+        targetUuidsNormalized: Set<String>
+    ): Int = apiExecutor.executeApi {
+        val sourceColA = sheets.getValues(spreadsheetId, "${Constants.SHEET_MOVIMIENTOS}!A2:A")
+        val rowNumbersToDelete = SheetsRowMapper.findRowNumbersByUuids(
+            sourceColA,
+            targetUuidsNormalized
+        )
+        check(rowNumbersToDelete.all { it >= 2 }) {
+            "Se detectó una fila inválida al limpiar Movimientos."
         }
-        if (deletedCount > 0) bumpDataVersion()
+        if (rowNumbersToDelete.isNotEmpty()) {
+            apiExecutor.deleteRows(
+                sheets = sheets,
+                spreadsheetId = spreadsheetId,
+                sheetTitle = Constants.SHEET_MOVIMIENTOS,
+                rowNumbers1Based = rowNumbersToDelete
+            )
+        }
+        rowNumbersToDelete.size
+    }
 
-        // Paso 5: recalcular y sobrescribir Liquidacion con el mismo cliente de 60s
-        onProgress(ArchiveProgressStep.UPDATING_LIQUIDACION)
+    private suspend fun recalculateLiquidacionAfterArchive(
+        sheets: GoogleSheetsRestClient,
+        spreadsheetId: String,
+        fetchIntegrantes: suspend () -> List<Integrante>
+    ): Int {
         val remainingMovimientos = apiExecutor.executeApi {
             val rows = sheets.getValues(
                 spreadsheetId = spreadsheetId,
                 range = "${Constants.SHEET_MOVIMIENTOS}!A2:N",
                 valueRenderOption = "UNFORMATTED_VALUE"
             )
-            rows.mapNotNull { row -> parseMovimientoRow(row) }
+            rows.mapNotNull { row -> SheetsRowMapper.parseMovimientoRow(row) }
         }
         val integrantes = fetchIntegrantes()
         val rowsA2ToD30 = withContext(defaultDispatcher) {
@@ -681,15 +734,7 @@ class SheetsRepository @Inject constructor(
                 valueInputOption = "RAW"
             )
         }
-        bumpDataVersion()
-
-        return ArchiveExecutionResult(
-            targetSheetTitle = targetSheetTitle,
-            archivedCount = archivedCount,
-            skippedAlreadyArchivedCount = skippedCount,
-            deletedFromSourceCount = deletedCount,
-            remainingCount = remainingMovimientos.size
-        )
+        return remainingMovimientos.size
     }
 
     suspend fun getLiquidacion(spreadsheetId: String): LiquidacionData {
@@ -700,7 +745,7 @@ class SheetsRepository @Inject constructor(
                 range = "${Constants.SHEET_LIQUIDACION}!A2:D30",
                 valueRenderOption = "UNFORMATTED_VALUE"
             )
-            parseLiquidacionRows(rows)
+            SheetsRowMapper.parseLiquidacionRows(rows)
         }
     }
 
@@ -720,85 +765,5 @@ class SheetsRepository @Inject constructor(
             )
         }
         bumpDataVersion()
-    }
-
-    companion object {
-        internal fun sanitizeForUserEntered(value: String): String =
-            SheetsRowMapper.sanitizeForUserEntered(value)
-
-        internal fun movimientoToSheetRow(m: Movimiento): List<Any> =
-            SheetsRowMapper.movimientoToSheetRow(m)
-
-        internal fun parseLiquidacionRows(rows: List<List<Any>>): LiquidacionData =
-            SheetsRowMapper.parseLiquidacionRows(rows)
-
-        internal fun parsePresupuestoRow(rowNumber: Int, row: List<Any>): PresupuestoItem? =
-            SheetsRowMapper.parsePresupuestoRow(rowNumber, row)
-
-        internal fun parseMovimientoRow(row: List<Any>): Movimiento? =
-            SheetsRowMapper.parseMovimientoRow(row)
-
-        internal fun parseSheetDateToIso(cell: Any?): String =
-            SheetsRowMapper.parseSheetDateToIso(cell)
-
-        internal fun parseSheetMesAnio(cell: Any?, fallbackFechaIso: String = ""): String =
-            SheetsRowMapper.parseSheetMesAnio(cell, fallbackFechaIso)
-
-        internal fun parseCellToDouble(cell: Any?): Double = SheetsRowMapper.parseCellToDouble(cell)
-
-        internal fun formulaArgSeparatorForLocale(sheetsLocale: String?): String =
-            SheetsRowMapper.formulaArgSeparatorForLocale(sheetsLocale)
-
-        internal fun buildPresupuestoGastoFormula(argSeparator: String = ","): String =
-            SheetsRowMapper.buildPresupuestoGastoFormula(argSeparator)
-
-        internal fun buildPresupuestoDisponibleFormula(argSeparator: String = ","): String =
-            SheetsRowMapper.buildPresupuestoDisponibleFormula(argSeparator)
-
-        internal fun buildPresupuestoPorcentajeFormula(argSeparator: String = ","): String =
-            SheetsRowMapper.buildPresupuestoPorcentajeFormula(argSeparator)
-
-        internal fun buildPresupuestoCategoryRows(
-            mesReferencia: String,
-            updatedAt: String,
-            categories: List<String> = Constants.DEFAULT_CATEGORIES,
-            argSeparator: String = ","
-        ): List<List<Any>> = SheetsRowMapper.buildPresupuestoCategoryRows(
-            mesReferencia = mesReferencia,
-            updatedAt = updatedAt,
-            categories = categories,
-            argSeparator = argSeparator
-        )
-
-        internal fun findPresupuestoRowsNeedingFormulaRepair(
-            unformattedRowsA1ToG: List<List<Any>>,
-            columnDFormulas: List<List<Any>>
-        ): List<Int> = SheetsRowMapper.findPresupuestoRowsNeedingFormulaRepair(
-            unformattedRowsA1ToG,
-            columnDFormulas
-        )
-
-        internal fun findCategoryRenameRowNumbers(
-            rowsE2ToN: List<List<Any>>,
-            oldName: String,
-            tipoMovimiento: TipoMovimiento
-        ): List<Int> = SheetsRowMapper.findCategoryRenameRowNumbers(
-            rowsE2ToN,
-            oldName,
-            tipoMovimiento
-        )
-
-        internal fun findRowNumbersByUuids(
-            columnARows: List<List<Any>>,
-            targetUuidsNormalized: Set<String>
-        ): List<Int> = SheetsRowMapper.findRowNumbersByUuids(columnARows, targetUuidsNormalized)
-
-        internal fun filterMovimientosNotInArchive(
-            movimientos: List<Movimiento>,
-            existingArchiveUuidsNormalized: Set<String>
-        ): List<Movimiento> = SheetsRowMapper.filterMovimientosNotInArchive(
-            movimientos,
-            existingArchiveUuidsNormalized
-        )
     }
 }

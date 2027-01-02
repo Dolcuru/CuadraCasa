@@ -56,6 +56,7 @@ import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.HogarOrigen
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.ManualEmailDialog
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import java.util.Locale
 
@@ -105,11 +106,14 @@ fun CreateSpreadsheetScreen(
                         )
                     },
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.common_back)
-                            )
+                        val backLabel = stringResource(R.string.common_back)
+                        PlainTooltipBox(tooltip = backLabel, placeBelow = true) {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = backLabel
+                                )
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -267,14 +271,17 @@ fun CreateSpreadsheetScreen(
                         singleLine = true,
                         isError = isError,
                         trailingIcon = {
-                            IconButton(onClick = { onRemoveAdditionalMember(index) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = stringResource(
-                                        R.string.onboarding_create_member_remove_a11y,
-                                        memberNumber
+                            val removeLabel = stringResource(
+                                R.string.onboarding_create_member_remove_a11y,
+                                memberNumber
+                            )
+                            PlainTooltipBox(tooltip = removeLabel) {
+                                IconButton(onClick = { onRemoveAdditionalMember(index) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = removeLabel
                                     )
-                                )
+                                }
                             }
                         },
                         supportingText = when {

@@ -35,10 +35,28 @@ interface AnalyticsBackend {
 }
 
 class FirebaseAnalyticsBackend(context: Context) : AnalyticsBackend {
-    private val firebaseAnalytics: FirebaseAnalytics =
-        FirebaseAnalytics.getInstance(context.applicationContext)
+    private val appContext: Context = context.applicationContext
+    private val firebaseAnalytics: FirebaseAnalytics by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        FirebaseAnalytics.getInstance(appContext)
+    }
 
     override fun setCollectionEnabled(enabled: Boolean) {
+        val analyticsStatus = if (enabled) {
+            FirebaseAnalytics.ConsentStatus.GRANTED
+        } else {
+            FirebaseAnalytics.ConsentStatus.DENIED
+        }
+        firebaseAnalytics.setConsent(
+            mapOf(
+                FirebaseAnalytics.ConsentType.ANALYTICS_STORAGE to analyticsStatus,
+                FirebaseAnalytics.ConsentType.AD_STORAGE to
+                    FirebaseAnalytics.ConsentStatus.DENIED,
+                FirebaseAnalytics.ConsentType.AD_USER_DATA to
+                    FirebaseAnalytics.ConsentStatus.DENIED,
+                FirebaseAnalytics.ConsentType.AD_PERSONALIZATION to
+                    FirebaseAnalytics.ConsentStatus.DENIED
+            )
+        )
         firebaseAnalytics.setAnalyticsCollectionEnabled(enabled)
     }
 
@@ -76,6 +94,7 @@ class AnalyticsTracker(
     fun setCollectionEnabled(enabled: Boolean) {
         val wasEnabled = isCollectionEnabled
         isCollectionEnabled = enabled
+        if (!wasEnabled && !enabled) return
         backend.setCollectionEnabled(enabled)
         if (wasEnabled && !enabled) {
             backend.resetAnalyticsData()

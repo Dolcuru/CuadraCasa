@@ -16,6 +16,7 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -50,10 +51,27 @@ enum class AuthScopeMode {
 }
 
 @Singleton
-class GoogleAuthManager @Inject constructor(
+class GoogleAuthManager private constructor(
     private val httpTransport: HttpClientTransport,
-    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher,
+    private val appContext: Context?
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext appContext: Context,
+        httpTransport: HttpClientTransport,
+        @IoDispatcher ioDispatcher: CoroutineDispatcher
+    ) : this(httpTransport, ioDispatcher, appContext)
+
+    internal constructor(
+        httpTransport: HttpClientTransport,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    ) : this(httpTransport, ioDispatcher, null)
+
+    private fun resolveContext(context: Context?): Context = context ?: checkNotNull(appContext) {
+        "GoogleAuthManager requiere ApplicationContext para invocar Google Play Services."
+    }
+
     fun buildAuthorizationRequest(
         mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE,
         accountEmail: String? = null
@@ -68,13 +86,13 @@ class GoogleAuthManager @Inject constructor(
     }
 
     suspend fun requestAuthorization(
-        context: Context,
+        context: Context? = null,
         mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE,
         accountEmail: String? = null,
         allowFallbackWithoutAccountHint: Boolean = true
     ): AuthorizationResult {
         val normalizedEmail = normalizeAccountEmail(accountEmail)
-        val client = Identity.getAuthorizationClient(context)
+        val client = Identity.getAuthorizationClient(resolveContext(context))
         return try {
             client.authorize(buildAuthorizationRequest(mode, normalizedEmail)).await()
         } catch (e: CancellationException) {
@@ -98,14 +116,14 @@ class GoogleAuthManager @Inject constructor(
      * Nunca cambia silenciosamente a otra cuenta si el correo guardado ya no es válido.
      */
     suspend fun requestSilentAuthorization(
-        context: Context,
+        context: Context? = null,
         mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE,
         accountEmail: String? = null
     ): SilentAuthResult {
         val normalizedEmail = normalizeAccountEmail(accountEmail)
         return try {
             val result = requestAuthorization(
-                context = context,
+                context = resolveContext(context),
                 mode = mode,
                 accountEmail = normalizedEmail,
                 allowFallbackWithoutAccountHint = false
@@ -136,10 +154,10 @@ class GoogleAuthManager @Inject constructor(
      * Limpia un `accessToken` rechazado (p. ej. tras 401) del caché local de Google Play Services
      * para asegurar que el siguiente `authorize()` solicite un token fresco.
      */
-    suspend fun clearCachedToken(context: Context, token: String?) {
+    suspend fun clearCachedToken(context: Context? = null, token: String?) {
         val clean = token?.trim()?.takeIf { it.isNotEmpty() } ?: return
         try {
-            Identity.getAuthorizationClient(context)
+            Identity.getAuthorizationClient(resolveContext(context))
                 .clearToken(ClearTokenRequest.builder().setToken(clean).build())
                 .await()
         } catch (e: CancellationException) {
@@ -183,12 +201,12 @@ class GoogleAuthManager @Inject constructor(
     }
 
     suspend fun requestDriveFilePicker(
-        context: Context,
+        context: Context? = null,
         preselectedFileId: String? = null,
         accountEmail: String? = null
     ): AuthorizationResult {
         val normalizedEmail = normalizeAccountEmail(accountEmail)
-        val client = Identity.getAuthorizationClient(context)
+        val client = Identity.getAuthorizationClient(resolveContext(context))
         return try {
             client.authorize(buildDrivePickerRequest(preselectedFileId, normalizedEmail)).await()
         } catch (e: CancellationException) {
@@ -208,9 +226,11 @@ class GoogleAuthManager @Inject constructor(
         result.tokenResponseParams?.getString(PARAM_PICKED_FILE_IDS)
     )
 
-    fun getAuthorizationResultFromIntent(context: Context, intent: Intent?): AuthorizationResult =
-        Identity.getAuthorizationClient(context)
-            .getAuthorizationResultFromIntent(intent)
+    fun getAuthorizationResultFromIntent(
+        context: Context? = null,
+        intent: Intent?
+    ): AuthorizationResult = Identity.getAuthorizationClient(resolveContext(context))
+        .getAuthorizationResultFromIntent(intent)
 
     /**
      * Inspecciona el resultado cuando `resultCode != Activity.RESULT_OK` para diferenciar
@@ -218,14 +238,14 @@ class GoogleAuthManager @Inject constructor(
      * (p. ej. `DEVELOPER_ERROR` / SHA-1, `NETWORK_ERROR`, `INTERNAL_ERROR`, etc.).
      */
     fun diagnoseNonOkResolution(
-        context: Context,
+        context: Context? = null,
         resultCode: Int,
         data: Intent?,
         isDrivePicker: Boolean = false
     ): AuthResolutionDiagnostic {
         val extractedFailure = if (data?.extras?.isEmpty == false) {
             try {
-                getAuthorizationResultFromIntent(context, data)
+                getAuthorizationResultFromIntent(resolveContext(context), data)
                 null
             } catch (e: Exception) {
                 e
@@ -480,13 +500,10 @@ class GoogleAuthManager @Inject constructor(
 
         private fun sanitizeDiagnosticDetail(raw: String?): String? {
             val clean = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-            if (
-                clean.contains("http://", ignoreCase = true) ||
+            val hasSensitiveContent = clean.contains("http://", ignoreCase = true) ||
                 clean.contains("https://", ignoreCase = true) ||
-                clean.contains("bearer ", ignoreCase = true) ||
-                clean.contains('@') ||
-                clean.length > 140
-            ) {
+                clean.contains("bearer ", ignoreCase = true)
+            if (hasSensitiveContent || clean.contains('@') || clean.length > 140) {
                 return null
             }
             return clean

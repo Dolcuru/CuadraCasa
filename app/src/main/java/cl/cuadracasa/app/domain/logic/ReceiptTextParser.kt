@@ -45,30 +45,31 @@ object ReceiptTextParser {
 
     private val CHILE_LOCALE: Locale = Locale.forLanguageTag("es-CL")
     private val MULTI_SPACE_REGEX = Regex("\\s+")
-    private val RUT_REGEX = Regex("\\b\\d{1,2}[.,]\\d{3}[.,]\\d{3}-[\\dkK]\\b")
-    private val CARD_MASK_REGEX = Regex("\\*{2,}\\d{2,4}")
-    private val TIME_REGEX = Regex("\\b\\d{1,2}:\\d{2}(?::\\d{2})?\\b")
+    private val RUT_REGEX = Regex("""\b\d{1,2}[.,]\d{3}[.,]\d{3}-[\dkK]\b""")
+    private val CARD_MASK_REGEX = Regex("""\*{2,}\d{2,4}""")
+    private val TIME_REGEX = Regex("""\b\d{1,2}:\d{2}(?::\d{2})?\b""")
     private val DATE_SLASH_DMY_REGEX =
-        Regex("\\b(\\d{1,2})[/\\-.](\\d{1,2})[/\\-.](\\d{2,4})\\b")
+        Regex("""\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})\b""")
     private val DATE_ISO_REGEX =
-        Regex("\\b(20\\d{2})[/\\-.](\\d{1,2})[/\\-.](\\d{1,2})\\b")
+        Regex("""\b(20\d{2})[/\-.](\d{1,2})[/\-.](\d{1,2})\b""")
     private val DATE_SPANISH_TEXT_REGEX = Regex(
-        "\\b(\\d{1,2})\\s+(?:de\\s+)?([a-záéíóúñ]{3,10})\\s+(?:de\\s+)?(20\\d{2})\\b",
+        """\b(\d{1,2})\s+(?:de\s+)?([a-záéíóúñ]{3,10})\s+(?:de\s+)?(20\d{2})\b""",
         RegexOption.IGNORE_CASE
     )
+    private const val ESCAPED_DOLLAR = """\$"""
     private val AMOUNT_TOKEN_REGEX = Regex(
-        "(?:(US\\\$|USD|U\\\$S|CLP|\\\$)\\s*)?(\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d{1,2})?|\\d{2,8}(?:[.,]\\d{1,2})?)",
+        """(?:(US$ESCAPED_DOLLAR|USD|U${ESCAPED_DOLLAR}S|CLP|$ESCAPED_DOLLAR)\s*)?(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d{2,8}(?:[.,]\d{1,2})?)""",
         RegexOption.IGNORE_CASE
     )
-    private val TOTAL_WORD_REGEX = Regex("\\bTOTAL\\b")
-    private val AMOUNT_WORD_REGEX = Regex("\\b(MONTO|IMPORTE)\\b")
+    private val TOTAL_WORD_REGEX = Regex("""\bTOTAL\b""")
+    private val AMOUNT_WORD_REGEX = Regex("""\b(MONTO|IMPORTE)\b""")
     private val NON_AMOUNT_CHAR_REGEX = Regex("[^0-9.,]")
-    private val THOUSANDS_DOT_REGEX = Regex("^\\d{1,3}(\\.\\d{3})+$")
-    private val THOUSANDS_COMMA_REGEX = Regex("^\\d{1,3}(,\\d{3})+$")
-    private val TRAILING_DECIMAL_REGEX = Regex("^(.*?)([.,])(\\d{1,2})$")
-    private val MERCHANT_DISALLOWED_CHARS_REGEX = Regex("[^\\p{L}\\p{N}\\s&'/.\\-]")
+    private val THOUSANDS_DOT_REGEX = Regex("""^\d{1,3}(\.\d{3})+$""")
+    private val THOUSANDS_COMMA_REGEX = Regex("""^\d{1,3}(,\d{3})+$""")
+    private val TRAILING_DECIMAL_REGEX = Regex("""^(.*?)([.,])(\d{1,2})$""")
+    private val MERCHANT_DISALLOWED_CHARS_REGEX = Regex("""[^\p{L}\p{N}\s&'/.\-]""")
     private val LEGAL_SUFFIX_REGEX = Regex(
-        "(?<!\\w)(?:S\\.A\\.|S\\s+A|SPA|LTDA\\.?|LIMITADA|E\\.I\\.R\\.L\\.?|SOCIEDAD\\s+ANONIMA)(?!\\w)",
+        """(?<!\w)(?:S\.A\.|S\s+A|SPA|LTDA\.?|LIMITADA|E\.I\.R\.L\.?|SOCIEDAD\s+ANONIMA)(?!\w)""",
         RegexOption.IGNORE_CASE
     )
     private val LETTERS_REGEX = Regex("[A-Za-zÁÉÍÓÚÑáéíóúñ]")
@@ -200,55 +201,23 @@ object ReceiptTextParser {
         rawResponse: String,
         availableCategories: List<String> = Constants.DEFAULT_CATEGORIES
     ): ParsedReceipt? {
-        val start = rawResponse.indexOf('{')
-        val end = rawResponse.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        val jsonText = rawResponse.substring(start, end + 1)
-
-        val root = runCatching { lenientJson.parseToJsonElement(jsonText) }
-            .getOrNull() as? JsonObject
-            ?: return null
-
+        val root = extractJsonObject(rawResponse) ?: return null
         val fieldsByLowerKey = root.entries.associate { (k, v) -> k.lowercase(Locale.ROOT) to v }
-        fun stringField(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
-            (fieldsByLowerKey[key] as? JsonPrimitive)
-                ?.takeIf { it !is JsonNull }
-                ?.content
-                ?.trim()
-                ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
-        }
-
-        val monedaRaw = stringField("moneda").orEmpty().uppercase(Locale.ROOT)
+        val monedaRaw = jsonStringField(fieldsByLowerKey, "moneda").orEmpty().uppercase(Locale.ROOT)
         val moneda = if (monedaRaw.contains("USD") || monedaRaw.contains("US$")) {
             Moneda.USD
         } else {
             Moneda.CLP
         }
+        val monto = parseJsonMonto(fieldsByLowerKey, moneda)
+            ?.takeIf { isPlausibleAmount(it, moneda) }
+            ?: return null
 
-        val montoElement = fieldsByLowerKey["monto"] ?: fieldsByLowerKey["total"] ?: return null
-        val montoPrim = montoElement as? JsonPrimitive
-        val monto = when {
-            montoPrim == null || montoPrim is JsonNull -> null
-
-            !montoPrim.isString -> {
-                val rawDouble = montoPrim.doubleOrNull
-                if (rawDouble != null && rawDouble.isFinite()) {
-                    if (moneda == Moneda.CLP) rawDouble.roundToLong().toDouble() else rawDouble
-                } else {
-                    null
-                }
-            }
-
-            else -> parseAmountValue(montoPrim.content, moneda)
-        } ?: return null
-        if (!isPlausibleAmount(monto, moneda)) return null
-
-        val rawMerchant = stringField("comercio", "descripcion", "tienda").orEmpty()
+        val rawMerchant = jsonStringField(fieldsByLowerKey, "comercio", "descripcion", "tienda")
+            .orEmpty()
         val descripcion = formatMerchantName(rawMerchant).ifBlank { FALLBACK_DESCRIPTION }
-
-        val fechaIso = stringField("fecha")?.let(::extractDateIso)
-
-        val rawCategory = stringField("categoria").orEmpty()
+        val fechaIso = jsonStringField(fieldsByLowerKey, "fecha")?.let(::extractDateIso)
+        val rawCategory = jsonStringField(fieldsByLowerKey, "categoria").orEmpty()
         val matchedCategory = availableCategories.firstOrNull {
             it.equals(rawCategory, ignoreCase = true)
         } ?: if (descripcion != FALLBACK_DESCRIPTION) {
@@ -269,6 +238,38 @@ object ReceiptTextParser {
             suggestedCategory = matchedCategory,
             engine = ReceiptEngine.GEMINI_NANO
         )
+    }
+
+    private fun extractJsonObject(rawResponse: String): JsonObject? {
+        val start = rawResponse.indexOf('{')
+        val end = rawResponse.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        val jsonText = rawResponse.substring(start, end + 1)
+        return runCatching { lenientJson.parseToJsonElement(jsonText) }.getOrNull() as? JsonObject
+    }
+
+    private fun jsonStringField(
+        fields: Map<String, kotlinx.serialization.json.JsonElement>,
+        vararg keys: String
+    ): String? = keys.firstNotNullOfOrNull { key ->
+        (fields[key] as? JsonPrimitive)
+            ?.takeIf { it !is JsonNull }
+            ?.content
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+    }
+
+    private fun parseJsonMonto(
+        fields: Map<String, kotlinx.serialization.json.JsonElement>,
+        moneda: Moneda
+    ): Double? {
+        val montoPrim = (fields["monto"] ?: fields["total"]) as? JsonPrimitive ?: return null
+        if (montoPrim is JsonNull) return null
+        if (!montoPrim.isString) {
+            val rawDouble = montoPrim.doubleOrNull?.takeIf { it.isFinite() } ?: return null
+            return if (moneda == Moneda.CLP) rawDouble.roundToLong().toDouble() else rawDouble
+        }
+        return parseAmountValue(montoPrim.content, moneda)
     }
 
     fun parseOcrText(
@@ -387,49 +388,9 @@ object ReceiptTextParser {
     )
 
     private fun extractTotalAmount(lines: List<String>): AmountCandidate? {
-        val candidates = mutableListOf<AmountCandidate>()
-
-        for (i in lines.indices) {
-            val normalized = normalizeUpper(lines[i])
-            val isExcluded = isExcludedAmountLine(normalized)
-            val totalPriority = totalKeywordPriority(normalized)
-
-            if (totalPriority > 0 && !isExcluded) {
-                val sameLine = extractAmountsFromLine(lines[i], allowBareSmall = false)
-                if (sameLine.isNotEmpty()) {
-                    val chosen = sameLine.last()
-                    candidates += AmountCandidate(
-                        amount = chosen.first,
-                        moneda = chosen.second,
-                        priority = totalPriority,
-                        lineIndex = i
-                    )
-                } else {
-                    // En boletas térmicas el monto suele quedar en la línea siguiente al texto TOTAL.
-                    for (offset in 1..2) {
-                        val nextIdx = i + offset
-                        if (nextIdx >= lines.size) break
-                        val nextNormalized = normalizeUpper(lines[nextIdx])
-                        if (isExcludedAmountLine(nextNormalized)) break
-                        val nextAmounts = extractAmountsFromLine(
-                            lines[nextIdx],
-                            allowBareSmall = false
-                        )
-                        if (nextAmounts.isNotEmpty()) {
-                            val chosen = nextAmounts.last()
-                            candidates += AmountCandidate(
-                                amount = chosen.first,
-                                moneda = chosen.second,
-                                priority = totalPriority - 5,
-                                lineIndex = nextIdx
-                            )
-                            break
-                        }
-                    }
-                }
-            }
+        val candidates = lines.indices.mapNotNull { i ->
+            extractTotalCandidateAt(lines, i)
         }
-
         if (candidates.isNotEmpty()) {
             val maxPriority = candidates.maxOf { it.priority }
             return candidates
@@ -440,12 +401,47 @@ object ReceiptTextParser {
                         .thenBy { it.amount }
                 )
         }
+        return extractFallbackAmount(lines)
+    }
 
-        // Fallback: mayor monto con símbolo de moneda explícito en líneas no excluidas.
+    private fun extractTotalCandidateAt(lines: List<String>, index: Int): AmountCandidate? {
+        val normalized = normalizeUpper(lines[index])
+        val totalPriority = totalKeywordPriority(normalized)
+        if (totalPriority <= 0 || isExcludedAmountLine(normalized)) return null
+
+        val sameLine = extractAmountsFromLine(lines[index], allowBareSmall = false)
+        if (sameLine.isNotEmpty()) {
+            val chosen = sameLine.last()
+            return AmountCandidate(
+                amount = chosen.first,
+                moneda = chosen.second,
+                priority = totalPriority,
+                lineIndex = index
+            )
+        }
+        // En boletas térmicas el monto suele quedar en la línea siguiente al texto TOTAL.
+        for (offset in 1..2) {
+            val nextIdx = index + offset
+            if (nextIdx >= lines.size) break
+            if (isExcludedAmountLine(normalizeUpper(lines[nextIdx]))) break
+            val nextAmounts = extractAmountsFromLine(lines[nextIdx], allowBareSmall = false)
+            if (nextAmounts.isNotEmpty()) {
+                val chosen = nextAmounts.last()
+                return AmountCandidate(
+                    amount = chosen.first,
+                    moneda = chosen.second,
+                    priority = totalPriority - 5,
+                    lineIndex = nextIdx
+                )
+            }
+        }
+        return null
+    }
+
+    private fun extractFallbackAmount(lines: List<String>): AmountCandidate? {
         var fallback: AmountCandidate? = null
         for (i in lines.indices) {
-            val normalized = normalizeUpper(lines[i])
-            if (isExcludedAmountLine(normalized)) continue
+            if (isExcludedAmountLine(normalizeUpper(lines[i]))) continue
             val marked = extractAmountsFromLine(lines[i], requireCurrencySymbol = true)
             for ((amount, moneda) in marked) {
                 if (fallback == null || amount > fallback.amount) {
@@ -497,30 +493,34 @@ object ReceiptTextParser {
             "U\$S" in lineNormalized ||
             "DOLAR" in lineNormalized
 
-        val results = mutableListOf<Pair<Double, Moneda>>()
-        for (match in AMOUNT_TOKEN_REGEX.findAll(scrubbed)) {
-            val currencyToken = match.groupValues[1].uppercase(Locale.ROOT)
-            val rawNumber = match.groupValues[2]
-            if (requireCurrencySymbol && currencyToken.isEmpty()) continue
+        return AMOUNT_TOKEN_REGEX.findAll(scrubbed).mapNotNull { match ->
+            parseMatchedAmountToken(
+                currencyToken = match.groupValues[1].uppercase(Locale.ROOT),
+                rawNumber = match.groupValues[2],
+                lineSuggestsUsd = lineSuggestsUsd,
+                requireCurrencySymbol = requireCurrencySymbol,
+                allowBareSmall = allowBareSmall
+            )
+        }.toList()
+    }
 
-            val moneda = if (currencyToken in setOf("US$", "USD", "U\$S") || lineSuggestsUsd) {
-                Moneda.USD
-            } else {
-                Moneda.CLP
-            }
-
-            val parsed = parseAmountValue(rawNumber, moneda) ?: continue
-            if (!isPlausibleAmount(parsed, moneda)) continue
-            if (moneda == Moneda.CLP &&
-                !allowBareSmall &&
-                currencyToken.isEmpty() &&
-                parsed < 50.0
-            ) {
-                continue
-            }
-            results += parsed to moneda
+    private fun parseMatchedAmountToken(
+        currencyToken: String,
+        rawNumber: String,
+        lineSuggestsUsd: Boolean,
+        requireCurrencySymbol: Boolean,
+        allowBareSmall: Boolean
+    ): Pair<Double, Moneda>? {
+        if (requireCurrencySymbol && currencyToken.isEmpty()) return null
+        val moneda = if (currencyToken in setOf("US$", "USD", "U\$S") || lineSuggestsUsd) {
+            Moneda.USD
+        } else {
+            Moneda.CLP
         }
-        return results
+        val parsed = parseAmountValue(rawNumber, moneda) ?: return null
+        val isBareSmallClp = moneda == Moneda.CLP && !allowBareSmall && currencyToken.isEmpty()
+        if (!isPlausibleAmount(parsed, moneda) || (isBareSmallClp && parsed < 50.0)) return null
+        return parsed to moneda
     }
 
     internal fun parseAmountValue(raw: String, moneda: Moneda): Double? {
@@ -529,43 +529,44 @@ object ReceiptTextParser {
             .trim('.', ',')
         if (clean.isBlank()) return null
 
+        val parsed = if (moneda == Moneda.USD) {
+            parseUsdAmountValue(clean)
+        } else {
+            parseClpAmountValue(clean)
+        }
+        return parsed?.takeIf { it.isFinite() }
+    }
+
+    private fun parseUsdAmountValue(clean: String): Double? {
         val hasDot = '.' in clean
         val hasComma = ',' in clean
-
-        if (moneda == Moneda.USD) {
-            val normalizedNumber = when {
-                hasDot && hasComma -> {
-                    if (clean.lastIndexOf('.') > clean.lastIndexOf(',')) {
-                        clean.replace(",", "")
-                    } else {
-                        clean.replace(".", "").replace(",", ".")
-                    }
-                }
-
-                hasComma -> {
-                    val afterComma = clean.substringAfterLast(',')
-                    if (!THOUSANDS_COMMA_REGEX.matches(clean) && afterComma.length in 1..2) {
-                        clean.replace(",", ".")
-                    } else {
-                        clean.replace(",", "")
-                    }
-                }
-
-                hasDot -> {
-                    if (THOUSANDS_DOT_REGEX.matches(clean)) {
-                        clean.replace(".", "")
-                    } else {
-                        clean
-                    }
-                }
-
-                else -> clean
+        val normalizedNumber = when {
+            hasDot && hasComma -> if (clean.lastIndexOf('.') > clean.lastIndexOf(',')) {
+                clean.replace(",", "")
+            } else {
+                clean.replace(".", "").replace(",", ".")
             }
-            return normalizedNumber.toDoubleOrNull()?.takeIf { it.isFinite() }
-        }
 
-        // CLP: distingue miles (15.990 / 15,990) vs decimales al final (15990.0 / 15.990,50)
-        val parsedClp = when {
+            hasComma -> {
+                val afterComma = clean.substringAfterLast(',')
+                if (!THOUSANDS_COMMA_REGEX.matches(clean) && afterComma.length in 1..2) {
+                    clean.replace(",", ".")
+                } else {
+                    clean.replace(",", "")
+                }
+            }
+
+            hasDot -> if (THOUSANDS_DOT_REGEX.matches(clean)) clean.replace(".", "") else clean
+
+            else -> clean
+        }
+        return normalizedNumber.toDoubleOrNull()
+    }
+
+    private fun parseClpAmountValue(clean: String): Double? {
+        val hasDot = '.' in clean
+        val hasComma = ',' in clean
+        return when {
             hasDot && hasComma -> {
                 val normalized = if (clean.lastIndexOf(',') > clean.lastIndexOf('.')) {
                     clean.replace(".", "").replace(",", ".")
@@ -575,45 +576,33 @@ object ReceiptTextParser {
                 normalized.toDoubleOrNull()?.roundToLong()?.toDouble()
             }
 
-            hasDot -> {
-                val trailingMatch = TRAILING_DECIMAL_REGEX.matchEntire(clean)
-                when {
-                    THOUSANDS_DOT_REGEX.matches(clean) ->
-                        clean.replace(".", "").toDoubleOrNull()
+            hasDot -> parseSingleSeparatorClp(clean, '.', THOUSANDS_DOT_REGEX)
 
-                    trailingMatch != null -> {
-                        val intDigits = trailingMatch.groupValues[1]
-                            .replace(".", "")
-                            .replace(",", "")
-                        val fracDigits = trailingMatch.groupValues[3]
-                        "$intDigits.$fracDigits".toDoubleOrNull()?.roundToLong()?.toDouble()
-                    }
-
-                    else -> clean.replace(".", "").toDoubleOrNull()
-                }
-            }
-
-            hasComma -> {
-                val trailingMatch = TRAILING_DECIMAL_REGEX.matchEntire(clean)
-                when {
-                    THOUSANDS_COMMA_REGEX.matches(clean) ->
-                        clean.replace(",", "").toDoubleOrNull()
-
-                    trailingMatch != null -> {
-                        val intDigits = trailingMatch.groupValues[1]
-                            .replace(".", "")
-                            .replace(",", "")
-                        val fracDigits = trailingMatch.groupValues[3]
-                        "$intDigits.$fracDigits".toDoubleOrNull()?.roundToLong()?.toDouble()
-                    }
-
-                    else -> clean.replace(",", "").toDoubleOrNull()
-                }
-            }
+            hasComma -> parseSingleSeparatorClp(clean, ',', THOUSANDS_COMMA_REGEX)
 
             else -> clean.toDoubleOrNull()
         }
-        return parsedClp?.takeIf { it.isFinite() }
+    }
+
+    private fun parseSingleSeparatorClp(
+        clean: String,
+        separator: Char,
+        thousandsRegex: Regex
+    ): Double? {
+        val trailingMatch = TRAILING_DECIMAL_REGEX.matchEntire(clean)
+        return when {
+            thousandsRegex.matches(
+                clean
+            ) -> clean.replace(separator.toString(), "").toDoubleOrNull()
+
+            trailingMatch != null -> {
+                val intDigits = trailingMatch.groupValues[1].replace(".", "").replace(",", "")
+                val fracDigits = trailingMatch.groupValues[3]
+                "$intDigits.$fracDigits".toDoubleOrNull()?.roundToLong()?.toDouble()
+            }
+
+            else -> clean.replace(separator.toString(), "").toDoubleOrNull()
+        }
     }
 
     private fun isPlausibleAmount(amount: Double, moneda: Moneda): Boolean {
@@ -625,30 +614,25 @@ object ReceiptTextParser {
         }
     }
 
-    private fun extractMerchantName(lines: List<String>): String {
-        val headerSlice = lines.take(10)
-        for (line in headerSlice) {
-            val normalized = normalizeUpper(line)
-            if (HEADER_NOISE_KEYWORDS.any { it in normalized }) continue
-            if (RUT_REGEX.containsMatchIn(line)) continue
-            if (DATE_SLASH_DMY_REGEX.containsMatchIn(line) ||
-                DATE_ISO_REGEX.containsMatchIn(line)
-            ) {
-                continue
-            }
-            if (totalKeywordPriority(normalized) > 0) continue
+    private fun extractMerchantName(lines: List<String>): String = lines
+        .take(10)
+        .asSequence()
+        .filter(::isCandidateMerchantLine)
+        .map(::formatMerchantName)
+        .firstOrNull { it.length >= 3 }
+        .orEmpty()
 
-            val letterCount = LETTERS_REGEX.findAll(line).count()
-            val digitCount = DIGITS_REGEX.findAll(line).count()
-            if (letterCount < 3) continue
-            if (digitCount > letterCount) continue
-
-            val formatted = formatMerchantName(line)
-            if (formatted.length >= 3) {
-                return formatted
-            }
-        }
-        return ""
+    private fun isCandidateMerchantLine(line: String): Boolean {
+        val normalized = normalizeUpper(line)
+        val hasNoise = HEADER_NOISE_KEYWORDS.any { it in normalized } ||
+            RUT_REGEX.containsMatchIn(line) ||
+            DATE_SLASH_DMY_REGEX.containsMatchIn(line) ||
+            DATE_ISO_REGEX.containsMatchIn(line) ||
+            totalKeywordPriority(normalized) > 0
+        if (hasNoise) return false
+        val letterCount = LETTERS_REGEX.findAll(line).count()
+        val digitCount = DIGITS_REGEX.findAll(line).count()
+        return letterCount >= 3 && digitCount <= letterCount
     }
 
     private fun formatMerchantName(raw: String): String {

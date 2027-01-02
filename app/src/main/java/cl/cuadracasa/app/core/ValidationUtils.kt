@@ -14,13 +14,14 @@ object ValidationUtils {
     // Dash al final de la clase de caracteres para evitar ambigüedad de -_ como rango.
     private val SPREADSHEET_URL_REGEX =
         Regex("https://docs\\.google\\.com/spreadsheets/d/([a-zA-Z0-9_-]+)")
+    private val SPREADSHEET_ID_REGEX = Regex("^[a-zA-Z0-9_-]+$")
 
     private val CHILE_LOCALE: Locale = Locale.forLanguageTag("es-CL")
     private val CLP_FORMATTER: ThreadLocal<NumberFormat> = ThreadLocal.withInitial {
         NumberFormat.getIntegerInstance(CHILE_LOCALE)
     }
-    private val THOUSANDS_COMMA_REGEX = Regex("^[+-]?[1-9]\\d{0,2}(,\\d{3})+$")
-    private val THOUSANDS_DOT_REGEX = Regex("^[+-]?[1-9]\\d{0,2}(\\.\\d{3})+$")
+    private val THOUSANDS_COMMA_REGEX = Regex("""^[+-]?[1-9]\d{0,2}(,\d{3})+$""")
+    private val THOUSANDS_DOT_REGEX = Regex("""^[+-]?[1-9]\d{0,2}(\.\d{3})+$""")
     private val COMBINING_MARKS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
 
     /** Verifica si [email] tiene un formato de correo electrónico válido. */
@@ -32,6 +33,10 @@ object ValidationUtils {
      */
     fun extractSpreadsheetId(url: String): String? =
         SPREADSHEET_URL_REGEX.find(url.trim())?.groupValues?.getOrNull(1)
+
+    /** Verifica si [spreadsheetId] tiene formato válido de identificador de Google Sheets. */
+    fun isValidSpreadsheetId(spreadsheetId: String): Boolean =
+        SPREADSHEET_ID_REGEX.matches(spreadsheetId.trim())
 
     /** Construye la URL canónica de Google Sheets a partir de [spreadsheetId]. */
     fun canonicalSpreadsheetUrl(spreadsheetId: String): String =

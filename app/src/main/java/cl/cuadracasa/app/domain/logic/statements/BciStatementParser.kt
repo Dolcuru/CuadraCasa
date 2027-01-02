@@ -15,27 +15,27 @@ object BciStatementParser : BankStatementParser {
     private const val BCI_CARD_BLOCK_PHONE = "800 201 090"
     private const val BCI_PO_BOX = "CASILLA 136-D"
 
-    private val DATE_START_REGEX = Regex("^(\\d{2}/\\d{2}/\\d{4})\\s+(.+)$")
+    private val DATE_START_REGEX = Regex("""^(\d{2}/\d{2}/\d{4})\s+(.+)$""")
     private val TAIL_WITH_DOC_REGEX = Regex(
-        "^(.+?)\\s+(\\d+)\\s+(\\d{1,3}(?:\\.\\d{3})*)\\s+(-?\\d{1,3}(?:\\.\\d{3})*)$"
+        """^(.+?)\s+(\d+)\s+(\d{1,3}(?:\.\d{3})*)\s+(-?\d{1,3}(?:\.\d{3})*)$"""
     )
     private val TAIL_WITHOUT_DOC_REGEX = Regex(
-        "^(.+?)\\s+(\\d{1,3}(?:\\.\\d{3})*)\\s+(-?\\d{1,3}(?:\\.\\d{3})*)$"
+        """^(.+?)\s+(\d{1,3}(?:\.\d{3})*)\s+(-?\d{1,3}(?:\.\d{3})*)$"""
     )
     private val RESUMEN_EQUATION_REGEX = Regex(
-        "(-?\\d{1,3}(?:\\.\\d{3})*)\\s*-\\s*(\\d{1,3}(?:\\.\\d{3})*)\\s*\\+\\s*" +
-            "(\\d{1,3}(?:\\.\\d{3})*)\\s*=\\s*(-?\\d{1,3}(?:\\.\\d{3})*)"
+        """(-?\d{1,3}(?:\.\d{3})*)\s*-\s*(\d{1,3}(?:\.\d{3})*)\s*\+\s*""" +
+            """(\d{1,3}(?:\.\d{3})*)\s*=\s*(-?\d{1,3}(?:\.\d{3})*)"""
     )
     private val HOLDER_REGEX = Regex(
-        "Sr\\(a\\)\\s+(.+?)\\s+N[°º]\\s*CUENTA",
+        """Sr\(a\)\s+(.+?)\s+N[°º]\s*CUENTA""",
         RegexOption.IGNORE_CASE
     )
     private val OFFICE_REGEX = Regex(
-        "^OFICINA:\\s*(.+)$",
+        """^OFICINA:\s*(.+)$""",
         RegexOption.IGNORE_CASE
     )
     private val PERIOD_LINE_REGEX = Regex(
-        "^\\d{2}-\\d{2}-\\d{4}\\s+al\\s+",
+        """^\d{2}-\d{2}-\d{4}\s+al\s+""",
         RegexOption.IGNORE_CASE
     )
 
@@ -48,31 +48,33 @@ object BciStatementParser : BankStatementParser {
         "INTERNET"
     )
 
+    private val ITAU_EXCLUSION_TOKENS = listOf("ITAU", "ITAÚ", "686 0888")
+    private val BCI_CARTOLA_TOKENS = listOf("BCI", "BCI.CL", BCI_PO_BOX, "LINEA DE SOBREGIRO")
+    private val CREDIT_CARD_TOKENS = listOf(
+        "ESTADO DE CUENTA NACIONAL",
+        "TARJETA DE CRÉDITO",
+        "TARJETA DE CREDITO"
+    )
+    private val BCI_TC_TOKENS = listOf(
+        BCI_CARD_BLOCK_PHONE,
+        "BANCO BCI",
+        "BANCO DE CREDITO E INVERSIONES",
+        "BANCO DE CRÉDITO E INVERSIONES",
+        "BCI.CL"
+    )
+
     override fun supports(fileName: String, text: String): Boolean {
         if (StatementCategorizer.isTextTableFileName(fileName)) return false
         val upperFile = fileName.uppercase(Locale.ROOT)
         val upper = text.uppercase(Locale.ROOT)
-        val mentionsItau = "ITAU" in upper || "ITAÚ" in upper || "686 0888" in upper
-        if (mentionsItau) return false
+        if (ITAU_EXCLUSION_TOKENS.any { it in upper }) return false
 
-        val looksLikeBciCartola = "CARTOLA DE CUENTA CORRIENTE" in upper && (
-            "BCI" in upper ||
-                "BCI.CL" in upper ||
-                BCI_PO_BOX in upper ||
-                "LINEA DE SOBREGIRO" in upper ||
-                "BCI" in upperFile
-            )
+        val looksLikeBciCartola = "CARTOLA DE CUENTA CORRIENTE" in upper &&
+            (BCI_CARTOLA_TOKENS.any { it in upper } || "BCI" in upperFile)
         if (looksLikeBciCartola) return true
 
-        val looksLikeCreditCard = "ESTADO DE CUENTA NACIONAL" in upper ||
-            "TARJETA DE CRÉDITO" in upper ||
-            "TARJETA DE CREDITO" in upper
-        val hasBciTcFingerprint = BCI_CARD_BLOCK_PHONE in upper ||
-            "BANCO BCI" in upper ||
-            "BANCO DE CREDITO E INVERSIONES" in upper ||
-            "BANCO DE CRÉDITO E INVERSIONES" in upper ||
-            "BCI.CL" in upper ||
-            "BCI" in upperFile
+        val looksLikeCreditCard = CREDIT_CARD_TOKENS.any { it in upper }
+        val hasBciTcFingerprint = BCI_TC_TOKENS.any { it in upper } || "BCI" in upperFile
         return looksLikeCreditCard && hasBciTcFingerprint
     }
 
@@ -222,12 +224,9 @@ object BciStatementParser : BankStatementParser {
                 while (j < lines.size) {
                     val next = lines[j]
                     val nextUpper = next.uppercase(Locale.ROOT)
-                    if (
-                        next.isBlank() ||
-                        DATE_START_REGEX.matches(next) ||
-                        isSectionEndLine(nextUpper) ||
+                    val isBoundary = isSectionEndLine(nextUpper) ||
                         isRepeatedHeaderOrFooter(next, nextUpper)
-                    ) {
+                    if (next.isBlank() || DATE_START_REGEX.matches(next) || isBoundary) {
                         break
                     }
                     builder.append(' ').append(next)

@@ -1,9 +1,8 @@
 package cl.cuadracasa.app.ui.onboarding
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.room.withTransaction
+import cl.cuadracasa.app.BuildConfig
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.NetworkChecker
 import cl.cuadracasa.app.core.ValidationUtils
@@ -14,37 +13,19 @@ import cl.cuadracasa.app.data.auth.AuthScopeMode
 import cl.cuadracasa.app.data.auth.GoogleAuthManager
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.auth.SilentAuthResult
-import cl.cuadracasa.app.data.auth.TokenRepository
 import cl.cuadracasa.app.data.auth.UserInfoResult
-import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
-import cl.cuadracasa.app.data.local.CsvExportRepository
+import cl.cuadracasa.app.data.local.BenchmarkSeedConfig
 import cl.cuadracasa.app.data.local.PreferencesRepository
-import cl.cuadracasa.app.data.local.SharedPurchaseImageRepository
-import cl.cuadracasa.app.data.local.SharedPurchaseTextRepository
-import cl.cuadracasa.app.data.local.StatementFileReader
-import cl.cuadracasa.app.data.local.SyncStatus
-import cl.cuadracasa.app.data.local.SyncStatusRepository
-import cl.cuadracasa.app.data.local.db.BankSuggestionDao
-import cl.cuadracasa.app.data.local.db.BillSplitDao
-import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
-import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
-import cl.cuadracasa.app.data.local.db.RecurringExpenseDao
-import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.HouseholdFullException
 import cl.cuadracasa.app.data.remote.MissingEmailException
 import cl.cuadracasa.app.data.remote.SheetAccessDeniedException
-import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
-import cl.cuadracasa.app.data.sync.SyncScheduler
 import cl.cuadracasa.app.domain.model.AppNavTab
 import cl.cuadracasa.app.ui.common.formatUserFacingError
 import cl.cuadracasa.app.ui.common.launchWithReauthRetry
-import cl.cuadracasa.app.ui.navigation.TopBarStateRepository
-import cl.cuadracasa.app.widget.CuadraCasaWidgetUpdater
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -54,7 +35,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -102,30 +82,12 @@ data class DrivePickerResult(val requestId: Long, val spreadsheetId: String)
 
 @HiltViewModel
 class AuthOnboardingViewModel @Inject constructor(
-    @param:ApplicationContext private val appContext: Context,
-    private val googleAuthManager: GoogleAuthManager,
-    private val tokenRepository: TokenRepository,
+    private val sessionCoordinator: OnboardingSessionCoordinator,
     private val preferencesRepository: PreferencesRepository,
     private val householdConfigRepository: HouseholdConfigRepository,
-    private val sheetsRepository: SheetsRepository,
-    private val database: CuadraCasaDatabase,
-    private val pendingMovimientoDao: PendingMovimientoDao,
-    private val bankSuggestionDao: BankSuggestionDao,
-    private val recurringExpenseDao: RecurringExpenseDao,
-    private val billSplitDao: BillSplitDao,
-    private val sharedPurchaseTextRepository: SharedPurchaseTextRepository,
-    private val sharedPurchaseImageRepository: SharedPurchaseImageRepository,
-    private val crossTabNavigationRepository: CrossTabNavigationRepository,
-    private val syncScheduler: SyncScheduler,
-    private val syncStatusRepository: SyncStatusRepository,
     private val networkChecker: NetworkChecker,
-    private val topBarStateRepository: TopBarStateRepository,
     private val analyticsTracker: AnalyticsTracker,
-    private val reauthCoordinator: ReauthCoordinator,
-    private val widgetUpdater: CuadraCasaWidgetUpdater,
-    private val csvExportRepository: CsvExportRepository,
-    private val receiptImageAnalyzer: ReceiptImageAnalyzer,
-    private val statementFileReader: StatementFileReader
+    private val reauthCoordinator: ReauthCoordinator
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AuthOnboardingUiState())
@@ -145,12 +107,13 @@ class AuthOnboardingViewModel @Inject constructor(
     private var consecutiveUserInfo403Count = 0
     private var hasAttemptedSilentRestore = false
     private var silentRestoreJob: Job? = null
+    private var carouselCompletedPendingOptIn = false
 
     var activeAuthScopeMode: AuthScopeMode = AuthScopeMode.BASIC_SIGN_IN
         private set
 
     val currentAccessToken: String?
-        get() = tokenRepository.accessToken
+        get() = sessionCoordinator.currentAccessToken
 
     init {
         viewModelScope.launch {
@@ -158,8 +121,8 @@ class AuthOnboardingViewModel @Inject constructor(
                 preferencesRepository.spreadsheetIdFlow,
                 preferencesRepository.userEmailFlow,
                 preferencesRepository.userNameFlow,
-                tokenRepository.isAuthorized,
-                tokenRepository.hasDriveAccess
+                sessionCoordinator.isAuthorizedFlow,
+                sessionCoordinator.hasDriveAccessFlow
             ) { spreadsheetId, email, name, isAuthorized, hasDriveAccess ->
                 AuthPrefsSnapshot(
                     spreadsheetId = spreadsheetId,
@@ -212,11 +175,7 @@ class AuthOnboardingViewModel @Inject constructor(
     }
 
     private suspend fun restorePersistedSessionSilently(accountEmail: String) {
-        val outcome = googleAuthManager.requestSilentAuthorization(
-            context = appContext,
-            mode = AuthScopeMode.DRIVE_FILE,
-            accountEmail = accountEmail
-        )
+        val outcome = sessionCoordinator.requestSilentDriveAuthorization(accountEmail)
         when (val decision = resolveSilentRestoreOutcome(outcome, networkChecker.isOnline())) {
             is SilentRestoreDecision.Authorized -> {
                 handleAuthorizationSuccess(decision.result, AuthScopeMode.DRIVE_FILE)
@@ -262,7 +221,7 @@ class AuthOnboardingViewModel @Inject constructor(
         result: AuthorizationResult,
         mode: AuthScopeMode = AuthScopeMode.DRIVE_FILE
     ) {
-        val missing = googleAuthManager.findMissingScopes(result.grantedScopes, mode)
+        val missing = sessionCoordinator.findMissingScopes(result.grantedScopes, mode)
         if (missing.isNotEmpty()) {
             _uiState.update {
                 it.copy(
@@ -282,24 +241,20 @@ class AuthOnboardingViewModel @Inject constructor(
             return
         }
 
-        val hadDriveAccessBefore = tokenRepository.hasDriveAccess.value
         val isOnboardingNewUser = _uiState.value.spreadsheetId.isNullOrBlank()
-        val grantedDrive = mode == AuthScopeMode.DRIVE_FILE ||
-            googleAuthManager.hasDriveFileScope(result.grantedScopes)
-        tokenRepository.setAccessToken(token, hasDriveAccess = grantedDrive)
-        if (grantedDrive && !hadDriveAccessBefore && isOnboardingNewUser) {
+        val grant = sessionCoordinator.applyAccessToken(
+            token = token,
+            grantedScopes = result.grantedScopes,
+            mode = mode
+        )
+        if (grant.newlyGrantedDrive && isOnboardingNewUser) {
             analyticsTracker.logGoogleOauthCompleted()
         }
         _uiState.update { it.copy(missingScopes = emptyList(), errorMessage = null) }
 
         viewModelScope.launch {
-            if (grantedDrive) {
-                val currentSyncStatus = syncStatusRepository.syncStatus.first()
-                if (pendingMovimientoDao.countPending() > 0 ||
-                    currentSyncStatus != SyncStatus.INACTIVO
-                ) {
-                    syncScheduler.enqueueSync()
-                }
+            if (grant.grantedDrive) {
+                sessionCoordinator.enqueueSyncIfPendingOrActive()
             }
             if (mode == AuthScopeMode.BASIC_SIGN_IN || _uiState.value.userEmail.isBlank()) {
                 fetchUserProfile(token)
@@ -336,18 +291,24 @@ class AuthOnboardingViewModel @Inject constructor(
 
     fun applyDrivePickerToken(accessToken: String?, grantedScopes: List<String> = emptyList()) {
         val clean = accessToken?.takeIf { it.isNotBlank() } ?: return
-        val hasDriveScope = googleAuthManager.hasDriveFileScope(grantedScopes)
-        val hadDriveAccessBefore = tokenRepository.hasDriveAccess.value
         val isOnboardingNewUser = _uiState.value.spreadsheetId.isNullOrBlank()
-        tokenRepository.setAccessToken(clean, hasDriveAccess = hasDriveScope)
-        if (hasDriveScope && !hadDriveAccessBefore && isOnboardingNewUser) {
+        val grant = sessionCoordinator.applyAccessToken(
+            token = clean,
+            grantedScopes = grantedScopes
+        )
+        if (grant.newlyGrantedDrive && isOnboardingNewUser) {
             analyticsTracker.logGoogleOauthCompleted()
         }
         _uiState.update { it.copy(errorMessage = null) }
     }
 
     fun onOnboardingCarouselCompleted() {
-        analyticsTracker.logOnboardingCarouselCompleted()
+        if (_uiState.value.analyticsEnabled) {
+            carouselCompletedPendingOptIn = false
+            analyticsTracker.logOnboardingCarouselCompleted()
+        } else {
+            carouselCompletedPendingOptIn = true
+        }
     }
 
     fun onDemoModeStarted() {
@@ -360,6 +321,10 @@ class AuthOnboardingViewModel @Inject constructor(
 
     fun onAnalyticsEnabledChanged(enabled: Boolean) {
         analyticsTracker.setCollectionEnabled(enabled)
+        if (enabled && carouselCompletedPendingOptIn) {
+            carouselCompletedPendingOptIn = false
+            analyticsTracker.logOnboardingCarouselCompleted()
+        }
         viewModelScope.launch {
             preferencesRepository.saveAnalyticsEnabled(enabled)
         }
@@ -392,7 +357,7 @@ class AuthOnboardingViewModel @Inject constructor(
     }
 
     fun retryFetchUserInfo() {
-        val token = tokenRepository.accessToken ?: return
+        val token = sessionCoordinator.currentAccessToken ?: return
         viewModelScope.launch {
             fetchUserProfile(token)
         }
@@ -400,7 +365,7 @@ class AuthOnboardingViewModel @Inject constructor(
 
     private suspend fun fetchUserProfile(accessToken: String) {
         _uiState.update { it.copy(isLoading = true) }
-        val result = googleAuthManager.fetchUserInfo(accessToken)
+        val result = sessionCoordinator.fetchUserInfo(accessToken)
         val outcome = resolveUserInfoOutcome(consecutiveUserInfo403Count, result)
         consecutiveUserInfo403Count = outcome.nextConsecutive403Count
         if (result is UserInfoResult.Success) {
@@ -690,19 +655,13 @@ class AuthOnboardingViewModel @Inject constructor(
         silentRestoreJob?.cancel()
         silentRestoreJob = null
         hasAttemptedSilentRestore = true
-        val previousToken = tokenRepository.accessToken
-        tokenRepository.clearToken()
-        syncScheduler.cancelSync()
-        topBarStateRepository.clear()
-        sheetsRepository.notifyDataSourceChanged()
-        sharedPurchaseTextRepository.clear()
-        sharedPurchaseImageRepository.clear()
-        crossTabNavigationRepository.clear()
+        val previousToken = sessionCoordinator.beginLocalSessionReset()
         authQueue.clear()
         clearDrivePickerRequest()
         _drivePickerResult.value = null
         activeAuthScopeMode = AuthScopeMode.BASIC_SIGN_IN
         consecutiveUserInfo403Count = 0
+        carouselCompletedPendingOptIn = false
         _uiState.update { state ->
             state.copy(
                 isLoading = false,
@@ -724,27 +683,40 @@ class AuthOnboardingViewModel @Inject constructor(
             )
         }
         viewModelScope.launch {
-            googleAuthManager.clearCachedToken(appContext, previousToken)
-            database.withTransaction {
-                pendingMovimientoDao.deleteAll()
-                bankSuggestionDao.deleteAll()
-                billSplitDao.deleteAll()
-                if (clearAllPreferences) {
-                    recurringExpenseDao.deleteAll()
-                }
-            }
-            if (clearAllPreferences) {
-                preferencesRepository.clearAll()
-            } else {
-                preferencesRepository.clearSession()
-            }
-            widgetUpdater.clearSnapshot()
-            csvExportRepository.clearExportsCache()
-            receiptImageAnalyzer.clearReceiptsCache()
-            statementFileReader.clearStatementsCache()
-            syncStatusRepository.setSyncStatus(SyncStatus.INACTIVO)
+            sessionCoordinator.finishLocalSessionReset(
+                previousToken = previousToken,
+                clearAllPreferences = clearAllPreferences
+            )
             _events.trySend(OnboardingEvent.NavigateToLogin)
             _events.trySend(OnboardingEvent.ShowSnackbar(snackbarMessage))
+        }
+    }
+
+    internal fun enableBenchmarkOfflineSession() {
+        if (!BuildConfig.ALLOW_BENCHMARK_SEED) return
+        silentRestoreJob?.cancel()
+        silentRestoreJob = null
+        hasAttemptedSilentRestore = true
+        viewModelScope.launch {
+            val config = BenchmarkSeedConfig(
+                spreadsheetId = BENCHMARK_SPREADSHEET_ID,
+                householdName = BENCHMARK_HOUSEHOLD_NAME,
+                userEmail = BENCHMARK_USER_EMAIL,
+                partnerEmail = BENCHMARK_PARTNER_EMAIL,
+                userName = BENCHMARK_USER_NAME
+            )
+            sessionCoordinator.seedBenchmarkOfflineData(config)
+            _uiState.update { state ->
+                state.copy(
+                    spreadsheetId = config.spreadsheetId,
+                    userEmail = config.userEmail,
+                    userName = config.userName,
+                    isPreferencesLoaded = true,
+                    isRestoringSession = false,
+                    allowOfflineMainEntry = true,
+                    errorMessage = null
+                )
+            }
         }
     }
 
@@ -752,74 +724,84 @@ class AuthOnboardingViewModel @Inject constructor(
         internal fun resolveSilentRestoreOutcome(
             outcome: SilentAuthResult,
             isOnline: Boolean
-        ): SilentRestoreDecision = when (outcome) {
-            is SilentAuthResult.Authorized -> SilentRestoreDecision.Authorized(outcome.result)
-
-            SilentAuthResult.ResolutionRequired -> SilentRestoreDecision.RequireInteractiveSignIn
-
-            is SilentAuthResult.TransientError -> if (
-                !isOnline || GoogleAuthManager.isTransientNetworkOrServiceError(outcome.error)
-            ) {
-                SilentRestoreDecision.EnterOfflineMain
-            } else {
-                SilentRestoreDecision.RequireInteractiveSignIn
-            }
-        }
+        ): SilentRestoreDecision = computeSilentRestoreDecision(outcome, isOnline)
 
         internal fun resolveUserInfoOutcome(
             consecutive403Count: Int,
             result: UserInfoResult
-        ): UserInfoOutcome = when (result) {
-            is UserInfoResult.Success -> UserInfoOutcome(
-                nextConsecutive403Count = 0,
-                needsManualName = false,
-                openManualEmailDialog = false,
-                manualEmailDialogMessage = null,
+        ): UserInfoOutcome = computeUserInfoOutcome(consecutive403Count, result)
+    }
+}
+
+private fun computeSilentRestoreDecision(
+    outcome: SilentAuthResult,
+    isOnline: Boolean
+): SilentRestoreDecision = when (outcome) {
+    is SilentAuthResult.Authorized -> SilentRestoreDecision.Authorized(outcome.result)
+
+    SilentAuthResult.ResolutionRequired -> SilentRestoreDecision.RequireInteractiveSignIn
+
+    is SilentAuthResult.TransientError -> if (
+        !isOnline || GoogleAuthManager.isTransientNetworkOrServiceError(outcome.error)
+    ) {
+        SilentRestoreDecision.EnterOfflineMain
+    } else {
+        SilentRestoreDecision.RequireInteractiveSignIn
+    }
+}
+
+private fun computeUserInfoOutcome(
+    consecutive403Count: Int,
+    result: UserInfoResult
+): UserInfoOutcome = when (result) {
+    is UserInfoResult.Success -> UserInfoOutcome(
+        nextConsecutive403Count = 0,
+        needsManualName = false,
+        openManualEmailDialog = false,
+        manualEmailDialogMessage = null,
+        snackbarMessage = null
+    )
+
+    is UserInfoResult.HttpError -> if (result.statusCode == 403) {
+        val nextCount = consecutive403Count + 1
+        if (nextCount >= 2) {
+            UserInfoOutcome(
+                nextConsecutive403Count = nextCount,
+                needsManualName = true,
+                openManualEmailDialog = true,
+                manualEmailDialogMessage =
+                    AuthOnboardingUiState.USERINFO_403_MANUAL_EMAIL_MESSAGE,
                 snackbarMessage = null
             )
-
-            is UserInfoResult.HttpError -> if (result.statusCode == 403) {
-                val nextCount = consecutive403Count + 1
-                if (nextCount >= 2) {
-                    UserInfoOutcome(
-                        nextConsecutive403Count = nextCount,
-                        needsManualName = true,
-                        openManualEmailDialog = true,
-                        manualEmailDialogMessage =
-                            AuthOnboardingUiState.USERINFO_403_MANUAL_EMAIL_MESSAGE,
-                        snackbarMessage = null
-                    )
-                } else {
-                    UserInfoOutcome(
-                        nextConsecutive403Count = nextCount,
-                        needsManualName = true,
-                        openManualEmailDialog = false,
-                        manualEmailDialogMessage = null,
-                        snackbarMessage = "No pudimos obtener tu perfil de Google (403). " +
-                            "Puedes ingresar tu nombre o reintentar."
-                    )
-                }
-            } else {
-                UserInfoOutcome(
-                    nextConsecutive403Count = 0,
-                    needsManualName = true,
-                    openManualEmailDialog = false,
-                    manualEmailDialogMessage = null,
-                    snackbarMessage = "No pudimos consultar tu perfil (${result.statusCode}). " +
-                        "Puedes continuar ingresando tu nombre."
-                )
-            }
-
-            is UserInfoResult.NetworkError -> UserInfoOutcome(
-                nextConsecutive403Count = 0,
+        } else {
+            UserInfoOutcome(
+                nextConsecutive403Count = nextCount,
                 needsManualName = true,
                 openManualEmailDialog = false,
                 manualEmailDialogMessage = null,
-                snackbarMessage = "Error de red al consultar tu perfil. " +
-                    "Puedes continuar ingresando tu nombre."
+                snackbarMessage = "No pudimos obtener tu perfil de Google (403). " +
+                    "Puedes ingresar tu nombre o reintentar."
             )
         }
+    } else {
+        UserInfoOutcome(
+            nextConsecutive403Count = 0,
+            needsManualName = true,
+            openManualEmailDialog = false,
+            manualEmailDialogMessage = null,
+            snackbarMessage = "No pudimos consultar tu perfil (${result.statusCode}). " +
+                "Puedes continuar ingresando tu nombre."
+        )
     }
+
+    is UserInfoResult.NetworkError -> UserInfoOutcome(
+        nextConsecutive403Count = 0,
+        needsManualName = true,
+        openManualEmailDialog = false,
+        manualEmailDialogMessage = null,
+        snackbarMessage = "Error de red al consultar tu perfil. " +
+            "Puedes continuar ingresando tu nombre."
+    )
 }
 
 internal sealed interface SilentRestoreDecision {
@@ -887,3 +869,9 @@ internal class AuthResolutionQueue {
         snapshot.forEach { it.callback(false) }
     }
 }
+
+private const val BENCHMARK_SPREADSHEET_ID = "benchmark_cuadracasa_profile_sheet"
+private const val BENCHMARK_HOUSEHOLD_NAME = "Casa Benchmark"
+private const val BENCHMARK_USER_EMAIL = "sofia.demo@cuadracasa.cl"
+private const val BENCHMARK_PARTNER_EMAIL = "diego.demo@cuadracasa.cl"
+private const val BENCHMARK_USER_NAME = "Sofía"

@@ -85,7 +85,8 @@ object MovimientosCsvExporter {
             cleaned
         }
         return if (safe.contains(',') || safe.contains('"')) {
-            "\"${safe.replace("\"", "\"\"")}\""
+            val escaped = safe.replace("\"", "\"\"")
+            '"' + escaped + '"'
         } else {
             safe
         }

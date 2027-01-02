@@ -259,92 +259,132 @@ object BillSplitCalculator {
             ?: householdEmails.firstOrNull().orEmpty()
 
         return when (scope) {
-            BillSplitPrefillScope.MY_SHARE -> {
-                val myShare = calculation.shares.firstOrNull {
-                    it.participant.householdEmail.equals(cleanUserEmail, ignoreCase = true)
-                } ?: calculation.shares.firstOrNull { it.participant.id == draft.payerId }
-                    ?: calculation.shares.firstOrNull()
-                    ?: return null
-                if (myShare.totalClp <= 0L) return null
-                BillSplitExpensePrefill(
-                    descripcion = description,
-                    fechaIso = draft.fechaIso,
-                    montoClp = myShare.totalClp,
-                    pagadoPorEmail = cleanUserEmail.ifBlank { payerHouseholdEmail },
-                    modoReparto = ModoReparto.PERSONAL
-                )
-            }
+            BillSplitPrefillScope.MY_SHARE -> buildMySharePrefill(
+                draft = draft,
+                calculation = calculation,
+                description = description,
+                cleanUserEmail = cleanUserEmail,
+                payerHouseholdEmail = payerHouseholdEmail
+            )
 
-            BillSplitPrefillScope.HOUSEHOLD_SHARE -> {
-                val matchedShares = LinkedHashMap<String, Long>()
-                for (email in householdEmails) {
-                    val shareSum = calculation.shares
-                        .filter { it.participant.householdEmail.equals(email, ignoreCase = true) }
-                        .sumOf { it.totalClp }
-                    matchedShares[email] = shareSum
-                }
-                val householdTotal = matchedShares.values.sum()
-                if (householdTotal <= 0L) return null
-
-                val activeParticipating = matchedShares.filterValues { it > 0L }
-                if (activeParticipating.size == 1) {
-                    val onlyEmail = activeParticipating.keys.first()
-                    if (onlyEmail.equals(payerHouseholdEmail, ignoreCase = true)) {
-                        return BillSplitExpensePrefill(
-                            descripcion = description,
-                            fechaIso = draft.fechaIso,
-                            montoClp = householdTotal,
-                            pagadoPorEmail = onlyEmail,
-                            modoReparto = ModoReparto.PERSONAL
-                        )
-                    }
-                    val percentages = householdEmails.associateWith { email ->
-                        if (email.equals(onlyEmail, ignoreCase = true)) 100.0 else 0.0
-                    }
-                    return BillSplitExpensePrefill(
-                        descripcion = description,
-                        fechaIso = draft.fechaIso,
-                        montoClp = householdTotal,
-                        pagadoPorEmail = payerHouseholdEmail,
-                        modoReparto = ModoReparto.PORCENTAJE,
-                        porcentajesPorEmail = percentages
-                    )
-                }
-
-                val allHouseholdEqual = householdEmails.isNotEmpty() &&
-                    activeParticipating.size == householdEmails.size &&
-                    (
-                        matchedShares.values.max() - matchedShares.values.min() <= 1L
-                        )
-
-                if (allHouseholdEqual) {
-                    return BillSplitExpensePrefill(
-                        descripcion = description,
-                        fechaIso = draft.fechaIso,
-                        montoClp = householdTotal,
-                        pagadoPorEmail = payerHouseholdEmail,
-                        modoReparto = ModoReparto.IGUALES
-                    )
-                }
-
-                val centis = distributeAmount(
-                    total = 10_000L,
-                    weights = householdEmails.map { matchedShares[it] ?: 0L }
-                )
-                val percentages = LinkedHashMap<String, Double>(householdEmails.size)
-                householdEmails.forEachIndexed { idx, email ->
-                    percentages[email] = centis[idx] / 100.0
-                }
-                BillSplitExpensePrefill(
-                    descripcion = description,
-                    fechaIso = draft.fechaIso,
-                    montoClp = householdTotal,
-                    pagadoPorEmail = payerHouseholdEmail,
-                    modoReparto = ModoReparto.PORCENTAJE,
-                    porcentajesPorEmail = percentages
-                )
-            }
+            BillSplitPrefillScope.HOUSEHOLD_SHARE -> buildHouseholdSharePrefill(
+                draft = draft,
+                calculation = calculation,
+                description = description,
+                householdEmails = householdEmails,
+                payerHouseholdEmail = payerHouseholdEmail
+            )
         }
+    }
+
+    private fun buildMySharePrefill(
+        draft: BillSplitDraft,
+        calculation: BillSplitCalculation,
+        description: String,
+        cleanUserEmail: String,
+        payerHouseholdEmail: String
+    ): BillSplitExpensePrefill? {
+        val myShare = calculation.shares.firstOrNull {
+            it.participant.householdEmail.equals(cleanUserEmail, ignoreCase = true)
+        } ?: calculation.shares.firstOrNull { it.participant.id == draft.payerId }
+            ?: calculation.shares.firstOrNull()
+            ?: return null
+        if (myShare.totalClp <= 0L) return null
+        return BillSplitExpensePrefill(
+            descripcion = description,
+            fechaIso = draft.fechaIso,
+            montoClp = myShare.totalClp,
+            pagadoPorEmail = cleanUserEmail.ifBlank { payerHouseholdEmail },
+            modoReparto = ModoReparto.PERSONAL
+        )
+    }
+
+    private fun buildHouseholdSharePrefill(
+        draft: BillSplitDraft,
+        calculation: BillSplitCalculation,
+        description: String,
+        householdEmails: List<String>,
+        payerHouseholdEmail: String
+    ): BillSplitExpensePrefill? {
+        val matchedShares = LinkedHashMap<String, Long>()
+        for (email in householdEmails) {
+            matchedShares[email] = calculation.shares
+                .filter { it.participant.householdEmail.equals(email, ignoreCase = true) }
+                .sumOf { it.totalClp }
+        }
+        val householdTotal = matchedShares.values.sum()
+        if (householdTotal <= 0L) return null
+
+        val activeParticipating = matchedShares.filterValues { it > 0L }
+        if (activeParticipating.size == 1) {
+            return buildSingleHouseholdMemberPrefill(
+                draft = draft,
+                householdEmails = householdEmails,
+                onlyEmail = activeParticipating.keys.first(),
+                payerHouseholdEmail = payerHouseholdEmail,
+                householdTotal = householdTotal
+            )
+        }
+
+        val allHouseholdEqual = householdEmails.isNotEmpty() &&
+            activeParticipating.size == householdEmails.size &&
+            (matchedShares.values.max() - matchedShares.values.min() <= 1L)
+        if (allHouseholdEqual) {
+            return BillSplitExpensePrefill(
+                descripcion = description,
+                fechaIso = draft.fechaIso,
+                montoClp = householdTotal,
+                pagadoPorEmail = payerHouseholdEmail,
+                modoReparto = ModoReparto.IGUALES
+            )
+        }
+
+        val centis = distributeAmount(
+            total = 10_000L,
+            weights = householdEmails.map { matchedShares[it] ?: 0L }
+        )
+        val percentages = LinkedHashMap<String, Double>(householdEmails.size)
+        householdEmails.forEachIndexed { idx, email ->
+            percentages[email] = centis[idx] / 100.0
+        }
+        return BillSplitExpensePrefill(
+            descripcion = description,
+            fechaIso = draft.fechaIso,
+            montoClp = householdTotal,
+            pagadoPorEmail = payerHouseholdEmail,
+            modoReparto = ModoReparto.PORCENTAJE,
+            porcentajesPorEmail = percentages
+        )
+    }
+
+    private fun buildSingleHouseholdMemberPrefill(
+        draft: BillSplitDraft,
+        householdEmails: List<String>,
+        onlyEmail: String,
+        payerHouseholdEmail: String,
+        householdTotal: Long
+    ): BillSplitExpensePrefill {
+        val description = draft.titulo.trim().ifBlank { "Cuenta dividida" }
+        if (onlyEmail.equals(payerHouseholdEmail, ignoreCase = true)) {
+            return BillSplitExpensePrefill(
+                descripcion = description,
+                fechaIso = draft.fechaIso,
+                montoClp = householdTotal,
+                pagadoPorEmail = onlyEmail,
+                modoReparto = ModoReparto.PERSONAL
+            )
+        }
+        val percentages = householdEmails.associateWith { email ->
+            if (email.equals(onlyEmail, ignoreCase = true)) 100.0 else 0.0
+        }
+        return BillSplitExpensePrefill(
+            descripcion = description,
+            fechaIso = draft.fechaIso,
+            montoClp = householdTotal,
+            pagadoPorEmail = payerHouseholdEmail,
+            modoReparto = ModoReparto.PORCENTAJE,
+            porcentajesPorEmail = percentages
+        )
     }
 
     /**

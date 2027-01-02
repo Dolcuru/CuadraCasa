@@ -44,6 +44,7 @@ import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.BillSplitMode
 import cl.cuadracasa.app.domain.model.Integrante
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.semanticColors
 
@@ -94,25 +95,28 @@ internal fun RepartoStepContent(
             ),
             modifier = Modifier.weight(1f)
         )
-        IconButton(
-            onClick = {
-                if (participantInput.isNotBlank()) {
-                    onAddParticipant(participantInput)
-                    participantInput = ""
-                }
-            },
-            enabled = participantInput.isNotBlank(),
-            modifier = Modifier.size(48.dp)
-        ) {
-            Icon(
-                imageVector = CuadraCasaIcons.PersonAdd,
-                contentDescription = stringResource(R.string.split_participant_add_a11y),
-                tint = if (participantInput.isNotBlank()) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            )
+        val addParticipantLabel = stringResource(R.string.split_participant_add_a11y)
+        PlainTooltipBox(tooltip = addParticipantLabel) {
+            IconButton(
+                onClick = {
+                    if (participantInput.isNotBlank()) {
+                        onAddParticipant(participantInput)
+                        participantInput = ""
+                    }
+                },
+                enabled = participantInput.isNotBlank(),
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = CuadraCasaIcons.PersonAdd,
+                    contentDescription = addParticipantLabel,
+                    tint = if (participantInput.isNotBlank()) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
         }
     }
 

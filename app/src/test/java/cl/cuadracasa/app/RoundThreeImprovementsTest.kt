@@ -1,7 +1,7 @@
 package cl.cuadracasa.app
 
 import cl.cuadracasa.app.data.local.AppShortcutAction
-import cl.cuadracasa.app.data.remote.SheetsRepository
+import cl.cuadracasa.app.data.remote.SheetsRowMapper
 import cl.cuadracasa.app.domain.logic.AmountExpressionEvaluator
 import cl.cuadracasa.app.domain.logic.MovimientosCsvExporter
 import cl.cuadracasa.app.domain.logic.ResumenCalculator
@@ -180,7 +180,7 @@ class RoundThreeImprovementsTest {
         try {
             Locale.setDefault(Locale.forLanguageTag("ar-EG"))
             // 46023 = 2026-01-01 en serial de Google Sheets (base 1899-12-30)
-            assertEquals("2026-01", SheetsRepository.parseSheetMesAnio(46023.0))
+            assertEquals("2026-01", SheetsRowMapper.parseSheetMesAnio(46023.0))
         } finally {
             Locale.setDefault(previous)
         }

@@ -1,6 +1,6 @@
 package cl.cuadracasa.app
 
-import cl.cuadracasa.app.data.remote.SheetsRepository
+import cl.cuadracasa.app.data.remote.SheetsRowMapper
 import cl.cuadracasa.app.domain.logic.LiquidacionCalculator
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
 import cl.cuadracasa.app.domain.model.Integrante
@@ -206,7 +206,7 @@ class LiquidacionCalculatorTest {
         assertEquals(29, sheetRows.size)
         assertEquals(listOf("Deudor", "Acreedor", "Monto_CLP", ""), sheetRows[12])
 
-        val parsedNew = SheetsRepository.parseLiquidacionRows(sheetRows)
+        val parsedNew = SheetsRowMapper.parseLiquidacionRows(sheetRows)
         assertEquals(11, parsedNew.saldos.size)
         assertEquals(10, parsedNew.transferencias.size)
 
@@ -221,7 +221,7 @@ class LiquidacionCalculatorTest {
             listOf("Deudor", "Acreedor", "Monto_CLP", ""),
             listOf("b@x.cl", "a@x.cl", 10000L, "")
         )
-        val parsedLegacy = SheetsRepository.parseLiquidacionRows(legacyRows)
+        val parsedLegacy = SheetsRowMapper.parseLiquidacionRows(legacyRows)
         assertEquals(2, parsedLegacy.saldos.size)
         assertEquals(1, parsedLegacy.transferencias.size)
         assertEquals("b@x.cl", parsedLegacy.transferencias[0].deudor)

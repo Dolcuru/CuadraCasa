@@ -62,6 +62,7 @@ import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.BillSplitMode
 import cl.cuadracasa.app.domain.model.BillSplitPrefillScope
 import cl.cuadracasa.app.domain.model.BillSplitRecord
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
@@ -763,19 +764,22 @@ internal fun BillSplitHistorySheet(
                                         }
                                     }
                                 }
-                                IconButton(
-                                    onClick = { pendingDeleteId = record.id },
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = stringResource(
-                                            R.string.split_history_delete_a11y,
-                                            record.titulo
-                                        ),
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                val deleteHistoryLabel = stringResource(
+                                    R.string.split_history_delete_a11y,
+                                    record.titulo
+                                )
+                                PlainTooltipBox(tooltip = deleteHistoryLabel) {
+                                    IconButton(
+                                        onClick = { pendingDeleteId = record.id },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = deleteHistoryLabel,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -43,7 +43,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -60,8 +59,10 @@ import cl.cuadracasa.app.domain.model.BillSplitItem
 import cl.cuadracasa.app.domain.model.BillSplitMode
 import cl.cuadracasa.app.domain.model.ExtraDistributionMode
 import cl.cuadracasa.app.ui.common.AmountOutlinedTextField
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.theme.AdaptiveSegmentedSelector
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import cl.cuadracasa.app.ui.theme.semanticColors
 import kotlin.math.abs
 
@@ -171,21 +172,24 @@ internal fun BoletaStepContent(
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(
-                    onClick = onDismissScanBadge,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.common_close)
-                    )
+                val closeLabel = stringResource(R.string.common_close)
+                PlainTooltipBox(tooltip = closeLabel) {
+                    IconButton(
+                        onClick = onDismissScanBadge,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = closeLabel
+                        )
+                    }
                 }
             }
         }
     }
 
     // Comercio / título + fecha
-    val stackTitleAndDate = LocalDensity.current.fontScale >= 1.35f
+    val stackTitleAndDate = rememberShouldStackCompact()
     val titleField: @Composable (Modifier) -> Unit = { fieldModifier ->
         OutlinedTextField(
             value = uiState.draft.titulo,
@@ -597,23 +601,26 @@ private fun ReceiptItemEditRow(
                     }
                 }
             }
-            IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Edit,
-                    contentDescription = stringResource(R.string.split_item_edit_a11y, item.nombre),
-                    modifier = Modifier.size(20.dp)
-                )
+            val editLabel = stringResource(R.string.split_item_edit_a11y, item.nombre)
+            PlainTooltipBox(tooltip = editLabel) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = editLabel,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
-            IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = stringResource(
-                        R.string.split_item_delete_a11y,
-                        item.nombre
-                    ),
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(20.dp)
-                )
+            val deleteLabel = stringResource(R.string.split_item_delete_a11y, item.nombre)
+            PlainTooltipBox(tooltip = deleteLabel) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = deleteLabel,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
         if (item.cantidad > 1) {
@@ -653,7 +660,7 @@ internal fun BillSplitItemEditorDialog(
     val parsedQty = qtyText.toIntOrNull()?.coerceIn(1, 30) ?: 1
     val parsedPrice = priceText.toLongOrNull() ?: 0L
     val canSave = nombre.trim().isNotBlank() && parsedPrice > 0L
-    val stackQtyAndPrice = LocalDensity.current.fontScale >= 1.35f
+    val stackQtyAndPrice = rememberShouldStackCompact()
 
     AlertDialog(
         onDismissRequest = onDismiss,

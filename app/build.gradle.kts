@@ -52,10 +52,11 @@ android {
         applicationId = "cl.cuadracasa.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 30
-        versionName = "2.7.0"
+        versionCode = 31
+        versionName = "2.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "ALLOW_BENCHMARK_SEED", "false")
     }
 
     flavorDimensions += "distribution"
@@ -93,6 +94,7 @@ android {
             optimization {
                 enable = false
             }
+            buildConfigField("boolean", "ALLOW_BENCHMARK_SEED", "true")
         }
     }
 
@@ -103,6 +105,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {
@@ -125,8 +128,14 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1,DEPENDENCIES,INDEX.LIST}"
-            // Tablas post-cuánticas (Picnic/SIKE, ~4 MB) de BouncyCastle no usadas por PDFBox
+            excludes += "/META-INF/NOTICE*"
+            // Tablas post-cuánticas (Picnic/SIKE, ~4 MB) y mensajes X.509 no usados por PDFBox
             excludes += "/org/bouncycastle/pqc/**"
+            excludes += "/org/bouncycastle/x509/**"
+            // Metadatos kotlin_builtins innecesarios sin kotlin-reflect y guarda de keystores
+            excludes += "**/*.kotlin_builtins"
+            excludes += "**/*.p12"
+            excludes += "**/*.jks"
         }
     }
 
@@ -225,6 +234,7 @@ dependencies {
 
     // Lectura local de boletas: Gemini Nano (on-device) + OCR Play Services como respaldo universal
     implementation(libs.mlkit.genai.prompt)
+    ksp(libs.mlkit.genai.schema.compiler)
     implementation(libs.play.services.mlkit.text.recognition)
 
     // Widget de inicio con Jetpack Glance
@@ -341,4 +351,18 @@ kover {
             }
         }
     }
+}
+
+abstract class R8SerialService : BuildService<BuildServiceParameters.None>
+
+val r8SerialService = gradle.sharedServices.registerIfAbsent(
+    "r8Serial",
+    R8SerialService::class.java
+) {
+    maxParallelUsages.set(1)
+}
+
+// Serializa tareas minify*WithR8 para evitar GC thrashing cuando se piden varios flavors a la vez.
+tasks.matching { it.name.startsWith("minify") && it.name.endsWith("WithR8") }.configureEach {
+    usesService(r8SerialService)
 }

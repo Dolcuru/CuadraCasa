@@ -87,28 +87,30 @@ object CategoryHistoryMatcher {
         var bestScore = 0
 
         for ((storedKey, category) in history) {
-            if (storedKey.isBlank()) continue
-            val storedTokens = storedKey.split(" ").filter { it.length >= 3 }
-            if (storedTokens.isEmpty()) continue
+            val storedTokens = storedKey.takeIf { it.isNotBlank() }
+                ?.split(" ")
+                ?.filter { it.length >= 3 }
+                .orEmpty()
+            if (storedTokens.isNotEmpty()) {
+                val score = when {
+                    key.startsWith("$storedKey ") || storedKey.startsWith("$key ") ->
+                        100 + minOf(key.length, storedKey.length)
 
-            val score = when {
-                key.startsWith("$storedKey ") || storedKey.startsWith("$key ") ->
-                    100 + minOf(key.length, storedKey.length)
+                    storedTokens.first() == primaryToken -> {
+                        val sharedCount = keyTokens.count { it in storedTokens }
+                        50 + (sharedCount * 10)
+                    }
 
-                storedTokens.first() == primaryToken -> {
-                    val sharedCount = keyTokens.count { it in storedTokens }
-                    50 + (sharedCount * 10)
+                    else -> {
+                        val sharedCount = keyTokens.count { it in storedTokens }
+                        if (sharedCount >= 2) sharedCount * 10 else 0
+                    }
                 }
 
-                else -> {
-                    val sharedCount = keyTokens.count { it in storedTokens }
-                    if (sharedCount >= 2) sharedCount * 10 else 0
+                if (score > bestScore) {
+                    bestScore = score
+                    bestCategory = category
                 }
-            }
-
-            if (score > bestScore) {
-                bestScore = score
-                bestCategory = category
             }
         }
         return bestCategory

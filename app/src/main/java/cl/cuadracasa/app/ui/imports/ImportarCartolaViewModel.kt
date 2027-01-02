@@ -13,6 +13,7 @@ import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
 import cl.cuadracasa.app.data.remote.safeLogSummary
+import cl.cuadracasa.app.data.sync.SyncScheduler
 import cl.cuadracasa.app.di.DefaultDispatcher
 import cl.cuadracasa.app.domain.logic.LiquidacionCalculator
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
@@ -94,6 +95,13 @@ data class ImportarCartolaUiState(
         .sumOf { it.montoClp }
 }
 
+private data class ImportUploadOutcome(
+    val existingIds: Set<String>,
+    val builtMovimientos: List<Movimiento>,
+    val duplicateCount: Int,
+    val liquidacionUpdated: Boolean
+)
+
 @HiltViewModel
 class ImportarCartolaViewModel @Inject constructor(
     private val statementFileReader: StatementFileReader,
@@ -101,6 +109,7 @@ class ImportarCartolaViewModel @Inject constructor(
     private val householdConfigRepository: HouseholdConfigRepository,
     private val preferencesRepository: PreferencesRepository,
     private val topBarStateRepository: TopBarStateRepository,
+    private val syncScheduler: SyncScheduler,
     private val analyticsTracker: AnalyticsTracker,
     private val reauthCoordinator: ReauthCoordinator,
     @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher =
@@ -411,7 +420,7 @@ class ImportarCartolaViewModel @Inject constructor(
                             "Leyendo movimientos existentes para evitar duplicados…"
                     )
                 }
-                val (existingUuids, newMovimientos, duplicateCount) =
+                val importOutcome =
                     sheetsRepository.withWriteLock {
                         val existingMovimientos = sheetsRepository.getMovimientos(spreadsheetId)
                         val existingIds = existingMovimientos
@@ -455,7 +464,7 @@ class ImportarCartolaViewModel @Inject constructor(
                             }
                         }
 
-                        if (builtMovimientos.isNotEmpty()) {
+                        val liquidacionUpdated = if (builtMovimientos.isNotEmpty()) {
                             uploadMovementChunksAndRecalculate(
                                 spreadsheetId = spreadsheetId,
                                 builtMovimientos = builtMovimientos,
@@ -463,25 +472,40 @@ class ImportarCartolaViewModel @Inject constructor(
                                 effectiveMembers = effectiveMembers,
                                 userEmail = userEmail
                             )
+                        } else {
+                            true
                         }
-                        Triple(existingIds, builtMovimientos, dupCount)
+                        ImportUploadOutcome(
+                            existingIds = existingIds,
+                            builtMovimientos = builtMovimientos,
+                            duplicateCount = dupCount,
+                            liquidacionUpdated = liquidacionUpdated
+                        )
                     }
 
+                val existingUuids = importOutcome.existingIds
+                val newMovimientos = importOutcome.builtMovimientos
+                val duplicateCount = importOutcome.duplicateCount
                 val uploadedIds = (
                     existingUuids + newMovimientos.map { it.idUuid.trim().lowercase(Locale.ROOT) }
                     ).toSet()
                 val houseLabel = snapshot.activeHouseName.ifBlank { "la planilla activa" }
+                val liquidacionSuffix = if (importOutcome.liquidacionUpdated) {
+                    "y se actualizó Liquidación."
+                } else {
+                    "(Liquidación se actualizará en la próxima sincronización)."
+                }
                 val summary = when {
                     newMovimientos.isEmpty() && duplicateCount > 0 ->
                         "Los $duplicateCount movimientos seleccionados ya existían en \"$houseLabel\"."
 
                     duplicateCount > 0 ->
                         "Se importaron ${newMovimientos.size} movimientos a \"$houseLabel\" " +
-                            "($duplicateCount duplicados omitidos) y se actualizó Liquidación."
+                            "($duplicateCount duplicados omitidos) $liquidacionSuffix"
 
                     else ->
                         "Se importaron ${newMovimientos.size} movimientos a \"$houseLabel\" " +
-                            "y se actualizó Liquidación."
+                            liquidacionSuffix
                 }
 
                 _uiState.update { state ->
@@ -524,7 +548,7 @@ class ImportarCartolaViewModel @Inject constructor(
         existingMovimientos: List<Movimiento>,
         effectiveMembers: List<Integrante>,
         userEmail: String
-    ) {
+    ): Boolean {
         val chunks = builtMovimientos.chunked(IMPORT_BATCH_SIZE)
         val uploadedSoFar = mutableListOf<Movimiento>()
         var chunkFailure: Throwable? = null
@@ -547,35 +571,68 @@ class ImportarCartolaViewModel @Inject constructor(
             }
         }
 
+        var liquidacionUpdated = true
         if (uploadedSoFar.isNotEmpty()) {
-            _uiState.update {
-                it.copy(importProgressText = "Recalculando saldos y liquidación…")
-            }
-            val (liquidacionData, rowsA2ToD30) = withContext(defaultDispatcher) {
-                val combinedMovimientos = existingMovimientos + uploadedSoFar
-                val data = LiquidacionCalculator.calcular(
-                    integrantes = effectiveMembers,
-                    movimientos = combinedMovimientos,
-                    onWarning = { msg -> Log.w(TAG, msg) }
+            liquidacionUpdated = try {
+                recalculateAndOverwriteLiquidacion(
+                    spreadsheetId = spreadsheetId,
+                    combinedMovimientos = existingMovimientos + uploadedSoFar,
+                    effectiveMembers = effectiveMembers,
+                    userEmail = userEmail
                 )
-                val rows = LiquidacionCalculator.buildSheetRowsA2ToD30(
-                    data = data,
-                    onWarning = { msg -> Log.w(TAG, msg) }
-                )
-                data to rows
-            }
-            runCatching {
-                sheetsRepository.overwriteLiquidacion(spreadsheetId, rowsA2ToD30)
-                val userSaldo = liquidacionData.saldos.firstOrNull {
-                    it.integrante.equals(userEmail, ignoreCase = true)
-                }
-                topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
+            } catch (e: UnauthorizedException) {
+                markUploadedItemsInState(uploadedSoFar)
+                syncScheduler.enqueueSync()
+                if (chunkFailure == null) chunkFailure = e
+                false
             }
             if (chunkFailure != null) {
                 markUploadedItemsInState(uploadedSoFar)
             }
         }
         chunkFailure?.let { throw it }
+        return liquidacionUpdated
+    }
+
+    private suspend fun recalculateAndOverwriteLiquidacion(
+        spreadsheetId: String,
+        combinedMovimientos: List<Movimiento>,
+        effectiveMembers: List<Integrante>,
+        userEmail: String
+    ): Boolean {
+        _uiState.update {
+            it.copy(importProgressText = "Recalculando saldos y liquidación…")
+        }
+        val (liquidacionData, rowsA2ToD30) = withContext(defaultDispatcher) {
+            val data = LiquidacionCalculator.calcular(
+                integrantes = effectiveMembers,
+                movimientos = combinedMovimientos,
+                onWarning = { msg -> Log.w(TAG, msg) }
+            )
+            val rows = LiquidacionCalculator.buildSheetRowsA2ToD30(
+                data = data,
+                onWarning = { msg -> Log.w(TAG, msg) }
+            )
+            data to rows
+        }
+        return try {
+            sheetsRepository.overwriteLiquidacion(spreadsheetId, rowsA2ToD30)
+            if (preferencesRepository.getSpreadsheetId() == spreadsheetId) {
+                val userSaldo = liquidacionData.saldos.firstOrNull {
+                    it.integrante.equals(userEmail, ignoreCase = true)
+                }
+                topBarStateRepository.updateUserBalance(userSaldo?.saldoNetoClp)
+            }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: UnauthorizedException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo actualizar Liquidacion tras importar: ${e.safeLogSummary()}")
+            syncScheduler.enqueueSync()
+            false
+        }
     }
 
     private fun markUploadedItemsInState(uploaded: List<Movimiento>) {

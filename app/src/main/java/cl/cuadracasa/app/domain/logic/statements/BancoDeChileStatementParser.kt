@@ -18,40 +18,40 @@ object BancoDeChileStatementParser : BankStatementParser {
     private const val HIGH_CONFIDENCE_FLIP_COST = 100
     private const val LOW_CONFIDENCE_FLIP_COST = 1
 
-    private val ROW_DATE_START_REGEX = Regex("^(\\d{2}/\\d{2})\\s+(.+)$")
+    private val ROW_DATE_START_REGEX = Regex("""^(\d{2}/\d{2})\s+(.+)$""")
     private val DESDE_DATE_REGEX = Regex(
-        "DESDE\\s*:\\s*(\\d{2}/\\d{2}/\\d{4})",
+        """DESDE\s*:\s*(\d{2}/\d{2}/\d{4})""",
         RegexOption.IGNORE_CASE
     )
     private val HASTA_DATE_REGEX = Regex(
-        "HASTA\\s*:\\s*(\\d{2}/\\d{2}/\\d{4})",
+        """HASTA\s*:\s*(\d{2}/\d{2}/\d{4})""",
         RegexOption.IGNORE_CASE
     )
     private val HEADER_OFFICE_REGEX = Regex(
-        "SUCURSAL\\s*:\\s*(.+?)(?:\\s+CARTOLA\\s+N|$)",
+        """SUCURSAL\s*:\s*(.+?)(?:\s+CARTOLA\s+N|$)""",
         RegexOption.IGNORE_CASE
     )
     private val OFFICE_SERVICE_SUFFIX_REGEX = Regex(
-        "\\s+SERVICIO\\s+AL.*$",
+        """\s+SERVICIO\s+AL.*$""",
         RegexOption.IGNORE_CASE
     )
     private val HOLDER_TRAILING_CREDIT_REGEX = Regex(
-        "\\s+(?:APROBADO|UTILIZADO|DISPONIBLE|VENCIMIENTO)\\s*:.*$",
+        """\s+(?:APROBADO|UTILIZADO|DISPONIBLE|VENCIMIENTO)\s*:.*$""",
         RegexOption.IGNORE_CASE
     )
-    private val TRAILING_AMOUNT_REGEX = Regex("(-?\\d{1,3}(?:\\.\\d{3})*)$")
+    private val TRAILING_AMOUNT_REGEX = Regex("""(-?\d{1,3}(?:\.\d{3})*)$""")
     private val TAIL_THREE_NUMS_REGEX = Regex(
-        "^(.+?)\\s+(\\d{1,12})\\s+(\\d{1,3}(?:\\.\\d{3})*)\\s+(-?\\d{1,3}(?:\\.\\d{3})*)$"
+        """^(.+?)\s+(\d{1,12})\s+(\d{1,3}(?:\.\d{3})*)\s+(-?\d{1,3}(?:\.\d{3})*)$"""
     )
     private val TAIL_DOC_AND_AMOUNT_REGEX = Regex(
-        "^(.+?)\\s+(\\d{4,12})\\s+(\\d{1,3}(?:\\.\\d{3})*)$"
+        """^(.+?)\s+(\d{4,12})\s+(\d{1,3}(?:\.\d{3})*)$"""
     )
     private val TAIL_TWO_CLP_REGEX = Regex(
-        "^(.+?)\\s+(\\d{1,3}(?:\\.\\d{3})*)\\s+(-?\\d{1,3}(?:\\.\\d{3})*)$"
+        """^(.+?)\s+(\d{1,3}(?:\.\d{3})*)\s+(-?\d{1,3}(?:\.\d{3})*)$"""
     )
-    private val TAIL_ONE_CLP_REGEX = Regex("^(.+?)\\s+(\\d{1,3}(?:\\.\\d{3})*)$")
+    private val TAIL_ONE_CLP_REGEX = Regex("""^(.+?)\s+(\d{1,3}(?:\.\d{3})*)$""")
     private val GENERIC_OFFICE_SUFFIX_REGEX = Regex(
-        "\\s+(?:OF\\.|SUC\\.|OFICINA|AGENCIA)\\s+[A-ZÁÉÍÓÚÑ0-9.\\- ]{2,25}$",
+        """\s+(?:OF\.|SUC\.|OFICINA|AGENCIA)\s+[A-ZÁÉÍÓÚÑ0-9.\- ]{2,25}$""",
         RegexOption.IGNORE_CASE
     )
     private val FIXED_BRANCH_SUFFIXES = listOf(
@@ -368,13 +368,10 @@ object BancoDeChileStatementParser : BankStatementParser {
                 ) {
                     val next = lines[j]
                     val nextUpper = next.uppercase(Locale.ROOT)
-                    if (
-                        next.isBlank() ||
-                        ROW_DATE_START_REGEX.matches(next) ||
-                        isTableEndLine(nextUpper) ||
+                    val isTableBoundary = isTableEndLine(nextUpper) ||
                         isTableStartLine(nextUpper) ||
                         isTableSubHeader(nextUpper)
-                    ) {
+                    if (next.isBlank() || ROW_DATE_START_REGEX.matches(next) || isTableBoundary) {
                         break
                     }
                     builder.append(' ').append(next)
@@ -629,30 +626,31 @@ object BancoDeChileStatementParser : BankStatementParser {
 
     private fun buildBranchSuffixes(lines: List<String>): List<String> {
         val suffixes = LinkedHashSet<String>()
-        for (line in lines) {
-            val match = HEADER_OFFICE_REGEX.find(line) ?: continue
-            val rawOffice = match.groupValues[1]
-                .replace(OFFICE_SERVICE_SUFFIX_REGEX, "")
-                .trim()
-                .uppercase(Locale.ROOT)
-            if (rawOffice.length >= 3) {
-                suffixes.add(rawOffice)
-                if (rawOffice.startsWith("OFICINA ")) {
-                    val shortName = rawOffice.removePrefix("OFICINA ").trim()
-                    if (shortName.isNotBlank()) {
-                        suffixes.add("OF. $shortName")
-                        suffixes.add("OF $shortName")
-                        val firstWord = shortName.substringBefore(' ')
-                        if (firstWord.length >= 3) {
-                            suffixes.add("OF. $firstWord")
-                        }
-                    }
-                }
-            }
-            break
+        val rawOffice = lines
+            .firstNotNullOfOrNull { HEADER_OFFICE_REGEX.find(it) }
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.replace(OFFICE_SERVICE_SUFFIX_REGEX, "")
+            ?.trim()
+            ?.uppercase(Locale.ROOT)
+        if (rawOffice != null && rawOffice.length >= 3) {
+            addOfficeSuffixes(suffixes, rawOffice)
         }
         suffixes.addAll(FIXED_BRANCH_SUFFIXES)
         return suffixes.sortedByDescending { it.length }
+    }
+
+    private fun addOfficeSuffixes(suffixes: MutableSet<String>, rawOffice: String) {
+        suffixes.add(rawOffice)
+        if (!rawOffice.startsWith("OFICINA ")) return
+        val shortName = rawOffice.removePrefix("OFICINA ").trim()
+        if (shortName.isBlank()) return
+        suffixes.add("OF. $shortName")
+        suffixes.add("OF $shortName")
+        val firstWord = shortName.substringBefore(' ')
+        if (firstWord.length >= 3) {
+            suffixes.add("OF. $firstWord")
+        }
     }
 
     private fun cleanCartolaDescription(rawBody: String, branchSuffixes: List<String>): String {

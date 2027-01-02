@@ -1,21 +1,19 @@
 package cl.cuadracasa.app.ui.expense
 
-import androidx.room.withTransaction
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.data.local.BankSuggestionRepository
+import cl.cuadracasa.app.data.local.PendingMovimientosRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.RecurringExpenseRepository
-import cl.cuadracasa.app.data.local.db.CuadraCasaDatabase
-import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
-import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
 import cl.cuadracasa.app.data.sync.SyncScheduler
 import cl.cuadracasa.app.domain.logic.AmountExpressionEvaluator
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
+import cl.cuadracasa.app.domain.model.Movimiento
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.common.formatUserFacingError
 import java.time.YearMonth
@@ -34,31 +32,30 @@ sealed interface SaveMovimientoResult {
 
 private sealed interface ExpenseBuildCheck {
     data class Invalid(val result: SaveMovimientoResult) : ExpenseBuildCheck
-    data class Ready(val entity: PendingMovimientoEntity) : ExpenseBuildCheck
+    data class Ready(val movimiento: Movimiento) : ExpenseBuildCheck
 }
 
 private sealed interface TransferBuildCheck {
     data class Invalid(val result: SaveMovimientoResult) : TransferBuildCheck
-    data class Ready(val entities: List<PendingMovimientoEntity>) : TransferBuildCheck
+    data class Ready(val movimientos: List<Movimiento>) : TransferBuildCheck
 }
 
 class SaveMovimientoCoordinator internal constructor(
-    private val pendingMovimientoDao: PendingMovimientoDao,
+    private val pendingMovimientosRepository: PendingMovimientosRepository,
     private val dismissSuggestion: suspend (Long) -> Unit,
     private val markRecurringApplied: suspend (String, String) -> Unit,
     private val recordCategoryForDescription: suspend (String, String) -> Unit,
-    private val enqueueSync: () -> Unit,
-    private val database: CuadraCasaDatabase? = null
+    private val enqueueSync: () -> Unit
 ) {
     @Inject
     constructor(
-        database: CuadraCasaDatabase,
+        pendingMovimientosRepository: PendingMovimientosRepository,
         bankSuggestionRepository: BankSuggestionRepository,
         recurringExpenseRepository: RecurringExpenseRepository,
         preferencesRepository: PreferencesRepository,
         syncScheduler: SyncScheduler
     ) : this(
-        pendingMovimientoDao = database.pendingMovimientoDao(),
+        pendingMovimientosRepository = pendingMovimientosRepository,
         dismissSuggestion = bankSuggestionRepository::dismiss,
         markRecurringApplied = { id, mesAnio ->
             recurringExpenseRepository.markApplied(id = id, mesAnio = mesAnio)
@@ -69,8 +66,7 @@ class SaveMovimientoCoordinator internal constructor(
                 category = category
             )
         },
-        enqueueSync = syncScheduler::enqueueSync,
-        database = database
+        enqueueSync = syncScheduler::enqueueSync
     )
 
     private val recentSavedFingerprints = LinkedHashSet<String>()
@@ -79,40 +75,37 @@ class SaveMovimientoCoordinator internal constructor(
         recentSavedFingerprints.clear()
     }
 
-    private suspend fun <T> runInTransaction(block: suspend () -> T): T =
-        database?.withTransaction { block() } ?: block()
-
     suspend fun saveExpenseOrIncome(
         state: NuevoGastoUiState,
         bypassDuplicateCheck: Boolean
     ): SaveMovimientoResult {
-        val entity = when (val check = buildExpenseOrIncomeEntity(state)) {
+        val movimiento = when (val check = buildExpenseOrIncome(state)) {
             is ExpenseBuildCheck.Invalid -> return check.result
-            is ExpenseBuildCheck.Ready -> check.entity
+            is ExpenseBuildCheck.Ready -> check.movimiento
         }
         val fingerprint = NuevoGastoFormHelpers.buildMovementFingerprint(
-            fecha = entity.fecha,
-            montoClp = entity.montoClp,
-            descripcion = entity.descripcion,
-            tipoMovimiento = entity.tipoMovimiento
+            fecha = movimiento.fecha,
+            montoClp = movimiento.montoClp,
+            descripcion = movimiento.descripcion,
+            tipoMovimiento = movimiento.tipoMovimiento.sheetValue
         )
         return try {
-            if (!bypassDuplicateCheck && isDuplicateMovement(entity, fingerprint)) {
+            if (!bypassDuplicateCheck && isDuplicateMovement(movimiento, fingerprint)) {
                 return SaveMovimientoResult.DuplicateDetected(
                     DuplicateMovementWarning(
-                        descripcion = entity.descripcion,
-                        montoClp = entity.montoClp,
-                        fechaIso = entity.fecha
+                        descripcion = movimiento.descripcion,
+                        montoClp = movimiento.montoClp,
+                        fechaIso = movimiento.fecha
                     )
                 )
             }
             persistExpenseOrIncome(
-                entity = entity,
+                movimiento = movimiento,
                 appliedSuggestionId = state.appliedSuggestionId,
                 appliedRecurringExpenseId = state.appliedRecurringExpenseId
             )
             rememberFingerprint(fingerprint)
-            recordCategoryForDescription(entity.descripcion, entity.categoria)
+            recordCategoryForDescription(movimiento.descripcion, movimiento.categoria)
             enqueueSync()
             val message = if (state.tipoMovimiento == TipoMovimiento.INGRESO) {
                 "Ingreso guardado. Sincronización encolada."
@@ -133,17 +126,17 @@ class SaveMovimientoCoordinator internal constructor(
     }
 
     suspend fun saveTransfer(state: NuevoGastoUiState): SaveMovimientoResult {
-        val entities = when (val check = buildTransferEntities(state)) {
+        val movimientos = when (val check = buildTransferMovimientos(state)) {
             is TransferBuildCheck.Invalid -> return check.result
-            is TransferBuildCheck.Ready -> check.entities
+            is TransferBuildCheck.Ready -> check.movimientos
         }
         return try {
-            pendingMovimientoDao.insertAll(entities)
+            pendingMovimientosRepository.insertAll(movimientos)
             enqueueSync()
-            val message = if (entities.size == 1) {
+            val message = if (movimientos.size == 1) {
                 "Transferencia guardada. Sincronización encolada."
             } else {
-                "${entities.size} transferencias guardadas. Sincronización encolada."
+                "${movimientos.size} transferencias guardadas. Sincronización encolada."
             }
             SaveMovimientoResult.SavedTransfer(message)
         } catch (e: CancellationException) {
@@ -158,26 +151,22 @@ class SaveMovimientoCoordinator internal constructor(
         }
     }
 
-    private suspend fun isDuplicateMovement(
-        entity: PendingMovimientoEntity,
-        fingerprint: String
-    ): Boolean {
+    private suspend fun isDuplicateMovement(movimiento: Movimiento, fingerprint: String): Boolean {
         if (fingerprint in recentSavedFingerprints) return true
-        return pendingMovimientoDao.countMatchingRecent(
-            fecha = entity.fecha,
-            montoClp = entity.montoClp,
-            descripcion = entity.descripcion,
-            tipoMovimiento = entity.tipoMovimiento
-        ) > 0
+        return pendingMovimientosRepository.hasMatchingRecent(
+            fecha = movimiento.fecha,
+            montoClp = movimiento.montoClp,
+            descripcion = movimiento.descripcion,
+            tipoMovimiento = movimiento.tipoMovimiento
+        )
     }
 
     private suspend fun persistExpenseOrIncome(
-        entity: PendingMovimientoEntity,
+        movimiento: Movimiento,
         appliedSuggestionId: Long?,
         appliedRecurringExpenseId: String?
     ) {
-        runInTransaction {
-            pendingMovimientoDao.insert(entity)
+        pendingMovimientosRepository.insert(movimiento) {
             if (appliedSuggestionId != null) {
                 dismissSuggestion(appliedSuggestionId)
             }
@@ -201,7 +190,7 @@ class SaveMovimientoCoordinator internal constructor(
         }
     }
 
-    private fun buildExpenseOrIncomeEntity(state: NuevoGastoUiState): ExpenseBuildCheck {
+    private fun buildExpenseOrIncome(state: NuevoGastoUiState): ExpenseBuildCheck {
         val isIngreso = state.tipoMovimiento == TipoMovimiento.INGRESO
         val basicError = validateBasicExpenseFields(state, isIngreso)
         if (basicError != null) return ExpenseBuildCheck.Invalid(basicError)
@@ -237,21 +226,21 @@ class SaveMovimientoCoordinator internal constructor(
             )
 
         return ExpenseBuildCheck.Ready(
-            PendingMovimientoEntity(
+            Movimiento(
                 idUuid = UUID.randomUUID().toString(),
                 fecha = state.fechaIso,
                 mesAnio = DateTimeUtils.deriveMesAnio(state.fechaIso),
                 pagadoPor = pagadoPor,
                 categoria = state.categoria,
                 descripcion = state.descripcion.trim(),
-                moneda = state.moneda.code,
+                moneda = state.moneda,
                 montoOriginal = montoOriginal,
                 tipoCambio = tipoCambio,
                 montoClp = montoClp,
-                modoReparto = effectiveModoReparto.sheetValue,
+                modoReparto = effectiveModoReparto,
                 detalleRepartoJson = RepartoCalculator.toJson(detalleReparto),
                 registradoPor = state.userEmail.trim(),
-                tipoMovimiento = state.tipoMovimiento.sheetValue
+                tipoMovimiento = state.tipoMovimiento
             )
         )
     }
@@ -291,7 +280,7 @@ class SaveMovimientoCoordinator internal constructor(
         else -> null
     }
 
-    private fun buildTransferEntities(state: NuevoGastoUiState): TransferBuildCheck {
+    private fun buildTransferMovimientos(state: NuevoGastoUiState): TransferBuildCheck {
         val headerError = validateTransferHeader(state)
         if (headerError != null) return TransferBuildCheck.Invalid(headerError)
 
@@ -300,7 +289,7 @@ class SaveMovimientoCoordinator internal constructor(
         val tipoCambio = state.tipoCambioEffective
         val mesAnio = DateTimeUtils.deriveMesAnio(state.fechaIso)
         val isMulti = recipients.size >= 2
-        val entities = mutableListOf<PendingMovimientoEntity>()
+        val movimientos = mutableListOf<Movimiento>()
 
         for (recipient in recipients) {
             val rawInput = if (isMulti) {
@@ -325,28 +314,28 @@ class SaveMovimientoCoordinator internal constructor(
                 )
             val descripcion = state.descripcion.trim()
                 .ifBlank { "Transferencia a ${recipient.displayName}" }
-            entities.add(
-                PendingMovimientoEntity(
+            movimientos.add(
+                Movimiento(
                     idUuid = UUID.randomUUID().toString(),
                     fecha = state.fechaIso,
                     mesAnio = mesAnio,
                     pagadoPor = remitente,
                     categoria = Constants.CATEGORY_TRANSFERENCIA,
                     descripcion = descripcion,
-                    moneda = state.moneda.code,
+                    moneda = state.moneda,
                     montoOriginal = montoOriginal,
                     tipoCambio = tipoCambio,
                     montoClp = montoClp,
-                    modoReparto = ModoReparto.TRANSFERENCIA.sheetValue,
+                    modoReparto = ModoReparto.TRANSFERENCIA,
                     detalleRepartoJson = RepartoCalculator.toJson(
                         linkedMapOf(recipient.email.trim() to 100.0)
                     ),
                     registradoPor = state.userEmail.trim(),
-                    tipoMovimiento = TipoMovimiento.TRANSFERENCIA.sheetValue
+                    tipoMovimiento = TipoMovimiento.TRANSFERENCIA
                 )
             )
         }
-        return TransferBuildCheck.Ready(entities)
+        return TransferBuildCheck.Ready(movimientos)
     }
 
     private fun validateTransferHeader(state: NuevoGastoUiState): SaveMovimientoResult? = when {

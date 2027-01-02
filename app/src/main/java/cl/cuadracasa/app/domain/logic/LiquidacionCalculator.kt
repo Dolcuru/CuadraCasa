@@ -68,33 +68,12 @@ object LiquidacionCalculator {
 
         for (mov in movimientosLiquidables) {
             val payerKey = emailKeyToCanonical[mov.pagadoPor.trim().lowercase(Locale.ROOT)]
-            val parsedDetalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
-            val effectiveDetalle = when {
-                parsedDetalle.isNotEmpty() -> parsedDetalle
-
-                mov.tipoMovimiento == TipoMovimiento.GASTO &&
-                    mov.modoReparto == ModoReparto.PERSONAL -> {
-                    if (payerKey != null) mapOf(payerKey to 100.0) else continue
-                }
-
-                mov.tipoMovimiento == TipoMovimiento.GASTO &&
-                    (
-                        mov.modoReparto == ModoReparto.IGUALES ||
-                            mov.modoReparto == ModoReparto.CIEN_COMUN
-                        ) -> {
-                    if (applyEqualSplitFallback && activeMembers.isNotEmpty()) {
-                        RepartoCalculator.calcularDetalleReparto(
-                            modo = mov.modoReparto,
-                            integrantes = activeMembers,
-                            pagadoPorEmail = payerKey ?: mov.pagadoPor
-                        )
-                    } else {
-                        continue
-                    }
-                }
-
-                else -> continue
-            }
+            val effectiveDetalle = resolveEffectiveDetalle(
+                mov = mov,
+                payerKey = payerKey,
+                activeMembers = activeMembers,
+                applyEqualSplitFallback = applyEqualSplitFallback
+            ) ?: continue
 
             if (payerKey != null) {
                 pagadoMap[payerKey] = (pagadoMap[payerKey] ?: 0L) + mov.montoClp
@@ -102,8 +81,10 @@ object LiquidacionCalculator {
 
             val sharesByEmail = RepartoCalculator.distribuirMovimientoClp(mov, effectiveDetalle)
             for ((emailLower, shareClp) in sharesByEmail) {
-                val canonical = emailKeyToCanonical[emailLower] ?: continue
-                correspondeMap[canonical] = (correspondeMap[canonical] ?: 0L) + shareClp
+                val canonical = emailKeyToCanonical[emailLower]
+                if (canonical != null) {
+                    correspondeMap[canonical] = (correspondeMap[canonical] ?: 0L) + shareClp
+                }
             }
         }
 
@@ -122,6 +103,33 @@ object LiquidacionCalculator {
 
         val transferencias = calcularTransferencias(saldos, onWarning)
         return LiquidacionData(saldos = saldos, transferencias = transferencias)
+    }
+
+    private fun resolveEffectiveDetalle(
+        mov: Movimiento,
+        payerKey: String?,
+        activeMembers: List<Integrante>,
+        applyEqualSplitFallback: Boolean
+    ): Map<String, Double>? {
+        val parsedDetalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
+        if (parsedDetalle.isNotEmpty()) return parsedDetalle
+        if (mov.tipoMovimiento != TipoMovimiento.GASTO) return null
+        return when (mov.modoReparto) {
+            ModoReparto.PERSONAL -> payerKey?.let { mapOf(it to 100.0) }
+
+            ModoReparto.IGUALES, ModoReparto.CIEN_COMUN ->
+                if (applyEqualSplitFallback && activeMembers.isNotEmpty()) {
+                    RepartoCalculator.calcularDetalleReparto(
+                        modo = mov.modoReparto,
+                        integrantes = activeMembers,
+                        pagadoPorEmail = payerKey ?: mov.pagadoPor
+                    )
+                } else {
+                    null
+                }
+
+            else -> null
+        }
     }
 
     /**
@@ -153,35 +161,31 @@ object LiquidacionCalculator {
         while (i < deudores.size && j < acreedores.size) {
             val deudor = deudores[i]
             val acreedor = acreedores[j]
-
             val deuda = abs(deudor.saldo)
             val credito = acreedor.saldo
 
-            if (deuda <= 0L) {
-                i++
-                continue
-            }
-            if (credito <= 0L) {
-                j++
-                continue
-            }
+            when {
+                deuda <= 0L -> i++
 
-            val monto = min(deuda, credito)
-            if (monto > 0L) {
-                result.add(
-                    TransferenciaSugerida(
-                        deudor = deudor.integrante,
-                        acreedor = acreedor.integrante,
-                        montoClp = monto
-                    )
-                )
+                credito <= 0L -> j++
+
+                else -> {
+                    val monto = min(deuda, credito)
+                    if (monto > 0L) {
+                        result.add(
+                            TransferenciaSugerida(
+                                deudor = deudor.integrante,
+                                acreedor = acreedor.integrante,
+                                montoClp = monto
+                            )
+                        )
+                    }
+                    deudor.saldo += monto
+                    acreedor.saldo -= monto
+                    if (abs(deudor.saldo) <= 0L) i++
+                    if (acreedor.saldo <= 0L) j++
+                }
             }
-
-            deudor.saldo += monto
-            acreedor.saldo -= monto
-
-            if (abs(deudor.saldo) <= 0L) i++
-            if (acreedor.saldo <= 0L) j++
         }
 
         if (result.size > Constants.MAX_SUGGESTED_TRANSFERS) {

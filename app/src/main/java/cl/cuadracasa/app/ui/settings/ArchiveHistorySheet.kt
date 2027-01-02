@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
@@ -24,15 +23,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -44,8 +40,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -53,23 +47,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.Constants
-import cl.cuadracasa.app.core.ValidationUtils
-import cl.cuadracasa.app.domain.logic.ArchiveBlocker
 import cl.cuadracasa.app.domain.logic.ArchivePlan
-import cl.cuadracasa.app.domain.logic.ArchiveYearSummary
-import cl.cuadracasa.app.domain.model.LiquidacionData
-import cl.cuadracasa.app.domain.model.ModoReparto
-import cl.cuadracasa.app.domain.model.Moneda
-import cl.cuadracasa.app.domain.model.Movimiento
-import cl.cuadracasa.app.domain.model.SaldoIntegrante
-import cl.cuadracasa.app.domain.model.TipoMovimiento
+import cl.cuadracasa.app.domain.logic.ArchiveProgressStep
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
-import cl.cuadracasa.app.ui.theme.CuadraCasaTheme
 import cl.cuadracasa.app.ui.theme.semanticColors
 import java.text.NumberFormat
 import java.util.Locale
@@ -80,83 +64,6 @@ private val ARCHIVE_COUNT_FORMAT: ThreadLocal<NumberFormat> = ThreadLocal.withIn
 
 internal fun formatArchiveCount(count: Int): String =
     requireNotNull(ARCHIVE_COUNT_FORMAT.get()).format(count)
-
-@Composable
-internal fun ArchiveMaintenanceCard(
-    hasSpreadsheet: Boolean,
-    pendingCount: Int,
-    isBusy: Boolean,
-    onOpenArchive: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (!hasSpreadsheet) return
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.archive_card_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() }
-            )
-            Text(
-                text = stringResource(R.string.archive_card_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (pendingCount > 0) {
-                val pendingText = pluralStringResource(
-                    R.plurals.archive_card_pending_warning,
-                    pendingCount,
-                    formatArchiveCount(pendingCount)
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Warning,
-                        contentDescription = null,
-                        tint = MaterialTheme.semanticColors.warning,
-                        modifier = Modifier
-                            .padding(top = 1.dp)
-                            .size(18.dp)
-                    )
-                    Text(
-                        text = pendingText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.semanticColors.warning,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-            OutlinedButton(
-                onClick = onOpenArchive,
-                enabled = !isBusy,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-            ) {
-                Icon(
-                    imageVector = CuadraCasaIcons.Archive,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(stringResource(R.string.archive_card_cta))
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -176,61 +83,15 @@ internal fun ArchiveHistorySheet(
     var showConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
     val activePlan = state.plan
-    if (showConfirmDialog && activePlan != null && activePlan.canArchive && !state.isArchiving) {
-        val moveCount = activePlan.movimientosToArchive.size
-        val moveLabel = pluralStringResource(
-            R.plurals.archive_movement_count,
-            moveCount,
-            formatArchiveCount(moveCount)
-        )
-        AlertDialog(
-            onDismissRequest = { showConfirmDialog = false },
-            title = { Text(stringResource(R.string.archive_confirm_title)) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = stringResource(
-                            R.string.archive_confirm_body_main,
-                            moveLabel,
-                            activePlan.targetSheetTitle.orEmpty()
-                        ),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        text = stringResource(R.string.archive_confirm_body_budget),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = stringResource(R.string.archive_confirm_body_settlement),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+    val canConfirmArchive = activePlan != null && activePlan.canArchive && !state.isArchiving
+    if (showConfirmDialog && canConfirmArchive) {
+        ArchiveConfirmDialog(
+            activePlan = activePlan,
+            onConfirm = {
+                showConfirmDialog = false
+                onConfirmArchive()
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showConfirmDialog = false
-                        onConfirmArchive()
-                    },
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(stringResource(R.string.archive_confirm_action))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showConfirmDialog = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
+            onDismiss = { showConfirmDialog = false }
         )
     }
 
@@ -258,6 +119,66 @@ internal fun ArchiveHistorySheet(
             onDismiss = onDismiss
         )
     }
+}
+
+@Composable
+private fun ArchiveConfirmDialog(
+    activePlan: ArchivePlan,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val moveCount = activePlan.movimientosToArchive.size
+    val moveLabel = pluralStringResource(
+        R.plurals.archive_movement_count,
+        moveCount,
+        formatArchiveCount(moveCount)
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.archive_confirm_title)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.archive_confirm_body_main,
+                        moveLabel,
+                        activePlan.targetSheetTitle.orEmpty()
+                    ),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = stringResource(R.string.archive_confirm_body_budget),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = stringResource(R.string.archive_confirm_body_settlement),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(stringResource(R.string.archive_confirm_action))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        }
+    )
 }
 
 @Composable
@@ -300,68 +221,9 @@ internal fun ArchiveHistorySheetContent(
 
         val plan = state.plan
         when {
-            state.isAnalyzing -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 28.dp)
-                        .semantics(mergeDescendants = true) {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    CircularProgressIndicator()
-                    Text(
-                        text = stringResource(R.string.archive_analyzing),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            state.isAnalyzing -> ArchiveAnalyzingState()
 
-            state.isArchiving -> {
-                val step = state.progressStep
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 16.dp)
-                        .semantics(mergeDescendants = true) {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (step != null) {
-                        val fraction = (step.stepIndex.toFloat() / step.totalSteps).coerceIn(0f, 1f)
-                        LinearProgressIndicator(
-                            progress = { fraction },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.archive_progress_step,
-                                step.stepIndex,
-                                step.totalSteps,
-                                step.label
-                            ),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Text(
-                            text = stringResource(R.string.archive_progress_preparing),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Text(
-                        text = stringResource(R.string.archive_progress_do_not_close),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            state.isArchiving -> ArchiveProgressState(step = state.progressStep)
 
             state.errorMessage != null && plan == null -> {
                 ErrorBannerCard(message = state.errorMessage)
@@ -388,53 +250,7 @@ internal fun ArchiveHistorySheetContent(
                 if (state.errorMessage != null) {
                     ErrorBannerCard(message = state.errorMessage)
                 }
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.archive_no_years_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        val activeLabel = pluralStringResource(
-                            R.plurals.archive_active_movements,
-                            plan.totalActiveCount,
-                            formatArchiveCount(plan.totalActiveCount)
-                        )
-                        val thresholdLabel = formatArchiveCount(
-                            Constants.ARCHIVE_RECOMMENDED_ROW_THRESHOLD
-                        )
-                        val detail = if (plan.isRecommended) {
-                            stringResource(
-                                R.string.archive_no_years_recommended,
-                                activeLabel,
-                                thresholdLabel,
-                                plan.maxEligibleClosedYear
-                            )
-                        } else {
-                            stringResource(
-                                R.string.archive_no_years_normal,
-                                activeLabel,
-                                plan.maxEligibleClosedYear
-                            )
-                        }
-                        Text(
-                            text = detail,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                ArchiveNoYearsCard(plan = plan)
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier
@@ -446,135 +262,84 @@ internal fun ArchiveHistorySheetContent(
             }
 
             plan != null -> {
-                if (state.errorMessage != null) {
-                    ErrorBannerCard(message = state.errorMessage)
-                }
-
-                if (plan.isRecommended) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics(mergeDescendants = true) {},
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.semanticColors.warningContainer,
-                            contentColor = MaterialTheme.semanticColors.onWarningContainer
-                        ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = MaterialTheme.semanticColors.onWarningContainer,
-                                modifier = Modifier
-                                    .padding(top = 1.dp)
-                                    .size(20.dp)
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.archive_recommended_banner,
-                                    formatArchiveCount(Constants.ARCHIVE_RECOMMENDED_ROW_THRESHOLD)
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.semanticColors.onWarningContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.archive_cutoff_heading),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        plan.archivableYears.forEach { summary ->
-                            FilterChip(
-                                selected = summary.year == plan.selectedCutoffYear,
-                                onClick = { onSelectCutoffYear(summary.year) },
-                                label = {
-                                    Text(stringResource(R.string.archive_cutoff_chip, summary.year))
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            )
-                        }
-                    }
-                    Text(
-                        text = stringResource(R.string.archive_cutoff_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                ArchivePlanSummaryCard(plan = plan)
-
-                ArchiveChecklistCard(blockers = plan.blockers)
-
-                val moveCount = plan.movimientosToArchive.size
-                val ctaLabel = pluralStringResource(
-                    R.plurals.archive_cta_button,
-                    moveCount,
-                    formatArchiveCount(moveCount)
+                ArchivePlanReadyBody(
+                    plan = plan,
+                    errorMessage = state.errorMessage,
+                    onSelectCutoffYear = onSelectCutoffYear,
+                    onRequestConfirm = onRequestConfirm,
+                    onDismiss = onDismiss
                 )
-                Button(
-                    onClick = onRequestConfirm,
-                    enabled = plan.canArchive,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .widthIn(max = 320.dp)
-                        .fillMaxWidth()
-                        .align(Alignment.CenterHorizontally)
-                        .heightIn(min = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = CuadraCasaIcons.Archive,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(ctaLabel)
-                }
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .widthIn(max = 320.dp)
-                        .fillMaxWidth()
-                        .align(Alignment.CenterHorizontally)
-                        .heightIn(min = 48.dp)
-                ) {
-                    Text(stringResource(R.string.common_cancel))
-                }
             }
         }
     }
 }
 
 @Composable
-private fun ArchivePlanSummaryCard(plan: ArchivePlan) {
-    val moveCount = plan.movimientosToArchive.size
-    val remainingCount = plan.remainingMovimientos.size
-    val moveText = pluralStringResource(
-        R.plurals.archive_summary_will_move,
-        moveCount,
-        formatArchiveCount(moveCount)
-    )
-    val remainingText = pluralStringResource(
-        R.plurals.archive_summary_will_remain,
-        remainingCount,
-        formatArchiveCount(remainingCount)
-    )
+private fun ArchiveAnalyzingState() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 28.dp)
+            .semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        CircularProgressIndicator()
+        Text(
+            text = stringResource(R.string.archive_analyzing),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
 
+@Composable
+private fun ArchiveProgressState(step: ArchiveProgressStep?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 16.dp)
+            .semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            },
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (step != null) {
+            val fraction = (step.stepIndex.toFloat() / step.totalSteps).coerceIn(0f, 1f)
+            LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = stringResource(
+                    R.string.archive_progress_step,
+                    step.stepIndex,
+                    step.totalSteps,
+                    step.label
+                ),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        } else {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Text(
+                text = stringResource(R.string.archive_progress_preparing),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Text(
+            text = stringResource(R.string.archive_progress_do_not_close),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ArchiveNoYearsCard(plan: ArchivePlan) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -589,324 +354,156 @@ private fun ArchivePlanSummaryCard(plan: ArchivePlan) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = stringResource(R.string.archive_summary_heading),
+                text = stringResource(R.string.archive_no_years_title),
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.semantics { heading() }
             )
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.archive_summary_target_label),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = plan.targetSheetTitle
-                        ?: stringResource(R.string.archive_summary_no_selection),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Text(
-                text = moveText,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+            val activeLabel = pluralStringResource(
+                R.plurals.archive_active_movements,
+                plan.totalActiveCount,
+                formatArchiveCount(plan.totalActiveCount)
             )
-            Text(
-                text = stringResource(
-                    R.string.archive_summary_breakdown,
-                    formatArchiveCount(plan.archivedGastosCount),
-                    formatArchiveCount(plan.archivedIngresosCount),
-                    formatArchiveCount(plan.archivedTransferenciasCount)
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = remainingText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun ArchiveChecklistCard(blockers: List<ArchiveBlocker>) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.archive_checklist_heading),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.semantics { heading() }
-            )
-            if (blockers.isEmpty()) {
-                ChecklistItemRow(
-                    icon = Icons.Default.CheckCircle,
-                    tint = MaterialTheme.semanticColors.positive,
-                    text = stringResource(R.string.archive_check_pending_ok)
-                )
-                ChecklistItemRow(
-                    icon = Icons.Default.CheckCircle,
-                    tint = MaterialTheme.semanticColors.positive,
-                    text = stringResource(R.string.archive_check_balances_ok)
-                )
-                ChecklistItemRow(
-                    icon = Icons.Default.CheckCircle,
-                    tint = MaterialTheme.semanticColors.positive,
-                    text = stringResource(R.string.archive_check_splits_ok)
+            val thresholdLabel = formatArchiveCount(Constants.ARCHIVE_RECOMMENDED_ROW_THRESHOLD)
+            val detail = if (plan.isRecommended) {
+                stringResource(
+                    R.string.archive_no_years_recommended,
+                    activeLabel,
+                    thresholdLabel,
+                    plan.maxEligibleClosedYear
                 )
             } else {
-                blockers.forEach { blocker ->
-                    val (icon, tint, message) = when (blocker) {
-                        is ArchiveBlocker.PendingLocalMovimientos -> Triple(
-                            Icons.Default.Warning,
-                            MaterialTheme.semanticColors.warning,
-                            pluralStringResource(
-                                R.plurals.archive_blocker_pending,
-                                blocker.count,
-                                formatArchiveCount(blocker.count)
-                            )
-                        )
+                stringResource(
+                    R.string.archive_no_years_normal,
+                    activeLabel,
+                    plan.maxEligibleClosedYear
+                )
+            }
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
 
-                        ArchiveBlocker.SyncInProgress -> Triple(
-                            Icons.Default.Warning,
-                            MaterialTheme.semanticColors.warning,
-                            stringResource(R.string.archive_blocker_sync_in_progress)
-                        )
+@Composable
+private fun ArchivePlanReadyBody(
+    plan: ArchivePlan,
+    errorMessage: String?,
+    onSelectCutoffYear: (Int) -> Unit,
+    onRequestConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (errorMessage != null) {
+        ErrorBannerCard(message = errorMessage)
+    }
 
-                        is ArchiveBlocker.MissingEqualSplitDetails -> Triple(
-                            CuadraCasaIcons.ErrorOutline,
-                            MaterialTheme.semanticColors.negative,
-                            pluralStringResource(
-                                R.plurals.archive_blocker_missing_splits,
-                                blocker.count,
-                                formatArchiveCount(blocker.count)
-                            )
-                        )
-
-                        is ArchiveBlocker.DuplicateUuids -> Triple(
-                            CuadraCasaIcons.ErrorOutline,
-                            MaterialTheme.semanticColors.negative,
-                            pluralStringResource(
-                                R.plurals.archive_blocker_duplicate_uuids,
-                                blocker.count,
-                                formatArchiveCount(blocker.count)
-                            )
-                        )
-
-                        is ArchiveBlocker.UnsettledGlobalBalance -> Triple(
-                            CuadraCasaIcons.ErrorOutline,
-                            MaterialTheme.semanticColors.negative,
-                            stringResource(
-                                R.string.archive_blocker_unsettled_global,
-                                ValidationUtils.formatClp(blocker.maxAbsBalanceClp)
-                            )
-                        )
-
-                        is ArchiveBlocker.CrossYearSettlementBalance -> Triple(
-                            CuadraCasaIcons.ErrorOutline,
-                            MaterialTheme.semanticColors.negative,
-                            stringResource(
-                                R.string.archive_blocker_cross_year,
-                                ValidationUtils.formatClp(blocker.maxAbsBalanceClp)
-                            )
-                        )
-
-                        ArchiveBlocker.NoArchivableYears -> Triple(
-                            Icons.Default.Warning,
-                            MaterialTheme.semanticColors.warning,
-                            stringResource(R.string.archive_blocker_no_years)
-                        )
-
-                        ArchiveBlocker.NoMovimientosInSelection -> Triple(
-                            Icons.Default.Warning,
-                            MaterialTheme.semanticColors.warning,
-                            stringResource(R.string.archive_blocker_no_selection)
-                        )
-                    }
-                    ChecklistItemRow(icon = icon, tint = tint, text = message)
-                }
+    if (plan.isRecommended) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {},
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.semanticColors.warningContainer,
+                contentColor = MaterialTheme.semanticColors.onWarningContainer
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.semanticColors.onWarningContainer,
+                    modifier = Modifier
+                        .padding(top = 1.dp)
+                        .size(20.dp)
+                )
+                Text(
+                    text = stringResource(
+                        R.string.archive_recommended_banner,
+                        formatArchiveCount(Constants.ARCHIVE_RECOMMENDED_ROW_THRESHOLD)
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.semanticColors.onWarningContainer,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
-}
 
-@Composable
-private fun ChecklistItemRow(icon: ImageVector, tint: Color, text: String) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier
-                .padding(top = 1.dp)
-                .size(20.dp)
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            text = text,
+            text = stringResource(R.string.archive_cutoff_heading),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.semantics { heading() }
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            plan.archivableYears.forEach { summary ->
+                FilterChip(
+                    selected = summary.year == plan.selectedCutoffYear,
+                    onClick = { onSelectCutoffYear(summary.year) },
+                    label = { Text(stringResource(R.string.archive_cutoff_chip, summary.year)) },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.archive_cutoff_hint),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
-}
 
-private fun samplePreviewMovimiento(id: String, fecha: String, mesAnio: String) = Movimiento(
-    idUuid = id,
-    fecha = fecha,
-    mesAnio = mesAnio,
-    pagadoPor = "ana@example.com",
-    categoria = "Supermercado",
-    descripcion = "Compra ejemplo",
-    moneda = Moneda.CLP,
-    montoOriginal = 25000.0,
-    tipoCambio = 1.0,
-    montoClp = 25000L,
-    modoReparto = ModoReparto.IGUALES,
-    detalleRepartoJson = """{"ana@example.com":50,"luis@example.com":50}""",
-    registradoPor = "ana@example.com",
-    tipoMovimiento = TipoMovimiento.GASTO
-)
+    ArchivePlanSummaryCard(plan = plan)
 
-@Preview(name = "Archivado listo")
-@Composable
-private fun ArchiveHistoryReadyPreview() {
-    val plan = ArchivePlan(
-        totalActiveCount = 8_420,
-        isRecommended = true,
-        maxEligibleClosedYear = 2024,
-        archivableYears = listOf(
-            ArchiveYearSummary(
-                year = 2023,
-                count = 1_950,
-                gastosCount = 1_620,
-                ingresosCount = 190,
-                transferenciasCount = 140
-            ),
-            ArchiveYearSummary(
-                year = 2024,
-                count = 2_260,
-                gastosCount = 1_900,
-                ingresosCount = 210,
-                transferenciasCount = 150
-            )
-        ),
-        selectedCutoffYear = 2024,
-        targetSheetTitle = "Historico_2023_2024",
-        movimientosToArchive = listOf(
-            samplePreviewMovimiento("m-1", "2023-05-12", "2023-05"),
-            samplePreviewMovimiento("m-2", "2024-08-03", "2024-08")
-        ),
-        remainingMovimientos = listOf(
-            samplePreviewMovimiento("m-3", "2025-02-10", "2025-02")
-        ),
-        remainingLiquidacion = LiquidacionData(
-            saldos = listOf(
-                SaldoIntegrante("ana@example.com", 0L, 0L, 0L),
-                SaldoIntegrante("luis@example.com", 0L, 0L, 0L)
-            ),
-            transferencias = emptyList()
-        ),
-        blockers = emptyList(),
-        archivedGastosCount = 3_520,
-        archivedIngresosCount = 400,
-        archivedTransferenciasCount = 290
-    )
-    CuadraCasaTheme(dynamicColor = false) {
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.extraLarge
+    ArchiveChecklistCard(blockers = plan.blockers)
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        val moveCount = plan.movimientosToArchive.size
+        val ctaLabel = pluralStringResource(
+            R.plurals.archive_cta_button,
+            moveCount,
+            formatArchiveCount(moveCount)
+        )
+        Button(
+            onClick = onRequestConfirm,
+            enabled = plan.canArchive,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier
+                .widthIn(max = 320.dp)
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
         ) {
-            ArchiveHistorySheetContent(
-                state = ArchiveHistoryUiState(isOpen = true, plan = plan),
-                onSelectCutoffYear = {},
-                onRequestConfirm = {},
-                onRetryAnalyze = {},
-                onDismiss = {}
+            Icon(
+                imageVector = CuadraCasaIcons.Archive,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
             )
+            Spacer(modifier = Modifier.size(8.dp))
+            Text(ctaLabel)
         }
-    }
-}
-
-@Preview(name = "Archivado bloqueado")
-@Composable
-private fun ArchiveHistoryBlockedPreview() {
-    val unsettled = listOf(
-        SaldoIntegrante("ana@example.com", 120_000L, 60_000L, 60_000L),
-        SaldoIntegrante("luis@example.com", 0L, 60_000L, -60_000L)
-    )
-    val plan = ArchivePlan(
-        totalActiveCount = 4_120,
-        isRecommended = false,
-        maxEligibleClosedYear = 2024,
-        archivableYears = listOf(
-            ArchiveYearSummary(
-                year = 2023,
-                count = 1_450,
-                gastosCount = 1_200,
-                ingresosCount = 150,
-                transferenciasCount = 100
-            ),
-            ArchiveYearSummary(
-                year = 2024,
-                count = 1_670,
-                gastosCount = 1_400,
-                ingresosCount = 170,
-                transferenciasCount = 100
-            )
-        ),
-        selectedCutoffYear = 2023,
-        targetSheetTitle = "Historico_2023",
-        movimientosToArchive = listOf(
-            samplePreviewMovimiento("m-1", "2023-12-28", "2023-12")
-        ),
-        remainingMovimientos = listOf(
-            samplePreviewMovimiento("m-2", "2024-01-05", "2024-01")
-        ),
-        remainingLiquidacion = LiquidacionData(
-            saldos = unsettled,
-            transferencias = emptyList()
-        ),
-        blockers = listOf(
-            ArchiveBlocker.CrossYearSettlementBalance(
-                maxAbsBalanceClp = 60_000L,
-                remainingUnsettledMembers = unsettled
-            )
-        ),
-        archivedGastosCount = 1_200,
-        archivedIngresosCount = 150,
-        archivedTransferenciasCount = 100
-    )
-    CuadraCasaTheme(dynamicColor = false) {
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.extraLarge
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier
+                .widthIn(max = 320.dp)
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
         ) {
-            ArchiveHistorySheetContent(
-                state = ArchiveHistoryUiState(isOpen = true, plan = plan),
-                onSelectCutoffYear = {},
-                onRequestConfirm = {},
-                onRetryAnalyze = {},
-                onDismiss = {}
-            )
+            Text(stringResource(R.string.common_cancel))
         }
     }
 }

@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.ui.theme
 
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -16,9 +17,16 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
@@ -147,8 +155,46 @@ fun <T> AdaptiveSegmentedSelector(
 
 val LocalReducedMotionEnabled = staticCompositionLocalOf { false }
 
+/**
+ * Inset inferior del sistema (barra gestual / barra de navegación) expuesto cuando la
+ * navegación principal usa [androidx.compose.material3.NavigationRail] y `NavDisplay`
+ * omite el padding inferior para permitir desplazamiento edge-to-edge detrás de la barra.
+ */
+val LocalBottomNavigationInsetPadding = compositionLocalOf { 0.dp }
+
 @Composable
 fun rememberReducedMotionEnabled(): Boolean = LocalReducedMotionEnabled.current
+
+/**
+ * Devuelve `true` cuando un lector de pantalla con exploración táctil (p. ej. TalkBack)
+ * está activo, para evitar comportamientos de barra colapsable que dificulten el foco.
+ */
+@Composable
+fun rememberTouchExplorationEnabled(): Boolean {
+    val context = LocalContext.current
+    val accessibilityManager = remember(context) {
+        runCatching {
+            context.getSystemService(AccessibilityManager::class.java)
+        }.getOrNull()
+    }
+    var enabled by remember(accessibilityManager) {
+        mutableStateOf(
+            runCatching { accessibilityManager?.isTouchExplorationEnabled == true }
+                .getOrDefault(false)
+        )
+    }
+    DisposableEffect(accessibilityManager) {
+        val manager = accessibilityManager ?: return@DisposableEffect onDispose {}
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { isEnabled ->
+            enabled = isEnabled
+        }
+        runCatching { manager.addTouchExplorationStateChangeListener(listener) }
+        onDispose {
+            runCatching { manager.removeTouchExplorationStateChangeListener(listener) }
+        }
+    }
+    return enabled
+}
 
 @Composable
 fun AdaptiveContentContainer(

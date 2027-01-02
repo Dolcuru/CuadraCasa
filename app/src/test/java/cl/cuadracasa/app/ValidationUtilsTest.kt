@@ -225,4 +225,17 @@ class ValidationUtilsTest {
         val generic = IllegalStateException("token=abc123 user@example.com")
         assertEquals("IllegalStateException", generic.safeLogSummary())
     }
+
+    @Test
+    fun `isValidSpreadsheetId acepta IDs validos y rechaza caracteres invalidos`() {
+        assertTrue(
+            ValidationUtils.isValidSpreadsheetId("1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms")
+        )
+        assertTrue(ValidationUtils.isValidSpreadsheetId("  sheet_id-123  "))
+        assertFalse(ValidationUtils.isValidSpreadsheetId(""))
+        assertFalse(ValidationUtils.isValidSpreadsheetId("   "))
+        assertFalse(ValidationUtils.isValidSpreadsheetId("abc/def"))
+        assertFalse(ValidationUtils.isValidSpreadsheetId("abc?foo=bar"))
+        assertFalse(ValidationUtils.isValidSpreadsheetId("abc#frag"))
+    }
 }

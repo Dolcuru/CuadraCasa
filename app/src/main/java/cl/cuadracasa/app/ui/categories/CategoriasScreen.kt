@@ -52,9 +52,11 @@ import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.AdaptiveSegmentedSelector
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.LocalBottomNavigationInsetPadding
 import kotlinx.coroutines.launch
 
 private val CategoriasTipoOptions = listOf(
@@ -157,6 +159,7 @@ fun CategoriasScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         AdaptiveContentContainer(maxWidth = 840.dp) {
+            val bottomNavInset = LocalBottomNavigationInsetPadding.current
             Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -164,7 +167,7 @@ fun CategoriasScreen(
                         start = 16.dp,
                         top = 16.dp,
                         end = 16.dp,
-                        bottom = 88.dp
+                        bottom = 88.dp + bottomNavInset
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -286,31 +289,37 @@ fun CategoriasScreen(
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f)
                                             )
-                                            IconButton(
-                                                onClick = { editingCategory = category },
-                                                enabled = !uiState.isSaving
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Edit,
-                                                    contentDescription = stringResource(
-                                                        R.string.movimiento_card_action_edit,
-                                                        category
-                                                    )
-                                                )
-                                            }
-                                            if (uiState.canRemove) {
+                                            val editLabel = stringResource(
+                                                R.string.movimiento_card_action_edit,
+                                                category
+                                            )
+                                            PlainTooltipBox(tooltip = editLabel) {
                                                 IconButton(
-                                                    onClick = { deletingCategory = category },
+                                                    onClick = { editingCategory = category },
                                                     enabled = !uiState.isSaving
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Default.Delete,
-                                                        contentDescription = stringResource(
-                                                            R.string.movimiento_card_action_delete,
-                                                            category
-                                                        ),
-                                                        tint = MaterialTheme.colorScheme.error
+                                                        imageVector = Icons.Default.Edit,
+                                                        contentDescription = editLabel
                                                     )
+                                                }
+                                            }
+                                            if (uiState.canRemove) {
+                                                val deleteLabel = stringResource(
+                                                    R.string.movimiento_card_action_delete,
+                                                    category
+                                                )
+                                                PlainTooltipBox(tooltip = deleteLabel) {
+                                                    IconButton(
+                                                        onClick = { deletingCategory = category },
+                                                        enabled = !uiState.isSaving
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Delete,
+                                                            contentDescription = deleteLabel,
+                                                            tint = MaterialTheme.colorScheme.error
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -367,7 +376,12 @@ fun CategoriasScreen(
                         },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(16.dp)
+                            .padding(
+                                start = 16.dp,
+                                top = 16.dp,
+                                end = 16.dp,
+                                bottom = 16.dp + bottomNavInset
+                            )
                             .let { mod ->
                                 if (uiState.isSaving) {
                                     mod.semantics { contentDescription = savingCategoryA11y }

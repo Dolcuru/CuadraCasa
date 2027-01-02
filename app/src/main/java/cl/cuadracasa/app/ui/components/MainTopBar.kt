@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,7 +81,8 @@ fun MainTopBarSection(
     onNavigateToRoute: (String) -> Unit,
     modifier: Modifier = Modifier,
     showNavigationIcon: Boolean = true,
-    showUtilityStrip: Boolean = true
+    showUtilityStrip: Boolean = true,
+    scrollBehavior: TopAppBarScrollBehavior? = null
 ) {
     val screenTitle = when (currentRoute) {
         Routes.TAB_RESUMEN -> stringResource(R.string.top_bar_title_resumen)
@@ -122,16 +124,24 @@ fun MainTopBarSection(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             TopAppBar(
+                scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.background
                 ),
                 navigationIcon = {
                     if (showNavigationIcon) {
-                        IconButton(onClick = onOpenDrawer) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = stringResource(R.string.common_open_menu)
-                            )
+                        val openMenuLabel = stringResource(R.string.common_open_menu)
+                        PlainTooltipBox(
+                            tooltip = openMenuLabel,
+                            placeBelow = true
+                        ) {
+                            IconButton(onClick = onOpenDrawer) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = openMenuLabel
+                                )
+                            }
                         }
                     }
                 },
@@ -158,39 +168,66 @@ fun MainTopBarSection(
                 actions = {
                     val isSyncing = syncStatus == SyncStatus.SINCRONIZANDO
                     val needsReauth = syncStatus == SyncStatus.REQUIERE_REAUTORIZACION
-                    IconButton(
-                        onClick = if (needsReauth) onReauthorizeAndSync else onSyncNow,
-                        enabled = !isSyncing,
-                        modifier = if (isSyncing) {
-                            Modifier.semantics {
-                                contentDescription = syncingA11y
-                            }
-                        } else {
-                            Modifier
-                        }
+                    val syncTooltipLabel = when {
+                        isSyncing -> syncingA11y
+
+                        needsReauth -> stringResource(R.string.top_bar_reauthorize_and_sync)
+
+                        else -> stringResource(
+                            R.string.keyboard_shortcut_sync_tooltip,
+                            stringResource(R.string.top_bar_sync_now)
+                        )
+                    }
+                    PlainTooltipBox(
+                        tooltip = syncTooltipLabel,
+                        placeBelow = true
                     ) {
-                        if (isSyncing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else if (needsReauth) {
-                            val reauthIcon: @Composable () -> Unit = {
-                                Icon(
-                                    imageVector = Icons.Default.Warning,
-                                    contentDescription = if (pendingCount > 0) {
-                                        pluralStringResource(
-                                            R.plurals.top_bar_reauthorize_and_sync_pending,
-                                            pendingCount,
-                                            pendingCount
-                                        )
-                                    } else {
-                                        stringResource(R.string.top_bar_reauthorize_and_sync)
-                                    },
-                                    tint = MaterialTheme.semanticColors.warning
-                                )
+                        IconButton(
+                            onClick = if (needsReauth) onReauthorizeAndSync else onSyncNow,
+                            enabled = !isSyncing,
+                            modifier = if (isSyncing) {
+                                Modifier.semantics {
+                                    contentDescription = syncingA11y
+                                }
+                            } else {
+                                Modifier
                             }
-                            if (pendingCount > 0) {
+                        ) {
+                            if (isSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else if (needsReauth) {
+                                val reauthIcon: @Composable () -> Unit = {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = if (pendingCount > 0) {
+                                            pluralStringResource(
+                                                R.plurals.top_bar_reauthorize_and_sync_pending,
+                                                pendingCount,
+                                                pendingCount
+                                            )
+                                        } else {
+                                            stringResource(R.string.top_bar_reauthorize_and_sync)
+                                        },
+                                        tint = MaterialTheme.semanticColors.warning
+                                    )
+                                }
+                                if (pendingCount > 0) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge(modifier = Modifier.clearAndSetSemantics {}) {
+                                                Text(pendingCount.toString())
+                                            }
+                                        }
+                                    ) {
+                                        reauthIcon()
+                                    }
+                                } else {
+                                    reauthIcon()
+                                }
+                            } else if (pendingCount > 0) {
                                 BadgedBox(
                                     badge = {
                                         Badge(modifier = Modifier.clearAndSetSemantics {}) {
@@ -198,46 +235,38 @@ fun MainTopBarSection(
                                         }
                                     }
                                 ) {
-                                    reauthIcon()
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = pluralStringResource(
+                                            R.plurals.top_bar_sync_now_pending,
+                                            pendingCount,
+                                            pendingCount
+                                        )
+                                    )
                                 }
                             } else {
-                                reauthIcon()
-                            }
-                        } else if (pendingCount > 0) {
-                            BadgedBox(
-                                badge = {
-                                    Badge(modifier = Modifier.clearAndSetSemantics {}) {
-                                        Text(pendingCount.toString())
-                                    }
-                                }
-                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription = pluralStringResource(
-                                        R.plurals.top_bar_sync_now_pending,
-                                        pendingCount,
-                                        pendingCount
-                                    )
+                                    contentDescription = stringResource(R.string.top_bar_sync_now)
                                 )
                             }
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = stringResource(R.string.top_bar_sync_now)
-                            )
                         }
                     }
 
                     if (!spreadsheetId.isNullOrBlank()) {
                         if (collapseSecondaryActions) {
+                            val moreOptionsLabel = stringResource(R.string.top_bar_more_options)
                             Box {
-                                IconButton(onClick = { showOverflowMenu = true }) {
-                                    Icon(
-                                        imageVector = Icons.Default.MoreVert,
-                                        contentDescription = stringResource(
-                                            R.string.top_bar_more_options
+                                PlainTooltipBox(
+                                    tooltip = moreOptionsLabel,
+                                    placeBelow = true
+                                ) {
+                                    IconButton(onClick = { showOverflowMenu = true }) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = moreOptionsLabel
                                         )
-                                    )
+                                    }
                                 }
                                 DropdownMenu(
                                     expanded = showOverflowMenu,
@@ -280,21 +309,31 @@ fun MainTopBarSection(
                                 }
                             }
                         } else {
-                            IconButton(onClick = { onOpenSpreadsheet(spreadsheetId) }) {
-                                Icon(
-                                    imageVector = CuadraCasaIcons.OpenInNew,
-                                    contentDescription = stringResource(
-                                        R.string.top_bar_open_sheets
+                            val openSheetsLabel = stringResource(R.string.top_bar_open_sheets)
+                            val shareSheetLabel = stringResource(
+                                R.string.top_bar_share_spreadsheet
+                            )
+                            PlainTooltipBox(
+                                tooltip = openSheetsLabel,
+                                placeBelow = true
+                            ) {
+                                IconButton(onClick = { onOpenSpreadsheet(spreadsheetId) }) {
+                                    Icon(
+                                        imageVector = CuadraCasaIcons.OpenInNew,
+                                        contentDescription = openSheetsLabel
                                     )
-                                )
+                                }
                             }
-                            IconButton(onClick = { onShareSpreadsheet(spreadsheetId) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Share,
-                                    contentDescription = stringResource(
-                                        R.string.top_bar_share_spreadsheet
+                            PlainTooltipBox(
+                                tooltip = shareSheetLabel,
+                                placeBelow = true
+                            ) {
+                                IconButton(onClick = { onShareSpreadsheet(spreadsheetId) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Share,
+                                        contentDescription = shareSheetLabel
                                     )
-                                )
+                                }
                             }
                         }
                     }
@@ -343,13 +382,15 @@ private fun SmartUtilityStrip(
     val showBalanceChip = metrics.userNetBalanceClp != null && currentRoute != Routes.TAB_SALDOS
     val showUsdChip = currentRoute == Routes.TAB_REGISTRAR || topBarState.usdRate != null
 
-    if (!showHouseChip &&
-        !isDrawerRoute &&
-        !showCopyBudgetChip &&
-        !showSyncChip &&
-        !showBalanceChip &&
-        !showUsdChip
-    ) {
+    val hasAnyUtilityChip = listOf(
+        showHouseChip,
+        isDrawerRoute,
+        showCopyBudgetChip,
+        showSyncChip,
+        showBalanceChip,
+        showUsdChip
+    ).any { it }
+    if (!hasAnyUtilityChip) {
         return
     }
 
@@ -618,7 +659,8 @@ private fun MainTopBarSectionLightPreview() {
 }
 
 @Preview(showBackground = true, widthDp = 360)
-@Preview(showBackground = true, widthDp = 360, fontScale = 1.3f)
+@Preview(showBackground = true, widthDp = 360, fontScale = 1.35f)
+@Preview(showBackground = true, widthDp = 320, fontScale = 2.0f)
 @Composable
 private fun MainTopBarSectionDarkPreview() {
     CuadraCasaTheme(darkTheme = true, dynamicColor = false) {

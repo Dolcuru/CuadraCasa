@@ -92,7 +92,7 @@ class HouseholdConfigRepository @Inject constructor(
         }
         val createdId = createdSpreadsheet.spreadsheetId
             ?: error("Google Sheets no devolvió spreadsheetId.")
-        val formulaArgSeparator = SheetsRepository.formulaArgSeparatorForLocale(
+        val formulaArgSeparator = SheetsRowMapper.formulaArgSeparatorForLocale(
             createdSpreadsheet.properties?.locale
         )
 
@@ -127,7 +127,7 @@ class HouseholdConfigRepository @Inject constructor(
                 ).apply {
                     add(Constants.PRESUPUESTO_HEADERS)
                     addAll(
-                        SheetsRepository.buildPresupuestoCategoryRows(
+                        SheetsRowMapper.buildPresupuestoCategoryRows(
                             mesReferencia = currentMonth,
                             updatedAt = nowUtc,
                             argSeparator = formulaArgSeparator

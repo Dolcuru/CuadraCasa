@@ -55,7 +55,7 @@ class StatementFileReader @Inject constructor(
                 "El permiso para leer el archivo expiró. Selecciónalo nuevamente.",
                 e
             )
-        } ?: throw IllegalStateException("No se pudo abrir el archivo seleccionado.")
+        } ?: error("No se pudo abrir el archivo seleccionado.")
 
         val text = input.use { stream ->
             val headerBytes = ByteArray(PDF_MAGIC_HEADER.length)
@@ -114,7 +114,7 @@ class StatementFileReader @Inject constructor(
                 stripper.getText(doc).orEmpty()
             }
         } catch (_: InvalidPasswordException) {
-            throw IllegalStateException(ENCRYPTED_PDF_MESSAGE)
+            error(ENCRYPTED_PDF_MESSAGE)
         }
     }
 
@@ -139,7 +139,7 @@ class StatementFileReader @Inject constructor(
         if (prefix.isNotEmpty()) {
             total += prefix.size
             if (total > maxBytes) {
-                throw IllegalStateException(tooLargeMessage)
+                error(tooLargeMessage)
             }
             output.write(prefix)
         }
@@ -149,7 +149,7 @@ class StatementFileReader @Inject constructor(
             if (read < 0) break
             total += read
             if (total > maxBytes) {
-                throw IllegalStateException(tooLargeMessage)
+                error(tooLargeMessage)
             }
             output.write(buffer, 0, read)
         }

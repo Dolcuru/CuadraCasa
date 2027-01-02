@@ -335,56 +335,90 @@ object ArchiveHistoryPlanner {
         // re-parsear JSON de 8.000+ movimientos por cada año candidato.
         val pagadoByYear = HashMap<Int?, LongArray>()
         val correspondeByYear = HashMap<Int?, LongArray>()
-
-        for ((mov, year) in yearsByMov) {
-            if (mov.tipoMovimiento != TipoMovimiento.GASTO &&
-                mov.tipoMovimiento != TipoMovimiento.TRANSFERENCIA
-            ) {
-                continue
-            }
-            val payerIndex = emailKeyToIndex[mov.pagadoPor.trim().lowercase(Locale.ROOT)]
-            val parsedDetalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
-            val effectiveDetalle = when {
-                parsedDetalle.isNotEmpty() -> parsedDetalle
-
-                mov.tipoMovimiento == TipoMovimiento.GASTO &&
-                    mov.modoReparto == cl.cuadracasa.app.domain.model.ModoReparto.PERSONAL &&
-                    payerIndex != null -> mapOf(activeMembers[payerIndex].email.trim() to 100.0)
-
-                else -> continue
-            }
-
-            val pagadoArr = pagadoByYear.getOrPut(year) { LongArray(memberCount) }
-            val correspondeArr = correspondeByYear.getOrPut(year) { LongArray(memberCount) }
-
-            if (payerIndex != null) {
-                pagadoArr[payerIndex] += mov.montoClp
-            }
-            val shares = RepartoCalculator.distribuirMovimientoClp(mov, effectiveDetalle)
-            for ((emailLower, shareClp) in shares) {
-                val memberIdx = emailKeyToIndex[emailLower] ?: continue
-                correspondeArr[memberIdx] += shareClp
-            }
+        yearsByMov.forEach { (mov, year) ->
+            accumulateArchiveYearMovement(
+                mov = mov,
+                year = year,
+                activeMembers = activeMembers,
+                emailKeyToIndex = emailKeyToIndex,
+                pagadoByYear = pagadoByYear,
+                correspondeByYear = correspondeByYear
+            )
         }
 
         val allYearsKeys = (pagadoByYear.keys + correspondeByYear.keys).toSet()
         return candidateYearsDesc.firstOrNull { candidate ->
-            val remPagado = LongArray(memberCount)
-            val remCorresponde = LongArray(memberCount)
-            for (yearKey in allYearsKeys) {
-                if (yearKey == null || yearKey > candidate) {
-                    pagadoByYear[yearKey]?.let { arr ->
-                        for (i in 0 until memberCount) remPagado[i] += arr[i]
-                    }
-                    correspondeByYear[yearKey]?.let { arr ->
-                        for (i in 0 until memberCount) remCorresponde[i] += arr[i]
-                    }
+            isRemainingBalancedForCutoff(
+                candidate = candidate,
+                memberCount = memberCount,
+                allYearsKeys = allYearsKeys,
+                pagadoByYear = pagadoByYear,
+                correspondeByYear = correspondeByYear
+            )
+        } ?: candidateYearsDesc.first()
+    }
+
+    private fun accumulateArchiveYearMovement(
+        mov: Movimiento,
+        year: Int?,
+        activeMembers: List<Integrante>,
+        emailKeyToIndex: Map<String, Int>,
+        pagadoByYear: MutableMap<Int?, LongArray>,
+        correspondeByYear: MutableMap<Int?, LongArray>
+    ) {
+        if (mov.tipoMovimiento != TipoMovimiento.GASTO &&
+            mov.tipoMovimiento != TipoMovimiento.TRANSFERENCIA
+        ) {
+            return
+        }
+        val payerIndex = emailKeyToIndex[mov.pagadoPor.trim().lowercase(Locale.ROOT)]
+        val parsedDetalle = RepartoCalculator.fromJson(mov.detalleRepartoJson)
+        val effectiveDetalle = when {
+            parsedDetalle.isNotEmpty() -> parsedDetalle
+
+            mov.tipoMovimiento == TipoMovimiento.GASTO &&
+                mov.modoReparto == cl.cuadracasa.app.domain.model.ModoReparto.PERSONAL &&
+                payerIndex != null -> mapOf(activeMembers[payerIndex].email.trim() to 100.0)
+
+            else -> return
+        }
+
+        val memberCount = activeMembers.size
+        val pagadoArr = pagadoByYear.getOrPut(year) { LongArray(memberCount) }
+        val correspondeArr = correspondeByYear.getOrPut(year) { LongArray(memberCount) }
+        if (payerIndex != null) {
+            pagadoArr[payerIndex] += mov.montoClp
+        }
+        RepartoCalculator.distribuirMovimientoClp(mov, effectiveDetalle)
+            .forEach { (emailLower, shareClp) ->
+                emailKeyToIndex[emailLower]?.let { memberIdx ->
+                    correspondeArr[memberIdx] += shareClp
                 }
             }
-            (0 until memberCount).all { i ->
-                abs(remPagado[i] - remCorresponde[i]) <= BALANCE_TOLERANCE_CLP
+    }
+
+    private fun isRemainingBalancedForCutoff(
+        candidate: Int,
+        memberCount: Int,
+        allYearsKeys: Set<Int?>,
+        pagadoByYear: Map<Int?, LongArray>,
+        correspondeByYear: Map<Int?, LongArray>
+    ): Boolean {
+        val remPagado = LongArray(memberCount)
+        val remCorresponde = LongArray(memberCount)
+        allYearsKeys
+            .filter { yearKey -> yearKey == null || yearKey > candidate }
+            .forEach { yearKey ->
+                pagadoByYear[yearKey]?.let { arr ->
+                    for (i in 0 until memberCount) remPagado[i] += arr[i]
+                }
+                correspondeByYear[yearKey]?.let { arr ->
+                    for (i in 0 until memberCount) remCorresponde[i] += arr[i]
+                }
             }
-        } ?: candidateYearsDesc.first()
+        return (0 until memberCount).all { i ->
+            abs(remPagado[i] - remCorresponde[i]) <= BALANCE_TOLERANCE_CLP
+        }
     }
 
     private fun parseYearFromMesAnio(rawMesAnio: String): Int? {

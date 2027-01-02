@@ -16,6 +16,7 @@ En Windows PowerShell 5.1 (con `JAVA_HOME = C:\Program Files\Android\Android Stu
 2. Revisar que la compilación Kotlin no emita warnings nuevos.
 
 ## 3. Generar artefactos firmados (R8)
+> **Importante:** ejecutar cada flavor en una invocación separada (secuencial, nunca juntos en un mismo `gradlew` paralelo) para evitar contención de heap/CPU de R8 Full Mode. Además `app/build.gradle.kts` serializa `minify*WithR8` mediante `BuildService` (`maxParallelUsages = 1`).
 - Play Store (AAB): `.\gradlew.bat :app:bundlePlayRelease` -> `app/build/outputs/bundle/playRelease/app-play-release.aab`
 - GitHub directo (APK): `.\gradlew.bat :app:assembleDirectRelease` -> `app/build/outputs/apk/direct/release/app-direct-release.apk`
 

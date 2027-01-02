@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.data.local.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import cl.cuadracasa.app.domain.model.ModoReparto
@@ -23,7 +24,9 @@ data class PendingMovimientoEntity(
     val detalleRepartoJson: String,
     val registradoPor: String,
     val tipoMovimiento: String = TipoMovimiento.GASTO.sheetValue,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "0")
+    val isDeletedPending: Boolean = false
 ) {
     fun toDomain(): Movimiento = Movimiento(
         idUuid = idUuid,

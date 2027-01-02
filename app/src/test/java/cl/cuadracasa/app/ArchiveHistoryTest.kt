@@ -6,7 +6,7 @@ import cl.cuadracasa.app.data.remote.GoogleApiProvider
 import cl.cuadracasa.app.data.remote.GoogleSheetsRestClient
 import cl.cuadracasa.app.data.remote.HttpResponse
 import cl.cuadracasa.app.data.remote.SheetsApiExecutor
-import cl.cuadracasa.app.data.remote.SheetsRepository
+import cl.cuadracasa.app.data.remote.SheetsRowMapper
 import cl.cuadracasa.app.domain.logic.ArchiveBlocker
 import cl.cuadracasa.app.domain.logic.ArchiveHistoryPlanner
 import cl.cuadracasa.app.domain.logic.RepartoCalculator
@@ -487,10 +487,10 @@ class ArchiveHistoryTest {
             listOf<Any>("uuid-2"),
             listOf<Any>("   ")
         )
-        val rows = SheetsRepository.findRowNumbersByUuids(columnA, setOf("uuid-1", "uuid-2"))
+        val rows = SheetsRowMapper.findRowNumbersByUuids(columnA, setOf("uuid-1", "uuid-2"))
         assertEquals(listOf(3, 5), rows)
         assertTrue(rows.all { it >= 2 })
-        assertEquals(emptyList<Int>(), SheetsRepository.findRowNumbersByUuids(columnA, emptySet()))
+        assertEquals(emptyList<Int>(), SheetsRowMapper.findRowNumbersByUuids(columnA, emptySet()))
 
         val candidates = listOf(
             mov("u1", "2024-01-01", descripcion = "Ya en archivo"),
@@ -506,7 +506,7 @@ class ArchiveHistoryTest {
             ),
             mov("   ", "2024-01-06", descripcion = "UUID vacio")
         )
-        val filtered = SheetsRepository.filterMovimientosNotInArchive(
+        val filtered = SheetsRowMapper.filterMovimientosNotInArchive(
             movimientos = candidates,
             existingArchiveUuidsNormalized = setOf("u1")
         )

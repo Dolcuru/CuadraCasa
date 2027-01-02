@@ -19,6 +19,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +54,7 @@ class MainTopBarViewModel @Inject constructor(
 
     private val usdRate = MutableStateFlow<Double?>(null)
     private val isRefreshingUsd = MutableStateFlow(false)
+    private var activeBalanceJob: Job? = null
 
     private val _snackbarMessages = Channel<String>(capacity = Channel.BUFFERED)
     val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
@@ -92,6 +94,8 @@ class MainTopBarViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect { spreadsheetId ->
+                    activeBalanceJob?.cancel()
+                    topBarStateRepository.updateUserBalance(null)
                     widgetUpdater.clearSnapshot()
                     if (!spreadsheetId.isNullOrBlank()) {
                         refreshUserBalanceSilently()
@@ -156,7 +160,8 @@ class MainTopBarViewModel @Inject constructor(
     }
 
     fun refreshUserBalanceSilently() {
-        viewModelScope.launch {
+        activeBalanceJob?.cancel()
+        activeBalanceJob = viewModelScope.launch {
             val spreadsheetId = preferencesRepository.getSpreadsheetId() ?: return@launch
             val userEmail = preferencesRepository.getUserEmail()?.trim().orEmpty()
             if (userEmail.isBlank()) return@launch
@@ -167,6 +172,7 @@ class MainTopBarViewModel @Inject constructor(
             } catch (_: Exception) {
                 null
             } ?: return@launch
+            if (preferencesRepository.getSpreadsheetId() != spreadsheetId) return@launch
             val userSaldo = liquidacion.saldos.firstOrNull {
                 it.integrante.equals(userEmail, ignoreCase = true)
             }

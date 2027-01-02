@@ -54,6 +54,7 @@ import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.TipoMovimiento
 import cl.cuadracasa.app.ui.common.AmountOutlinedTextField
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.theme.AdaptiveSegmentedSelector
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
@@ -267,14 +268,15 @@ private fun ReceiptScanBadgeCard(badgeText: String, onDismiss: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(onClick = onDismiss) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = stringResource(
-                        R.string.expense_dismiss_receipt_badge_a11y
-                    ),
-                    modifier = Modifier.size(18.dp)
-                )
+            val dismissBadgeLabel = stringResource(R.string.expense_dismiss_receipt_badge_a11y)
+            PlainTooltipBox(tooltip = dismissBadgeLabel) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = dismissBadgeLabel,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }
@@ -673,17 +675,20 @@ private fun SingleAmountWithCurrencyRow(
             inputFilter = if (isClp) AmountExpressionEvaluator::sanitizeClpExpression else null,
             trailingIcon = if (isClp) {
                 {
-                    IconButton(
-                        onClick = onAppendPlus,
-                        enabled = uiState.montoInput.isNotEmpty() &&
-                            !uiState.montoInput.endsWith("+")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = stringResource(
-                                R.string.expense_add_another_amount_a11y
+                    val addAmountLabel = stringResource(
+                        R.string.expense_add_another_amount_a11y
+                    )
+                    PlainTooltipBox(tooltip = addAmountLabel) {
+                        IconButton(
+                            onClick = onAppendPlus,
+                            enabled = uiState.montoInput.isNotEmpty() &&
+                                !uiState.montoInput.endsWith("+")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = addAmountLabel
                             )
-                        )
+                        }
                     }
                 }
             } else {

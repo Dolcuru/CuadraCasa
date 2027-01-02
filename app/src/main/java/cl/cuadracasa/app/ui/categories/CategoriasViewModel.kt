@@ -4,8 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
+import cl.cuadracasa.app.data.local.PendingMovimientosRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
-import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.remote.CategoriesConfig
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
@@ -51,7 +51,7 @@ class CategoriasViewModel @Inject constructor(
     private val householdConfigRepository: HouseholdConfigRepository,
     private val sheetsRepository: SheetsRepository,
     private val preferencesRepository: PreferencesRepository,
-    private val pendingMovimientoDao: PendingMovimientoDao,
+    private val pendingMovimientosRepository: PendingMovimientosRepository,
     private val reauthCoordinator: ReauthCoordinator
 ) : ViewModel() {
 
@@ -133,22 +133,7 @@ class CategoriasViewModel @Inject constructor(
     fun addCategory(name: String) {
         val state = _uiState.value
         if (state.isSaving) return
-        val clean = name.trim()
-        val currentList = state.activeCategories
-
-        if (clean.isBlank()) {
-            emitSnackbar("Ingresa un nombre de categoría válido.")
-            return
-        }
-        if (currentList.size >= Constants.MAX_CATEGORIES_PER_TYPE) {
-            emitSnackbar("Se alcanzó el límite de ${Constants.MAX_CATEGORIES_PER_TYPE} categorías.")
-            return
-        }
-        if (currentList.any { it.equals(clean, ignoreCase = true) }) {
-            emitSnackbar("Ya existe una categoría con ese nombre.")
-            return
-        }
-
+        val clean = validateNewCategoryName(name, state.activeCategories) ?: return
         val isIngreso = state.selectedTipo == TipoMovimiento.INGRESO
         _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launchWithReauthRetry(
@@ -163,90 +148,78 @@ class CategoriasViewModel @Inject constructor(
                 _uiState.update { it.copy(isSaving = false) }
                 return@launchWithReauthRetry
             }
-            _uiState.update { it.copy(isSaving = true, errorMessage = null) }
-            try {
-                val result = householdConfigRepository.addCategoryAndSync(
-                    spreadsheetId = spreadsheetId,
-                    name = clean,
-                    isIngreso = isIngreso
-                )
-                refreshGate.markLoaded(householdConfigRepository.configVersion)
-                _uiState.update {
-                    it.copy(
-                        gastos = result.config.gastos,
-                        ingresos = result.config.ingresos,
-                        isSaving = false,
-                        errorMessage = null
-                    )
-                }
-                emitSnackbar(
-                    result.presupuestoSyncWarning ?: "Categoría agregada correctamente."
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: UnauthorizedException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update { it.copy(isSaving = false) }
-                emitSnackbar(
-                    formatUserFacingError(e, "No se pudieron guardar las categorías.")
+            persistAddedCategory(spreadsheetId, clean, isIngreso)
+        }
+    }
+
+    private fun validateNewCategoryName(name: String, currentList: List<String>): String? {
+        val clean = name.trim()
+        val error = when {
+            clean.isBlank() -> "Ingresa un nombre de categoría válido."
+
+            currentList.size >= Constants.MAX_CATEGORIES_PER_TYPE ->
+                "Se alcanzó el límite de ${Constants.MAX_CATEGORIES_PER_TYPE} categorías."
+
+            currentList.any { it.equals(clean, ignoreCase = true) } ->
+                "Ya existe una categoría con ese nombre."
+
+            else -> null
+        }
+        if (error != null) {
+            emitSnackbar(error)
+            return null
+        }
+        return clean
+    }
+
+    private suspend fun persistAddedCategory(
+        spreadsheetId: String,
+        cleanName: String,
+        isIngreso: Boolean
+    ) {
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+        try {
+            val result = householdConfigRepository.addCategoryAndSync(
+                spreadsheetId = spreadsheetId,
+                name = cleanName,
+                isIngreso = isIngreso
+            )
+            refreshGate.markLoaded(householdConfigRepository.configVersion)
+            _uiState.update {
+                it.copy(
+                    gastos = result.config.gastos,
+                    ingresos = result.config.ingresos,
+                    isSaving = false,
+                    errorMessage = null
                 )
             }
+            emitSnackbar(result.presupuestoSyncWarning ?: "Categoría agregada correctamente.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: UnauthorizedException) {
+            throw e
+        } catch (e: Exception) {
+            _uiState.update { it.copy(isSaving = false) }
+            emitSnackbar(formatUserFacingError(e, "No se pudieron guardar las categorías."))
         }
     }
 
     fun renameCategory(originalName: String, newName: String) {
         val state = _uiState.value
         if (state.isSaving) return
-        val cleanNew = newName.trim()
-        val currentList = state.activeCategories
-
-        if (cleanNew.isBlank()) {
-            emitSnackbar("Ingresa un nombre de categoría válido.")
-            return
-        }
-        if (originalName == cleanNew) return
-        val duplicate = currentList.any {
-            !it.equals(originalName, ignoreCase = true) && it.equals(cleanNew, ignoreCase = true)
-        }
-        if (duplicate) {
-            emitSnackbar("Ya existe otra categoría con ese nombre.")
-            return
-        }
+        val cleanNew = validateRenamedCategory(originalName, newName, state.activeCategories)
+            ?: return
 
         val selectedTipo = state.selectedTipo
         val isExpense = selectedTipo == TipoMovimiento.GASTO
         saveCategoriesMutation(
             onAfterSave = { spreadsheetId ->
-                pendingMovimientoDao.renameCategory(
-                    oldName = originalName,
+                propagateCategoryRename(
+                    spreadsheetId = spreadsheetId,
+                    originalName = originalName,
                     newName = cleanNew,
-                    tipoMovimiento = selectedTipo.sheetValue
+                    selectedTipo = selectedTipo
                 )
-                try {
-                    if (isExpense) {
-                        sheetsRepository.syncCurrentMonthPresupuestoForCategoryChange(
-                            spreadsheetId = spreadsheetId,
-                            renamedFrom = originalName,
-                            renamedTo = cleanNew
-                        )
-                    } else {
-                        sheetsRepository.renameCategoryInMovimientos(
-                            spreadsheetId = spreadsheetId,
-                            oldName = originalName,
-                            newName = cleanNew,
-                            tipoMovimiento = TipoMovimiento.INGRESO
-                        )
-                    }
-                    null
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: UnauthorizedException) {
-                    throw e
-                } catch (_: Exception) {
-                    "Categoría renombrada, pero no se pudieron actualizar todas las hojas en " +
-                        "Google Sheets. Refresca para verificar."
-                }
             },
             successMessage = "Categoría actualizada correctamente."
         ) { live ->
@@ -260,6 +233,68 @@ class CategoriasViewModel @Inject constructor(
                 if (it.equals(originalName, ignoreCase = true)) cleanNew else it
             }
             if (isExpense) live.copy(gastos = updated) else live.copy(ingresos = updated)
+        }
+    }
+
+    private fun validateRenamedCategory(
+        originalName: String,
+        newName: String,
+        currentList: List<String>
+    ): String? {
+        val cleanNew = newName.trim()
+        val error = when {
+            cleanNew.isBlank() -> "Ingresa un nombre de categoría válido."
+
+            originalName == cleanNew -> ""
+
+            currentList.any {
+                !it.equals(originalName, ignoreCase = true) &&
+                    it.equals(cleanNew, ignoreCase = true)
+            } -> "Ya existe otra categoría con ese nombre."
+
+            else -> null
+        }
+        if (error != null) {
+            if (error.isNotEmpty()) emitSnackbar(error)
+            return null
+        }
+        return cleanNew
+    }
+
+    private suspend fun propagateCategoryRename(
+        spreadsheetId: String,
+        originalName: String,
+        newName: String,
+        selectedTipo: TipoMovimiento
+    ): String? {
+        pendingMovimientosRepository.renameCategory(
+            oldName = originalName,
+            newName = newName,
+            tipoMovimiento = selectedTipo
+        )
+        return try {
+            if (selectedTipo == TipoMovimiento.GASTO) {
+                sheetsRepository.syncCurrentMonthPresupuestoForCategoryChange(
+                    spreadsheetId = spreadsheetId,
+                    renamedFrom = originalName,
+                    renamedTo = newName
+                )
+            } else {
+                sheetsRepository.renameCategoryInMovimientos(
+                    spreadsheetId = spreadsheetId,
+                    oldName = originalName,
+                    newName = newName,
+                    tipoMovimiento = TipoMovimiento.INGRESO
+                )
+            }
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: UnauthorizedException) {
+            throw e
+        } catch (_: Exception) {
+            "Categoría renombrada, pero no se pudieron actualizar todas las hojas en " +
+                "Google Sheets. Refresca para verificar."
         }
     }
 

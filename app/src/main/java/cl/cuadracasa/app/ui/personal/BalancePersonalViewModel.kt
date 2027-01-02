@@ -5,9 +5,9 @@ import androidx.lifecycle.viewModelScope
 import cl.cuadracasa.app.core.runCatchingNonFatal
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
+import cl.cuadracasa.app.data.local.PendingMovimientosRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
-import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
@@ -27,6 +27,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,7 +82,7 @@ class BalancePersonalViewModel @Inject constructor(
     private val sheetsRepository: SheetsRepository,
     private val householdConfigRepository: HouseholdConfigRepository,
     private val preferencesRepository: PreferencesRepository,
-    pendingMovimientoDao: PendingMovimientoDao,
+    pendingMovimientosRepository: PendingMovimientosRepository,
     private val crossTabNavigationRepository: CrossTabNavigationRepository,
     syncStatusRepository: SyncStatusRepository,
     private val reauthCoordinator: ReauthCoordinator,
@@ -92,13 +93,13 @@ class BalancePersonalViewModel @Inject constructor(
     private val remoteState = MutableStateFlow(PersonalBalanceRemoteState())
     private val selectionState = MutableStateFlow(PersonalBalanceSelection())
     private val refreshGate = RefreshGate()
+    private var activeRefreshJob: Job? = null
 
     val uiState: StateFlow<BalancePersonalUiState> = combine(
         remoteState,
-        pendingMovimientoDao.observePending(),
+        pendingMovimientosRepository.observePending(),
         selectionState
-    ) { remote, pendingEntities, selection ->
-        val pendingMovimientos = pendingEntities.map { it.toDomain() }
+    ) { remote, pendingMovimientos, selection ->
         val mergedMovimientos = ResumenCalculator.mergeMovimientos(
             sheetMovimientos = remote.sheetMovimientos,
             pendingMovimientos = pendingMovimientos
@@ -199,6 +200,7 @@ class BalancePersonalViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {
+                    activeRefreshJob?.cancel()
                     refreshGate.invalidate()
                     remoteState.update { current ->
                         PersonalBalanceRemoteState(
@@ -270,7 +272,8 @@ class BalancePersonalViewModel @Inject constructor(
         ) {
             return
         }
-        viewModelScope.launchWithReauthRetry(
+        activeRefreshJob?.cancel()
+        activeRefreshJob = viewModelScope.launchWithReauthRetry(
             reauthCoordinator = if (allowInteractiveReauth) reauthCoordinator else null,
             onBeforeRetryOrExpire = { remoteState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
@@ -298,6 +301,10 @@ class BalancePersonalViewModel @Inject constructor(
                 }
                 val resolvedIntegrantes = integrantes?.takeIf { it.isNotEmpty() }
                     ?: preferencesRepository.getCachedMembers()
+
+                if (preferencesRepository.getSpreadsheetId() != spreadsheetId) {
+                    return@launchWithReauthRetry
+                }
 
                 refreshGate.markLoaded(
                     configVersion = householdConfigRepository.configVersion,

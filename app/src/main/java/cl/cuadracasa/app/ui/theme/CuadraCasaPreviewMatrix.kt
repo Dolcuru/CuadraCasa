@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
@@ -25,19 +26,45 @@ import cl.cuadracasa.app.data.local.AppThemeOption
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.ThemeMode
 import cl.cuadracasa.app.data.local.db.RecurringExpenseEntity
+import cl.cuadracasa.app.domain.logic.BillSplitCalculator
+import cl.cuadracasa.app.domain.logic.LiquidacionCalculator
 import cl.cuadracasa.app.domain.logic.RecurringExpensePlanner
+import cl.cuadracasa.app.domain.logic.ResumenCalculator
+import cl.cuadracasa.app.domain.logic.statements.ParsedStatementMovement
+import cl.cuadracasa.app.domain.model.BillSplitDraft
+import cl.cuadracasa.app.domain.model.BillSplitItem
+import cl.cuadracasa.app.domain.model.BillSplitMode
+import cl.cuadracasa.app.domain.model.BillSplitParticipant
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.ModoReparto
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.domain.model.Movimiento
+import cl.cuadracasa.app.domain.model.PresupuestoItem
 import cl.cuadracasa.app.domain.model.TipoMovimiento
+import cl.cuadracasa.app.ui.balances.SaldosMovimientosContent
+import cl.cuadracasa.app.ui.balances.SaldosMovimientosUiState
+import cl.cuadracasa.app.ui.budget.PresupuestoContent
+import cl.cuadracasa.app.ui.budget.PresupuestoUiState
 import cl.cuadracasa.app.ui.components.MainTopBarSection
 import cl.cuadracasa.app.ui.components.MovimientoCard
+import cl.cuadracasa.app.ui.data.DailyMovimientoEntry
+import cl.cuadracasa.app.ui.data.DailyMovimientosGroup
+import cl.cuadracasa.app.ui.data.DatosContentList
+import cl.cuadracasa.app.ui.data.DatosUiState
+import cl.cuadracasa.app.ui.expense.NuevoGastoContent
+import cl.cuadracasa.app.ui.expense.NuevoGastoUiState
 import cl.cuadracasa.app.ui.expense.RecurringExpensesSheetContent
+import cl.cuadracasa.app.ui.imports.ImportarCartolaContent
+import cl.cuadracasa.app.ui.imports.ImportarCartolaUiState
 import cl.cuadracasa.app.ui.navigation.MainTopBarUiState
 import cl.cuadracasa.app.ui.navigation.Routes
 import cl.cuadracasa.app.ui.navigation.TopBarLiveMetrics
 import cl.cuadracasa.app.ui.settings.AppearanceAndThemeCard
+import cl.cuadracasa.app.ui.split.DividirCuentaContent
+import cl.cuadracasa.app.ui.split.DividirCuentaStep
+import cl.cuadracasa.app.ui.split.DividirCuentaUiState
+import cl.cuadracasa.app.ui.summary.ResumenContent
+import cl.cuadracasa.app.ui.summary.ResumenUiState
 import java.time.LocalDate
 
 /**
@@ -63,6 +90,12 @@ internal annotation class CuadraCasaThemeModePreviews
     uiMode = Configuration.UI_MODE_NIGHT_YES
 )
 internal annotation class CuadraCasaResponsiveAndFontPreviews
+
+@Preview(name = "Teléfono", device = Devices.PHONE)
+@Preview(name = "Plegable", device = Devices.FOLDABLE)
+@Preview(name = "Tablet", device = Devices.TABLET)
+@Preview(name = "Escritorio", device = Devices.DESKTOP)
+internal annotation class FormFactorPreviews
 
 @Composable
 internal fun PreviewFinancialSnapshotCard(themeName: String, modifier: Modifier = Modifier) {
@@ -221,7 +254,25 @@ internal fun TopBarAndCardResponsivePreview() {
 
 @CuadraCasaResponsiveAndFontPreviews
 @Composable
-internal fun AppearanceAndRecurringMatrixPreview() {
+internal fun AppearanceThemeCardMatrixPreview() {
+    CuadraCasaTheme(themeOption = AppThemeOption.PACIFIC_OCEAN, dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            AdaptiveContentContainer {
+                AppearanceAndThemeCard(
+                    themeMode = ThemeMode.LIGHT,
+                    selectedTheme = AppThemeOption.PACIFIC_OCEAN,
+                    onThemeModeSelected = {},
+                    onThemeSelected = {},
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+    }
+}
+
+@CuadraCasaResponsiveAndFontPreviews
+@Composable
+internal fun RecurringExpensesSheetMatrixPreview() {
     val summary = remember {
         RecurringExpensePlanner.evaluateForMonth(
             listOf(
@@ -241,32 +292,344 @@ internal fun AppearanceAndRecurringMatrixPreview() {
     CuadraCasaTheme(themeOption = AppThemeOption.PACIFIC_OCEAN, dynamicColor = false) {
         Surface(color = MaterialTheme.colorScheme.background) {
             AdaptiveContentContainer {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    AppearanceAndThemeCard(
-                        themeMode = ThemeMode.LIGHT,
-                        selectedTheme = AppThemeOption.PACIFIC_OCEAN,
-                        onThemeModeSelected = {},
-                        onThemeSelected = {}
-                    )
-                    RecurringExpensesSheetContent(
-                        summary = summary,
-                        expenseCategories = listOf("Arriendo/Dividendo"),
-                        integrantes = listOf(Integrante("ana@hogar.cl", "Ana")),
-                        defaultPayerEmail = "ana@hogar.cl",
-                        onSave = {},
-                        onToggleActive = { _, _ -> },
-                        onDelete = {},
-                        onRegisterNow = {},
-                        onRegisterAllDue = {},
-                        onEditAndPrefill = {},
-                        onSkipMonth = {},
-                        onDismiss = {}
-                    )
-                }
+                RecurringExpensesSheetContent(
+                    summary = summary,
+                    expenseCategories = listOf("Arriendo/Dividendo"),
+                    integrantes = listOf(Integrante("ana@hogar.cl", "Ana")),
+                    defaultPayerEmail = "ana@hogar.cl",
+                    onSave = {},
+                    onToggleActive = { _, _ -> },
+                    onDelete = {},
+                    onRegisterNow = {},
+                    onRegisterAllDue = {},
+                    onEditAndPrefill = {},
+                    onSkipMonth = {},
+                    onDismiss = {}
+                )
             }
+        }
+    }
+}
+
+private fun sampleFormFactorMembers(): List<Integrante> = listOf(
+    Integrante("ana@hogar.cl", "Ana"),
+    Integrante("beto@hogar.cl", "Beto")
+)
+
+private fun sampleFormFactorMovimientos(): List<Movimiento> = listOf(
+    samplePreviewMovimiento(),
+    Movimiento(
+        idUuid = "preview-matrix-2",
+        fecha = "2026-12-12",
+        mesAnio = "2026-12",
+        pagadoPor = "beto@hogar.cl",
+        categoria = "Cuentas y Servicios",
+        descripcion = "Cuenta luz Enel",
+        moneda = Moneda.CLP,
+        montoOriginal = 42_500.0,
+        tipoCambio = 1.0,
+        montoClp = 42_500L,
+        modoReparto = ModoReparto.IGUALES,
+        detalleRepartoJson = """{"ana@hogar.cl":50.0,"beto@hogar.cl":50.0}""",
+        registradoPor = "beto@hogar.cl",
+        tipoMovimiento = TipoMovimiento.GASTO
+    ),
+    Movimiento(
+        idUuid = "preview-matrix-3",
+        fecha = "2026-12-01",
+        mesAnio = "2026-12",
+        pagadoPor = "ana@hogar.cl",
+        categoria = "Sueldo",
+        descripcion = "Sueldo mensual",
+        moneda = Moneda.CLP,
+        montoOriginal = 1_450_000.0,
+        tipoCambio = 1.0,
+        montoClp = 1_450_000L,
+        modoReparto = ModoReparto.PERSONAL,
+        detalleRepartoJson = """{"ana@hogar.cl":100.0}""",
+        registradoPor = "ana@hogar.cl",
+        tipoMovimiento = TipoMovimiento.INGRESO
+    )
+)
+
+private fun sampleFormFactorPresupuesto(): List<PresupuestoItem> = listOf(
+    PresupuestoItem(
+        rowNumber = 2,
+        categoria = "Supermercado",
+        presupuestoMensualClp = 350_000L,
+        mesReferencia = "2026-12",
+        gastadoMesClp = 245_000L,
+        disponibleClp = 105_000L,
+        porcentajeUso = 70.0,
+        updatedAt = "2026-12-15T12:00:00Z"
+    ),
+    PresupuestoItem(
+        rowNumber = 3,
+        categoria = "Cuentas y Servicios",
+        presupuestoMensualClp = 180_000L,
+        mesReferencia = "2026-12",
+        gastadoMesClp = 152_000L,
+        disponibleClp = 28_000L,
+        porcentajeUso = 84.4,
+        updatedAt = "2026-12-15T12:00:00Z"
+    )
+)
+
+@FormFactorPreviews
+@Composable
+internal fun ResumenFormFactorPreview() {
+    val members = remember { sampleFormFactorMembers() }
+    val movs = remember { sampleFormFactorMovimientos() }
+    val budget = remember { sampleFormFactorPresupuesto() }
+    val data = remember {
+        ResumenCalculator.calcular(
+            movimientos = movs,
+            presupuestoMesActual = budget,
+            integrantes = members
+        )
+    }
+    CuadraCasaTheme(themeOption = AppThemeOption.FINTECH_NEOBANK, dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            ResumenContent(
+                uiState = ResumenUiState(
+                    hasLoadedOnce = true,
+                    data = data,
+                    selectedMonth = "2026-12"
+                )
+            )
+        }
+    }
+}
+
+@FormFactorPreviews
+@Composable
+internal fun PresupuestoFormFactorPreview() {
+    val items = remember { sampleFormFactorPresupuesto() }
+    CuadraCasaTheme(themeOption = AppThemeOption.FINTECH_NEOBANK, dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            PresupuestoContent(
+                uiState = PresupuestoUiState(
+                    currentMonth = "2026-12",
+                    selectedMonth = "2026-12",
+                    itemsByMonth = mapOf("2026-12" to items),
+                    items = items
+                ),
+                selectedMonthLabel = "Diciembre 2026"
+            )
+        }
+    }
+}
+
+@FormFactorPreviews
+@Composable
+internal fun SaldosFormFactorPreview() {
+    val members = remember { sampleFormFactorMembers() }
+    val movs = remember { sampleFormFactorMovimientos() }
+    val liquidacion = remember { LiquidacionCalculator.calcular(members, movs) }
+    CuadraCasaTheme(themeOption = AppThemeOption.FINTECH_NEOBANK, dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            SaldosMovimientosContent(
+                uiState = SaldosMovimientosUiState(
+                    liquidacion = liquidacion,
+                    movimientos = movs,
+                    memberNamesByEmail = mapOf(
+                        "ana@hogar.cl" to "Ana",
+                        "beto@hogar.cl" to "Beto"
+                    ),
+                    activeMembersCount = 2,
+                    filteredMovimientos = movs,
+                    filteredMovimientoKeys = movs.map { it.idUuid },
+                    actionableTransfers = liquidacion.transferencias
+                )
+            )
+        }
+    }
+}
+
+@FormFactorPreviews
+@Composable
+internal fun RegistrarFormFactorPreview() {
+    val members = remember { sampleFormFactorMembers() }
+    CuadraCasaTheme(themeOption = AppThemeOption.FINTECH_NEOBANK, dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            NuevoGastoContent(
+                uiState = NuevoGastoUiState(
+                    fechaIso = "2026-12-15",
+                    integrantes = members,
+                    pagadoPorEmail = "ana@hogar.cl",
+                    categoria = "Supermercado",
+                    descripcion = "Jumbo compras",
+                    montoInput = "45990",
+                    modoReparto = ModoReparto.IGUALES,
+                    userEmail = "ana@hogar.cl",
+                    userName = "Ana"
+                )
+            )
+        }
+    }
+}
+
+@FormFactorPreviews
+@Composable
+internal fun DatosFormFactorPreview() {
+    val members = remember { sampleFormFactorMembers() }
+    val movs = remember { sampleFormFactorMovimientos() }
+    CuadraCasaTheme(themeOption = AppThemeOption.FINTECH_NEOBANK, dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            DatosContentList(
+                uiState = DatosUiState(
+                    hasLoadedOnce = true,
+                    syncedMovimientos = movs,
+                    integrantes = members,
+                    memberNamesByEmail = mapOf(
+                        "ana@hogar.cl" to "Ana",
+                        "beto@hogar.cl" to "Beto"
+                    ),
+                    availableYears = listOf(2026),
+                    availableMonths = listOf("2026-12"),
+                    filteredSynced = movs,
+                    filteredSyncedKeys = movs.map { it.idUuid },
+                    groupedSyncedByDay = listOf(
+                        DailyMovimientosGroup(
+                            fechaIso = "2026-12-15",
+                            label = "15 dic",
+                            gastosClp = 127_490L,
+                            ingresosClp = 1_450_000L,
+                            transferenciasClp = 0L,
+                            entries = movs.map { DailyMovimientoEntry(it.idUuid, it) }
+                        )
+                    ),
+                    filteredCount = movs.size,
+                    filteredGastosClp = 127_490L,
+                    filteredIngresosClp = 1_450_000L
+                )
+            )
+        }
+    }
+}
+
+@FormFactorPreviews
+@Composable
+internal fun DividirCuentaFormFactorPreview() {
+    val draft = remember {
+        BillSplitDraft(
+            titulo = "Cena con amigos",
+            fechaIso = "2026-12-15",
+            mode = BillSplitMode.POR_ITEM,
+            items = listOf(
+                BillSplitItem(
+                    id = "item-1",
+                    nombre = "Pizza napolitana",
+                    precioTotalClp = 18_000L,
+                    asignadosIds = setOf("p1", "p2")
+                ),
+                BillSplitItem(
+                    id = "item-2",
+                    nombre = "Bebidas",
+                    precioTotalClp = 6_000L,
+                    asignadosIds = setOf("p1", "p2")
+                )
+            ),
+            participants = listOf(
+                BillSplitParticipant(id = "p1", nombre = "Ana", householdEmail = "ana@hogar.cl"),
+                BillSplitParticipant(id = "p2", nombre = "Beto", householdEmail = "beto@hogar.cl")
+            ),
+            payerId = "p1",
+            tipPercent = 10
+        )
+    }
+    val calc = remember(draft) { BillSplitCalculator.calculate(draft) }
+    CuadraCasaTheme(themeOption = AppThemeOption.FINTECH_NEOBANK, dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            DividirCuentaContent(
+                uiState = DividirCuentaUiState(
+                    currentStep = DividirCuentaStep.BOLETA,
+                    draft = draft,
+                    calculation = calc,
+                    householdMembers = sampleFormFactorMembers(),
+                    currentUserEmail = "ana@hogar.cl",
+                    currentUserName = "Ana"
+                ),
+                onSelectStep = {},
+                onStartNew = {},
+                onOpenHistory = {},
+                onOpenReceiptScanner = {},
+                onDismissScanBadge = {},
+                onTitleChanged = {},
+                onOpenDatePicker = {},
+                onModeSelected = {},
+                onManualTotalChanged = {},
+                onOpenAddItem = {},
+                onEditItem = {},
+                onDeleteItem = {},
+                onSplitItemIntoUnits = {},
+                onAddScannedDiff = {},
+                onDismissScannedDiff = {},
+                onTipPresetSelected = {},
+                onCustomTipChanged = {},
+                onAdjustmentTypeSelected = {},
+                onAdjustmentAmountChanged = {},
+                onExtraDistributionSelected = {},
+                onAddParticipant = {},
+                onToggleHouseholdMember = {},
+                onRemoveParticipant = {},
+                onSelectPayer = {},
+                onToggleItemAssignee = { _, _ -> },
+                onToggleItemAssignAll = {},
+                onAssignRemainingToAll = {},
+                onTogglePaid = {},
+                onIncludeItemsChanged = {},
+                onAttachReceiptImageChanged = {},
+                onIncludeTransferChanged = {},
+                onTransferInfoChanged = {},
+                onShare = {},
+                onCopy = {},
+                onLoadInRegistrar = {}
+            )
+        }
+    }
+}
+
+@FormFactorPreviews
+@Composable
+internal fun ImportarCartolaFormFactorPreview() {
+    val members = remember { sampleFormFactorMembers() }
+    val sampleItems = remember {
+        listOf(
+            ParsedStatementMovement(
+                idUuid = "imp-1",
+                fechaIso = "2026-12-15",
+                descripcion = "SUPERMERCADO JUMBO BILBAO",
+                montoClp = 45_990L,
+                tipoMovimiento = TipoMovimiento.GASTO,
+                categoria = "Supermercado",
+                sourceLabel = "Banco Itaú TC",
+                sourceFileName = "cartola_diciembre.pdf"
+            ),
+            ParsedStatementMovement(
+                idUuid = "imp-2",
+                fechaIso = "2026-12-14",
+                descripcion = "TRANSFERENCIA SUELDO",
+                montoClp = 1_450_000L,
+                tipoMovimiento = TipoMovimiento.INGRESO,
+                categoria = "Sueldo",
+                sourceLabel = "Banco BCI CC",
+                sourceFileName = "cartola_diciembre.pdf"
+            )
+        )
+    }
+    CuadraCasaTheme(themeOption = AppThemeOption.FINTECH_NEOBANK, dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            ImportarCartolaContent(
+                uiState = ImportarCartolaUiState(
+                    activeHouseName = "Casa Central",
+                    integrantes = members,
+                    selectedPayerEmail = "ana@hogar.cl",
+                    loadedFileNames = listOf("cartola_diciembre.pdf"),
+                    detectedSourcesSummary = "Banco Itaú TC · Banco BCI CC",
+                    items = sampleItems
+                )
+            )
         }
     }
 }

@@ -43,14 +43,17 @@ internal fun buildTransferRecipientNamesMap(
     displayNameFor: (String) -> String
 ): Map<String, String> {
     val result = HashMap<String, String>()
-    for (mov in movimientos) {
-        if (mov.tipoMovimiento != TipoMovimiento.TRANSFERENCIA) continue
-        val key = mov.idUuid.ifBlank { mov.detalleRepartoJson }
-        if (key in result) continue
-        val emails = RepartoCalculator.fromJson(mov.detalleRepartoJson).keys
-        if (emails.isNotEmpty()) {
-            result[key] = emails.joinToString(", ") { displayNameFor(it) }
+    movimientos
+        .asSequence()
+        .filter { it.tipoMovimiento == TipoMovimiento.TRANSFERENCIA }
+        .forEach { mov ->
+            val key = mov.idUuid.ifBlank { mov.detalleRepartoJson }
+            if (key !in result) {
+                val emails = RepartoCalculator.fromJson(mov.detalleRepartoJson).keys
+                if (emails.isNotEmpty()) {
+                    result[key] = emails.joinToString(", ") { displayNameFor(it) }
+                }
+            }
         }
-    }
     return result
 }

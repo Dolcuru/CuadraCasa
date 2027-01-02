@@ -278,6 +278,26 @@ class CoroutinesAndRepositoriesTest {
         }
         assertTrue(afterReset)
         assertEquals(3, calls)
+
+        // Si se agrega o reemplaza una instancia de widget (targetKeys distintos), vuelve a despachar
+        val withNewWidget = dispatcher.dispatchIfChanged(
+            snapshot = snapshot,
+            targetKeys = setOf("widget-1", "widget-2")
+        ) {
+            calls++
+        }
+        assertTrue(withNewWidget)
+        assertEquals(4, calls)
+
+        // Con el mismo snapshot y los mismos targetKeys sí se deduplica
+        val duplicateWithSameTargets = dispatcher.dispatchIfChanged(
+            snapshot = snapshot,
+            targetKeys = setOf("widget-1", "widget-2")
+        ) {
+            calls++
+        }
+        assertFalse(duplicateWithSameTargets)
+        assertEquals(4, calls)
     }
 
     // --- MindicadorClient with injected TestDispatcher ---
@@ -673,6 +693,9 @@ class CoroutinesAndRepositoriesTest {
         }
 
         override suspend fun getPendingBatch(limit: Int): List<PendingMovimientoEntity> =
+            itemsFlow.value.filterNot { it.isDeletedPending }.take(limit)
+
+        override suspend fun getSyncBatch(limit: Int): List<PendingMovimientoEntity> =
             itemsFlow.value.take(limit)
 
         override suspend fun updatePendingIfUnsynced(
@@ -711,7 +734,8 @@ class CoroutinesAndRepositoriesTest {
         ): Int {
             val before = itemsFlow.value.size
             itemsFlow.value = itemsFlow.value.filterNot {
-                it.idUuid == idUuid &&
+                !it.isDeletedPending &&
+                    it.idUuid == idUuid &&
                     it.fecha == fecha &&
                     it.mesAnio == mesAnio &&
                     it.pagadoPor == pagadoPor &&
@@ -730,7 +754,10 @@ class CoroutinesAndRepositoriesTest {
 
         override suspend fun getExistingUuids(uuids: List<String>): List<String> {
             val lookup = uuids.toSet()
-            return itemsFlow.value.map { it.idUuid }.filter { it in lookup }
+            return itemsFlow.value
+                .filterNot { it.isDeletedPending }
+                .map { it.idUuid }
+                .filter { it in lookup }
         }
 
         override suspend fun deleteByUuids(uuids: List<String>): Int {
@@ -740,9 +767,12 @@ class CoroutinesAndRepositoriesTest {
             return before - itemsFlow.value.size
         }
 
-        override suspend fun countPending(): Int = itemsFlow.value.size
+        override suspend fun countPending(): Int = itemsFlow.value.count { !it.isDeletedPending }
 
-        override fun observePendingCount(): Flow<Int> = MutableStateFlow(itemsFlow.value.size)
+        override suspend fun countPendingForSync(): Int = itemsFlow.value.size
+
+        override fun observePendingCount(): Flow<Int> =
+            MutableStateFlow(itemsFlow.value.count { !it.isDeletedPending })
 
         override fun observePending(): Flow<List<PendingMovimientoEntity>> = itemsFlow
 
@@ -758,6 +788,27 @@ class CoroutinesAndRepositoriesTest {
             descripcion: String,
             tipoMovimiento: String
         ): Int = 0
+
+        override suspend fun markDeletedPending(idUuid: String): Int {
+            var updated = 0
+            itemsFlow.value = itemsFlow.value.map {
+                if (it.idUuid == idUuid && !it.isDeletedPending) {
+                    updated++
+                    it.copy(isDeletedPending = true)
+                } else {
+                    it
+                }
+            }
+            return updated
+        }
+
+        override suspend fun deleteTombstoneByUuid(idUuid: String): Int {
+            val before = itemsFlow.value.size
+            itemsFlow.value = itemsFlow.value.filterNot {
+                it.idUuid == idUuid && it.isDeletedPending
+            }
+            return before - itemsFlow.value.size
+        }
 
         override suspend fun deleteByUuid(idUuid: String): Int {
             val before = itemsFlow.value.size
@@ -879,6 +930,56 @@ class CoroutinesAndRepositoriesTest {
         val undoAlreadySynced = repo.undoRegisterAll(registered.entries)
         assertEquals(UndoBankSuggestionsBatchOutcome.AlreadySynced, undoAlreadySynced)
         assertEquals(1, repo.observeAll().first().size)
+    }
+
+    @Test
+    fun bankSuggestionRepository_undoWhileSyncingMarksTombstonesAndReenqueuesSync() = runTest {
+        val bankDao = FakeBankSuggestionDao()
+        val pendingDao = FakePendingMovimientoDao()
+        var syncCalls = 0
+        val repo = BankSuggestionRepository(
+            bankSuggestionDao = bankDao,
+            pendingMovimientoDao = pendingDao,
+            onEnqueueSync = { syncCalls++ },
+            isSyncing = { true },
+            defaultDispatcher = StandardTestDispatcher(testScheduler)
+        )
+        bankDao.insertIgnore(
+            BankSuggestionEntity(
+                bankId = "itau",
+                bankName = "Itaú",
+                descripcion = "LIDER",
+                moneda = "CLP",
+                montoOriginal = 15_000.0,
+                fechaIso = "2026-12-20",
+                dedupKey = "itau|tomb-1",
+                detectedAt = 100L
+            )
+        )
+        val registered = repo.registerAll(
+            suggestions = repo.observeAll().first(),
+            pagadoPor = "ana@example.com",
+            registradoPor = "ana@example.com",
+            modoReparto = ModoReparto.IGUALES,
+            detalleRepartoJson = """{"ana@example.com":100.0}""",
+            usdRate = 950.0,
+            categoryHistory = emptyMap(),
+            expenseCategories = Constants.DEFAULT_CATEGORIES
+        ) as RegisterBankSuggestionsBatchOutcome.Registered
+        assertEquals(1, syncCalls)
+
+        val undo = repo.undoRegisterAll(registered.entries)
+        assertEquals(
+            UndoBankSuggestionsBatchOutcome.Undone(restoredCount = 1, alreadySyncedCount = 0),
+            undo
+        )
+        assertEquals(0, pendingDao.countPending())
+        assertEquals(1, pendingDao.countPendingForSync())
+        assertEquals(
+            true,
+            pendingDao.getByUuid(registered.entries.single().pendingUuid)?.isDeletedPending
+        )
+        assertEquals(2, syncCalls)
     }
 
     @Test

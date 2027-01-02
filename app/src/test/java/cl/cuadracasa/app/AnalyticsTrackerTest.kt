@@ -14,10 +14,12 @@ class AnalyticsTrackerTest {
 
     private class FakeAnalyticsBackend : AnalyticsBackend {
         var enabledState: Boolean = false
+        var setEnabledCallCount: Int = 0
         var resetCount: Int = 0
         val loggedEvents = mutableListOf<Pair<String, Map<String, String>>>()
 
         override fun setCollectionEnabled(enabled: Boolean) {
+            setEnabledCallCount += 1
             enabledState = enabled
         }
 
@@ -70,6 +72,7 @@ class AnalyticsTrackerTest {
 
         assertFalse(tracker.isCollectionEnabled)
         tracker.setCollectionEnabled(false)
+        assertEquals(0, backend.setEnabledCallCount)
         assertEquals(0, backend.resetCount)
 
         tracker.setCollectionEnabled(true)

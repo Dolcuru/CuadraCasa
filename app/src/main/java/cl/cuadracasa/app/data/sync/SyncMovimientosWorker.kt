@@ -42,7 +42,8 @@ internal data class PendingBatchPlan(
     val alreadyInSheetUuids: List<String>,
     val toSendEntities: List<PendingMovimientoEntity>,
     val unchangedInSheetEntities: List<PendingMovimientoEntity> = emptyList(),
-    val modifiedInSheetEntities: List<PendingMovimientoEntity> = emptyList()
+    val modifiedInSheetEntities: List<PendingMovimientoEntity> = emptyList(),
+    val deletedPendingEntities: List<PendingMovimientoEntity> = emptyList()
 )
 
 internal sealed interface SyncStepOutcome<out T> {
@@ -65,7 +66,7 @@ class SyncMovimientosWorker @AssistedInject constructor(
     private val widgetUpdater: CuadraCasaWidgetUpdater
 ) : CoroutineWorker(appContext, params) {
 
-    private var hasAttemptedSilentRefreshInRun: Boolean = false
+    private var hasRetriedAfter401ClearInRun: Boolean = false
 
     override suspend fun doWork(): Result {
         val spreadsheetId = preferencesRepository.getSpreadsheetId()
@@ -76,8 +77,9 @@ class SyncMovimientosWorker @AssistedInject constructor(
 
         // Si el proceso se reinició (p. ej. tras actualizar la app), intenta recuperar un token
         // silenciosamente vía Google Play Services antes de pedir reautorización interactiva.
+        // No se marca hasRetriedAfter401ClearInRun aquí para permitir un reintento tras
+        // clearCachedToken si Play Services devolvió un token expirado desde su caché local.
         if (tokenRepository.accessToken == null || !tokenRepository.hasDriveAccess.value) {
-            hasAttemptedSilentRefreshInRun = true
             val silentOutcome = googleAuthManager.requestSilentAuthorization(
                 context = applicationContext,
                 mode = AuthScopeMode.DRIVE_FILE,
@@ -125,10 +127,21 @@ class SyncMovimientosWorker @AssistedInject constructor(
 
                 // 2. Bucle de sincronización por lotes
                 while (true) {
-                    val batch = pendingMovimientoDao.getPendingBatch(batchSize)
+                    val batch = pendingMovimientoDao.getSyncBatch(batchSize)
                     if (batch.isEmpty()) break
 
                     val plan = planPendingBatchWithRemote(batch, existingByUuid)
+                    for (tombstone in plan.deletedPendingEntities) {
+                        val outcome = processTombstone(
+                            spreadsheetId = spreadsheetId,
+                            idUuid = tombstone.idUuid,
+                            deleteTombstoneLocally = true,
+                            existingByUuid = existingByUuid,
+                            allMovimientos = allMovimientos
+                        )
+                        if (outcome != null) return@withWriteLock outcome
+                    }
+
                     for (unchanged in plan.unchangedInSheetEntities) {
                         deletePendingIfUnchanged(unchanged)
                     }
@@ -173,33 +186,17 @@ class SyncMovimientosWorker @AssistedInject constructor(
 
                         for (editedUuid in editedInFlightUuids) {
                             val latest = pendingMovimientoDao.getByUuid(editedUuid)
-                            if (latest == null) {
-                                // El usuario eliminó el pendiente mientras se subía: borra la fila remota.
-                                // Si ya no existe en Sheets (otro dispositivo la eliminó), se trata como éxito idempotente.
-                                when (
-                                    val step = executeStep(
-                                        "eliminación de movimiento cancelado en vuelo"
-                                    ) {
-                                        try {
-                                            sheetsRepository.deleteMovimiento(
-                                                spreadsheetId,
-                                                editedUuid
-                                            )
-                                        } catch (_: MovimientoNotFoundException) {
-                                            // Ya fue eliminada remotamente; objetivo cumplido.
-                                        }
-                                    }
-                                ) {
-                                    is SyncStepOutcome.Success -> {
-                                        val normKey = editedUuid.trim().lowercase(Locale.ROOT)
-                                        existingByUuid.remove(normKey)
-                                        allMovimientos.removeAll {
-                                            it.idUuid.trim().lowercase(Locale.ROOT) == normKey
-                                        }
-                                    }
-
-                                    is SyncStepOutcome.Terminal -> return@withWriteLock step.result
-                                }
+                            if (latest == null || latest.isDeletedPending) {
+                                // El usuario eliminó el pendiente mientras se subía: borra la fila remota
+                                // y limpia el tombstone local solo tras confirmación remota.
+                                val outcome = processTombstone(
+                                    spreadsheetId = spreadsheetId,
+                                    idUuid = editedUuid,
+                                    deleteTombstoneLocally = latest != null,
+                                    existingByUuid = existingByUuid,
+                                    allMovimientos = allMovimientos
+                                )
+                                if (outcome != null) return@withWriteLock outcome
                                 continue
                             }
                             val outcome = propagateInFlightUpdate(
@@ -226,7 +223,7 @@ class SyncMovimientosWorker @AssistedInject constructor(
 
             // 4. Siempre volver a INACTIVO antes de re-encolar para no dejar bloqueada la UI si se corta la red
             syncStatusRepository.setSyncStatus(SyncStatus.INACTIVO)
-            if (pendingMovimientoDao.countPending() > 0) {
+            if (pendingMovimientoDao.countPendingForSync() > 0) {
                 syncScheduler.enqueueFollowUpSync()
             }
             return Result.success()
@@ -237,6 +234,35 @@ class SyncMovimientosWorker @AssistedInject constructor(
             throw e
         }
     }
+
+    private suspend fun processTombstone(
+        spreadsheetId: String,
+        idUuid: String,
+        deleteTombstoneLocally: Boolean,
+        existingByUuid: MutableMap<String, Movimiento>,
+        allMovimientos: MutableList<Movimiento>
+    ): Result? = processTombstoneStep(
+        idUuid = idUuid,
+        executeRemoteDelete = {
+            executeStep("eliminación de movimiento cancelado en vuelo") {
+                try {
+                    sheetsRepository.deleteMovimiento(spreadsheetId, idUuid)
+                } catch (_: MovimientoNotFoundException) {
+                    // Ya fue eliminada remotamente; objetivo cumplido.
+                }
+            }
+        },
+        onConfirmed = { confirmedUuid ->
+            val normKey = confirmedUuid.trim().lowercase(Locale.ROOT)
+            existingByUuid.remove(normKey)
+            allMovimientos.removeAll { mov ->
+                mov.idUuid.trim().lowercase(Locale.ROOT) == normKey
+            }
+            if (deleteTombstoneLocally) {
+                pendingMovimientoDao.deleteTombstoneByUuid(confirmedUuid)
+            }
+        }
+    )
 
     private suspend fun deletePendingIfUnchanged(entity: PendingMovimientoEntity): Int =
         pendingMovimientoDao.deleteIfUnchanged(
@@ -340,6 +366,7 @@ class SyncMovimientosWorker @AssistedInject constructor(
         allMovimientos: List<Movimiento>,
         liquidacionData: cl.cuadracasa.app.domain.model.LiquidacionData
     ) {
+        if (preferencesRepository.getSpreadsheetId() != spreadsheetId) return
         val currentMonth = DateTimeUtils.deriveMesAnio(DateTimeUtils.todayIsoSantiago())
         val monthLabel = ResumenCalculator.formatMonthLabel(currentMonth)
         val monthlyExpenseClp = allMovimientos
@@ -360,6 +387,7 @@ class SyncMovimientosWorker @AssistedInject constructor(
             .firstOrNull { it.spreadsheetId == spreadsheetId }
             ?.nombre
             .orEmpty()
+        if (preferencesRepository.getSpreadsheetId() != spreadsheetId) return
         widgetUpdater.updateSnapshot(
             CuadraCasaWidgetSnapshot(
                 userBalanceClp = userBalanceClp,
@@ -381,10 +409,10 @@ class SyncMovimientosWorker @AssistedInject constructor(
             val rejectedToken = tokenRepository.accessToken
             tokenRepository.clearToken()
             googleAuthManager.clearCachedToken(applicationContext, rejectedToken)
-            if (hasAttemptedSilentRefreshInRun) {
+            if (hasRetriedAfter401ClearInRun) {
                 false
             } else {
-                hasAttemptedSilentRefreshInRun = true
+                hasRetriedAfter401ClearInRun = true
                 val silentOutcome = googleAuthManager.requestSilentAuthorization(
                     context = applicationContext,
                     mode = AuthScopeMode.DRIVE_FILE,
@@ -419,10 +447,15 @@ class SyncMovimientosWorker @AssistedInject constructor(
             batch: List<PendingMovimientoEntity>,
             existingByUuid: Map<String, Movimiento>
         ): PendingBatchPlan {
+            val deletedPending = mutableListOf<PendingMovimientoEntity>()
             val unchangedInSheet = mutableListOf<PendingMovimientoEntity>()
             val modifiedInSheet = mutableListOf<PendingMovimientoEntity>()
             val toSend = mutableListOf<PendingMovimientoEntity>()
             for (entity in batch) {
+                if (entity.isDeletedPending) {
+                    deletedPending.add(entity)
+                    continue
+                }
                 val remote = existingByUuid[entity.idUuid.trim().lowercase(Locale.ROOT)]
                 when {
                     remote == null -> toSend.add(entity)
@@ -434,8 +467,22 @@ class SyncMovimientosWorker @AssistedInject constructor(
                 alreadyInSheetUuids = unchangedInSheet.map { it.idUuid },
                 toSendEntities = toSend,
                 unchangedInSheetEntities = unchangedInSheet,
-                modifiedInSheetEntities = modifiedInSheet
+                modifiedInSheetEntities = modifiedInSheet,
+                deletedPendingEntities = deletedPending
             )
+        }
+
+        internal suspend fun processTombstoneStep(
+            idUuid: String,
+            executeRemoteDelete: suspend () -> SyncStepOutcome<Unit>,
+            onConfirmed: suspend (String) -> Unit
+        ): Result? = when (val step = executeRemoteDelete()) {
+            is SyncStepOutcome.Success -> {
+                onConfirmed(idUuid)
+                null
+            }
+
+            is SyncStepOutcome.Terminal -> step.result
         }
 
         private fun matchesRemotePayload(
@@ -470,8 +517,8 @@ class SyncMovimientosWorker @AssistedInject constructor(
         ): SyncStepOutcome<T> {
             var retriedAfter401 = false
             while (true) {
-                try {
-                    return SyncStepOutcome.Success(block())
+                val outcome: SyncStepOutcome<T>? = try {
+                    SyncStepOutcome.Success(block())
                 } catch (e: CancellationException) {
                     withContext(NonCancellable) {
                         setStatus(SyncStatus.INACTIVO)
@@ -480,14 +527,18 @@ class SyncMovimientosWorker @AssistedInject constructor(
                 } catch (e: UnauthorizedException) {
                     if (!retriedAfter401 && onUnauthorized != null) {
                         retriedAfter401 = true
-                        val refreshed = onUnauthorized()
-                        if (refreshed) {
-                            continue
+                        if (onUnauthorized()) {
+                            null
+                        } else {
+                            logWarn("401 en $stepName", e)
+                            setStatus(SyncStatus.REQUIERE_REAUTORIZACION)
+                            SyncStepOutcome.Terminal(Result.failure())
                         }
+                    } else {
+                        logWarn("401 en $stepName", e)
+                        setStatus(SyncStatus.REQUIERE_REAUTORIZACION)
+                        SyncStepOutcome.Terminal(Result.failure())
                     }
-                    logWarn("401 en $stepName", e)
-                    setStatus(SyncStatus.REQUIERE_REAUTORIZACION)
-                    return SyncStepOutcome.Terminal(Result.failure())
                 } catch (e: RetryableApiException) {
                     if (shouldRetry(runAttemptCount)) {
                         logWarn(
@@ -495,24 +546,25 @@ class SyncMovimientosWorker @AssistedInject constructor(
                             e
                         )
                         setStatus(SyncStatus.INACTIVO)
-                        return SyncStepOutcome.Terminal(Result.retry())
+                        SyncStepOutcome.Terminal(Result.retry())
                     } else {
                         logError(
                             "Error ${e.statusCode} en $stepName agotó reintentos ($runAttemptCount).",
                             e
                         )
                         setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
-                        return SyncStepOutcome.Terminal(Result.failure())
+                        SyncStepOutcome.Terminal(Result.failure())
                     }
                 } catch (e: ApiHttpException) {
                     logError("Error HTTP ${e.statusCode} en $stepName", e)
                     setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
-                    return SyncStepOutcome.Terminal(Result.failure())
+                    SyncStepOutcome.Terminal(Result.failure())
                 } catch (e: Exception) {
                     logError("Error inesperado en $stepName", e)
                     setStatus(SyncStatus.ERROR_REINTENTAR_MANUAL)
-                    return SyncStepOutcome.Terminal(Result.failure())
+                    SyncStepOutcome.Terminal(Result.failure())
                 }
+                if (outcome != null) return outcome
             }
         }
 

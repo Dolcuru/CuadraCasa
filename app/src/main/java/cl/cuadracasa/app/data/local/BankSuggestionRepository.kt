@@ -21,6 +21,7 @@ import kotlin.math.roundToLong
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -48,6 +49,7 @@ class BankSuggestionRepository internal constructor(
     private val bankSuggestionDao: BankSuggestionDao,
     private val pendingMovimientoDao: PendingMovimientoDao,
     private val onEnqueueSync: () -> Unit,
+    private val isSyncing: suspend () -> Boolean = { false },
     private val database: CuadraCasaDatabase? = null,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
@@ -58,11 +60,13 @@ class BankSuggestionRepository internal constructor(
         bankSuggestionDao: BankSuggestionDao,
         pendingMovimientoDao: PendingMovimientoDao,
         syncScheduler: SyncScheduler,
+        syncStatusRepository: SyncStatusRepository,
         @DefaultDispatcher defaultDispatcher: CoroutineDispatcher
     ) : this(
         bankSuggestionDao = bankSuggestionDao,
         pendingMovimientoDao = pendingMovimientoDao,
         onEnqueueSync = syncScheduler::enqueueSync,
+        isSyncing = { syncStatusRepository.syncStatus.first() == SyncStatus.SINCRONIZANDO },
         database = database,
         defaultDispatcher = defaultDispatcher
     )
@@ -136,18 +140,28 @@ class BankSuggestionRepository internal constructor(
         if (entries.isEmpty()) return@withLock UndoBankSuggestionsBatchOutcome.AlreadySynced
 
         val allUuids = entries.map { it.pendingUuid }
+        val syncingNow = isSyncing()
         val restoredCount = runInTransaction {
             val stillPendingUuids = pendingMovimientoDao.getExistingUuids(allUuids).toSet()
             if (stillPendingUuids.isEmpty()) {
                 0
             } else {
-                pendingMovimientoDao.deleteByUuids(stillPendingUuids.toList())
+                if (syncingNow) {
+                    stillPendingUuids.forEach { uuid ->
+                        pendingMovimientoDao.markDeletedPending(uuid)
+                    }
+                } else {
+                    pendingMovimientoDao.deleteByUuids(stillPendingUuids.toList())
+                }
                 val toRestore = entries
                     .filter { it.pendingUuid in stillPendingUuids }
                     .map { it.suggestion.copy(id = 0L) }
                 bankSuggestionDao.insertAllIgnore(toRestore)
                 toRestore.size
             }
+        }
+        if (restoredCount > 0 && syncingNow) {
+            onEnqueueSync()
         }
 
         if (restoredCount == 0) {

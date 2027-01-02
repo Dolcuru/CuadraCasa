@@ -34,10 +34,10 @@ object ReceiptItemsParser {
     private val CHILE_LOCALE: Locale = Locale.forLanguageTag("es-CL")
     private val MULTI_SPACE_REGEX = Regex("\\s+")
     private val LETTERS_REGEX = Regex("[A-Za-zÁÉÍÓÚÑáéíóúñ]")
-    private val RUT_REGEX = Regex("\\b\\d{1,2}[.,]\\d{3}[.,]\\d{3}-[\\dkK]\\b")
-    private val TIME_REGEX = Regex("\\b\\d{1,2}:\\d{2}(?::\\d{2})?\\b")
+    private val RUT_REGEX = Regex("""\b\d{1,2}[.,]\d{3}[.,]\d{3}-[\dkK]\b""")
+    private val TIME_REGEX = Regex("""\b\d{1,2}:\d{2}(?::\d{2})?\b""")
     private val LEADING_QTY_REGEX = Regex(
-        "^(\\d{1,2})\\s*(?:[xX×*]|UN|U\\.?|UND)?\\s+(.+)$"
+        """^(\d{1,2})\s*(?:[xX×*]|UN|U\.?|UND)?\s+(.+)$"""
     )
     private val TRAILING_PRICE_REGEX = Regex(
         """^(.*?)\s+(?:(-{1,2})\s*(?:\$|CLP|[A-Z]-)?\s*|([A-Z]-)\s*|(?:\$|CLP)\s*(-{1,2})?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d{2,7})(-)?\s*$""",
@@ -238,36 +238,7 @@ object ReceiptItemsParser {
             ?.let { rawDate -> runCatching { LocalDate.parse(rawDate).toString() }.getOrNull() }
 
         val rawItems = root["items"] as? JsonArray
-        val items = mutableListOf<ParsedReceiptItem>()
-        if (rawItems != null) {
-            for (element in rawItems) {
-                val obj = element as? JsonObject ?: continue
-                val nombre = obj.stringOrNull("nombre")
-                    ?: obj.stringOrNull("descripcion")
-                    ?: continue
-                val cleanName = cleanItemName(nombre)
-                if (cleanName.isBlank()) continue
-                val cantidad = (obj["cantidad"] as? JsonPrimitive)
-                    ?.takeIf { it !is JsonNull }
-                    ?.intOrNull
-                    ?.coerceIn(1, MAX_QUANTITY)
-                    ?: 1
-                val priceClp = readClpField(obj, "precio")
-                    ?: readClpField(obj, "precio_total")
-                    ?: readClpField(obj, "monto")
-                    ?: continue
-                val itemDiscount = readClpField(obj, "descuento")?.let(::abs)?.coerceAtLeast(0L)
-                    ?: 0L
-                if (priceClp in MIN_CLP_ITEM..MAX_CLP_ITEM) {
-                    items += ParsedReceiptItem(
-                        nombre = cleanName,
-                        cantidad = cantidad,
-                        precioTotalClp = priceClp,
-                        descuentoAplicadoClp = itemDiscount
-                    )
-                }
-            }
-        }
+        val items = rawItems?.mapNotNull(::parseGeminiItemElement).orEmpty()
 
         val subtotalClp = readClpField(root, "subtotal")
         val propinaClp = readClpField(root, "propina")?.coerceAtLeast(0L)
@@ -297,6 +268,71 @@ object ReceiptItemsParser {
         )
     }
 
+    private fun parseGeminiItemElement(
+        element: kotlinx.serialization.json.JsonElement
+    ): ParsedReceiptItem? {
+        val obj = element as? JsonObject ?: return null
+        val cleanName = (obj.stringOrNull("nombre") ?: obj.stringOrNull("descripcion"))
+            ?.let(::cleanItemName)
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+        val priceClp = (
+            readClpField(obj, "precio")
+                ?: readClpField(obj, "precio_total")
+                ?: readClpField(obj, "monto")
+            )?.takeIf { it in MIN_CLP_ITEM..MAX_CLP_ITEM }
+            ?: return null
+        val cantidad = (obj["cantidad"] as? JsonPrimitive)
+            ?.takeIf { it !is JsonNull }
+            ?.intOrNull
+            ?.coerceIn(1, MAX_QUANTITY)
+            ?: 1
+        val itemDiscount = readClpField(obj, "descuento")?.let(::abs)?.coerceAtLeast(0L) ?: 0L
+        return ParsedReceiptItem(
+            nombre = cleanName,
+            cantidad = cantidad,
+            precioTotalClp = priceClp,
+            descuentoAplicadoClp = itemDiscount
+        )
+    }
+
+    private class OcrItemsScanState(val summaryTotalClp: Long?) {
+        var propinaClp: Long? = null
+        var footerDiscountClp: Long? = null
+        var subtotalClp: Long? = null
+        var reachedTotalsSection = false
+        var pendingWeightLabel: String? = null
+        var pendingQty: Int? = null
+        val items = mutableListOf<ParsedReceiptItem>()
+
+        fun resetPendingModifiers() {
+            pendingWeightLabel = null
+            pendingQty = null
+        }
+
+        fun applyTrailingWeight(weightLabel: String?) {
+            if (items.isEmpty() || weightLabel == null) return
+            val lastIdx = items.lastIndex
+            val prev = items[lastIdx]
+            items[lastIdx] = prev.copy(nombre = appendWeightToName(prev.nombre, weightLabel))
+        }
+
+        fun applyDiscount(discountAmount: Long) {
+            if (discountAmount !in MIN_CLP_ITEM..MAX_CLP_ITEM) return
+            if (!reachedTotalsSection && items.isNotEmpty()) {
+                val lastIdx = items.lastIndex
+                val prev = items[lastIdx]
+                val applied = discountAmount.coerceAtMost(prev.precioTotalClp)
+                items[lastIdx] = prev.copy(
+                    precioTotalClp = (prev.precioTotalClp - applied).coerceAtLeast(0L),
+                    descuentoAplicadoClp = prev.descuentoAplicadoClp + applied
+                )
+            } else {
+                footerDiscountClp = (footerDiscountClp ?: 0L) + discountAmount
+            }
+        }
+    }
+
     fun parseOcrItemsText(rawText: String): ParsedReceiptDetailed? {
         val lines = rawText
             .lineSequence()
@@ -311,162 +347,119 @@ object ReceiptItemsParser {
             ?.montoOriginal
             ?.roundToLong()
 
-        var propinaClp: Long? = null
-        var footerDiscountClp: Long? = null
-        var subtotalClp: Long? = null
-        var reachedTotalsSection = false
-        var pendingWeightLabel: String? = null
-        var pendingQty: Int? = null
-        val items = mutableListOf<ParsedReceiptItem>()
+        val state = OcrItemsScanState(summaryTotalClp)
+        lines.forEach { line -> processOcrLine(line, state) }
 
-        for (line in lines) {
-            val normalized = normalizeUpper(line)
-
-            if (TIP_KEYWORDS.any { normalized.contains(it) }) {
-                val amount = extractTrailingClp(line)?.first
-                if (amount != null && amount in MIN_CLP_ITEM..MAX_CLP_ITEM) {
-                    propinaClp = amount
-                }
-                pendingWeightLabel = null
-                pendingQty = null
-                continue
-            }
-
-            if (items.isNotEmpty() && TOTALS_BOUNDARY_KEYWORDS.any { normalized.contains(it) }) {
-                reachedTotalsSection = true
-                pendingWeightLabel = null
-                pendingQty = null
-            }
-
-            // 1. Líneas de peso o multiplicador previas (Jumbo/Cencosud) o posteriores (Walmart/Acuenta)
-            if (!reachedTotalsSection) {
-                val precedingWeight = PRECEDING_WEIGHT_RATE_REGEX.matchEntire(line)
-                if (precedingWeight != null) {
-                    pendingWeightLabel = formatWeightLabel(
-                        rawQuantity = precedingWeight.groupValues[1],
-                        rawUnit = precedingWeight.groupValues[2]
-                    )
-                    pendingQty = null
-                    continue
-                }
-
-                val precedingQty = PRECEDING_QTY_RATE_REGEX.matchEntire(line)
-                if (precedingQty != null) {
-                    val qty = precedingQty.groupValues[1].toIntOrNull()
-                    if (qty != null && qty in 1..MAX_QUANTITY) {
-                        pendingQty = qty
-                    }
-                    pendingWeightLabel = null
-                    continue
-                }
-
-                val trailingWeight = TRAILING_WEIGHT_ONLY_REGEX.matchEntire(line)
-                if (trailingWeight != null) {
-                    if (items.isNotEmpty()) {
-                        val weightLabel = formatWeightLabel(
-                            rawQuantity = trailingWeight.groupValues[1],
-                            rawUnit = trailingWeight.groupValues[2]
-                        )
-                        if (weightLabel != null) {
-                            val lastIdx = items.lastIndex
-                            val prev = items[lastIdx]
-                            items[lastIdx] = prev.copy(
-                                nombre = appendWeightToName(prev.nombre, weightLabel)
-                            )
-                        }
-                    }
-                    continue
-                }
-
-                if (BARCODE_HEADER_LINE_REGEX.matches(normalized)) {
-                    continue
-                }
-            }
-
-            val trailing = extractTrailingClp(line)
-            val isDiscountLine = (trailing != null && trailing.second) ||
-                ITEM_DISCOUNT_KEYWORDS.any { normalized.contains(it) }
-
-            if (isDiscountLine && trailing != null) {
-                val discountAmount = trailing.first
-                if (discountAmount in MIN_CLP_ITEM..MAX_CLP_ITEM) {
-                    if (!reachedTotalsSection && items.isNotEmpty()) {
-                        val lastIdx = items.lastIndex
-                        val prev = items[lastIdx]
-                        val applied = discountAmount.coerceAtMost(prev.precioTotalClp)
-                        items[lastIdx] = prev.copy(
-                            precioTotalClp = (prev.precioTotalClp - applied).coerceAtLeast(0L),
-                            descuentoAplicadoClp = prev.descuentoAplicadoClp + applied
-                        )
-                    } else {
-                        footerDiscountClp = (footerDiscountClp ?: 0L) + discountAmount
-                    }
-                }
-                pendingWeightLabel = null
-                pendingQty = null
-                continue
-            }
-
-            if (SUBTOTAL_KEYWORDS.any { normalized.contains(it) } &&
-                !normalized.contains("TOTAL A PAGAR")
-            ) {
-                val amount = trailing?.first
-                if (amount != null && amount in MIN_CLP_ITEM..MAX_CLP_ITEM) {
-                    subtotalClp = amount
-                }
-                continue
-            }
-
-            if (reachedTotalsSection || isNonItemLine(normalized, line)) {
-                pendingWeightLabel = null
-                pendingQty = null
-                continue
-            }
-
-            val parsedItem = parseItemLine(line)
-            if (parsedItem != null &&
-                (summaryTotalClp == null || parsedItem.precioTotalClp <= summaryTotalClp)
-            ) {
-                val enrichedName = pendingWeightLabel?.let { label ->
-                    appendWeightToName(parsedItem.nombre, label)
-                } ?: parsedItem.nombre
-                val enrichedQty = if (parsedItem.cantidad == 1 && pendingQty != null) {
-                    pendingQty
-                } else {
-                    parsedItem.cantidad
-                }
-                items += parsedItem.copy(
-                    nombre = enrichedName,
-                    cantidad = enrichedQty
-                )
-            }
-            pendingWeightLabel = null
-            pendingQty = null
-        }
-
-        val itemsSum = items.sumOf { it.precioTotalClp }
+        val itemsSum = state.items.sumOf { it.precioTotalClp }
         val resolvedTotal = summaryTotalClp ?: itemsSum.takeIf { it > 0L }
-        if (items.isEmpty() && (resolvedTotal == null || resolvedTotal <= 0L)) return null
+        if (state.items.isEmpty() && (resolvedTotal == null || resolvedTotal <= 0L)) return null
 
         val resolvedGlobalDiscount = reconcileGlobalDiscount(
-            items = items,
-            footerDiscountClp = footerDiscountClp,
-            tipClp = propinaClp ?: 0L,
+            items = state.items,
+            footerDiscountClp = state.footerDiscountClp,
+            tipClp = state.propinaClp ?: 0L,
             summaryTotalClp = resolvedTotal
         )
 
-        val comercio = resolveMerchantName(lines, summary?.descripcion)
-
         return ParsedReceiptDetailed(
-            comercio = comercio,
+            comercio = resolveMerchantName(lines, summary?.descripcion),
             fechaIso = summary?.fechaIso,
-            items = items,
-            subtotalClp = subtotalClp ?: itemsSum.takeIf { it > 0L },
-            propinaClp = propinaClp,
+            items = state.items,
+            subtotalClp = state.subtotalClp ?: itemsSum.takeIf { it > 0L },
+            propinaClp = state.propinaClp,
             descuentoClp = resolvedGlobalDiscount,
             totalClp = resolvedTotal,
             engine = ReceiptEngine.LOCAL_OCR
         )
+    }
+
+    private fun processOcrLine(line: String, state: OcrItemsScanState) {
+        val normalized = normalizeUpper(line)
+        if (TIP_KEYWORDS.any { normalized.contains(it) }) {
+            extractTrailingClp(line)?.first
+                ?.takeIf { it in MIN_CLP_ITEM..MAX_CLP_ITEM }
+                ?.let { state.propinaClp = it }
+            state.resetPendingModifiers()
+            return
+        }
+        if (state.items.isNotEmpty() && TOTALS_BOUNDARY_KEYWORDS.any { normalized.contains(it) }) {
+            state.reachedTotalsSection = true
+            state.resetPendingModifiers()
+        }
+        if (!state.reachedTotalsSection && tryConsumeModifierLine(line, normalized, state)) {
+            return
+        }
+        val trailing = extractTrailingClp(line)
+        val isDiscountLine = (trailing != null && trailing.second) ||
+            ITEM_DISCOUNT_KEYWORDS.any { normalized.contains(it) }
+        if (isDiscountLine && trailing != null) {
+            state.applyDiscount(trailing.first)
+            state.resetPendingModifiers()
+            return
+        }
+        if (SUBTOTAL_KEYWORDS.any { normalized.contains(it) } &&
+            !normalized.contains("TOTAL A PAGAR")
+        ) {
+            trailing?.first
+                ?.takeIf { it in MIN_CLP_ITEM..MAX_CLP_ITEM }
+                ?.let { state.subtotalClp = it }
+            return
+        }
+        if (state.reachedTotalsSection || isNonItemLine(normalized, line)) {
+            state.resetPendingModifiers()
+            return
+        }
+        appendParsedItemIfValid(line, state)
+        state.resetPendingModifiers()
+    }
+
+    private fun tryConsumeModifierLine(
+        line: String,
+        normalized: String,
+        state: OcrItemsScanState
+    ): Boolean {
+        val precedingWeight = PRECEDING_WEIGHT_RATE_REGEX.matchEntire(line)
+        if (precedingWeight != null) {
+            state.pendingWeightLabel = formatWeightLabel(
+                rawQuantity = precedingWeight.groupValues[1],
+                rawUnit = precedingWeight.groupValues[2]
+            )
+            state.pendingQty = null
+            return true
+        }
+        val precedingQty = PRECEDING_QTY_RATE_REGEX.matchEntire(line)
+        if (precedingQty != null) {
+            precedingQty.groupValues[1].toIntOrNull()
+                ?.takeIf { it in 1..MAX_QUANTITY }
+                ?.let { state.pendingQty = it }
+            state.pendingWeightLabel = null
+            return true
+        }
+        val trailingWeight = TRAILING_WEIGHT_ONLY_REGEX.matchEntire(line)
+        if (trailingWeight != null) {
+            val weightLabel = formatWeightLabel(
+                rawQuantity = trailingWeight.groupValues[1],
+                rawUnit = trailingWeight.groupValues[2]
+            )
+            state.applyTrailingWeight(weightLabel)
+            return true
+        }
+        return BARCODE_HEADER_LINE_REGEX.matches(normalized)
+    }
+
+    private fun appendParsedItemIfValid(line: String, state: OcrItemsScanState) {
+        val parsedItem = parseItemLine(line) ?: return
+        val maxAllowed = state.summaryTotalClp
+        if (maxAllowed != null && parsedItem.precioTotalClp > maxAllowed) return
+        val enrichedName = state.pendingWeightLabel?.let { label ->
+            appendWeightToName(parsedItem.nombre, label)
+        } ?: parsedItem.nombre
+        val enrichedQty = if (parsedItem.cantidad == 1) {
+            state.pendingQty ?: parsedItem.cantidad
+        } else {
+            parsedItem.cantidad
+        }
+        state.items += parsedItem.copy(nombre = enrichedName, cantidad = enrichedQty)
     }
 
     /**
@@ -601,54 +594,51 @@ object ReceiptItemsParser {
             match.groupValues[3].isNotEmpty() ||
             match.groupValues[4].isNotEmpty() ||
             match.groupValues[6].isNotEmpty()
-        val priceClp = parseClpToken(match.groupValues[5]) ?: return null
+        val priceClp = parseClpToken(match.groupValues[5])
+        if (isNegative ||
+            priceClp == null ||
+            priceClp !in MIN_CLP_ITEM..MAX_CLP_ITEM ||
+            !LETTERS_REGEX.containsMatchIn(leftPart)
+        ) {
+            return null
+        }
 
-        if (isNegative) return null
-        if (priceClp !in MIN_CLP_ITEM..MAX_CLP_ITEM) return null
-        if (!LETTERS_REGEX.containsMatchIn(leftPart)) return null
+        val (strippedQtyLeft, quantity) = extractQuantityFromLeft(leftPart)
+        val workingLeft = stripTrailingUnitPrice(strippedQtyLeft, quantity, priceClp)
+        val cleanName = cleanItemName(workingLeft)
+        return cleanName
+            .takeIf { it.length >= 2 }
+            ?.let { ParsedReceiptItem(nombre = it, cantidad = quantity, precioTotalClp = priceClp) }
+    }
 
-        // Si trae "2 x $4.500" o "2X2.750" embebido antes del precio total
-        var workingLeft = leftPart
-        var quantity = 1
-
-        val inlineQty = INLINE_QTY_MULTIPLIER_REGEX.find(workingLeft)
+    private fun extractQuantityFromLeft(leftPart: String): Pair<String, Int> {
+        val inlineQty = INLINE_QTY_MULTIPLIER_REGEX.find(leftPart)
         if (inlineQty != null) {
             val qty = inlineQty.groupValues[1].toIntOrNull()
             if (qty != null && qty in 1..MAX_QUANTITY) {
-                quantity = qty
-                workingLeft = workingLeft.removeRange(inlineQty.range).trim()
+                return leftPart.removeRange(inlineQty.range).trim() to qty
             }
         } else {
-            val leadMatch = LEADING_QTY_REGEX.matchEntire(workingLeft)
+            val leadMatch = LEADING_QTY_REGEX.matchEntire(leftPart)
             if (leadMatch != null) {
                 val qty = leadMatch.groupValues[1].toIntOrNull()
                 val rest = leadMatch.groupValues[2].trim()
                 if (qty != null && qty in 1..MAX_QUANTITY && LETTERS_REGEX.containsMatchIn(rest)) {
-                    quantity = qty
-                    workingLeft = rest
+                    return rest to qty
                 }
             }
         }
+        return leftPart to 1
+    }
 
-        // Quitar precio unitario suelto al final del nombre (ej. "Pisco Sour 5.990" antes de "11.980")
-        val trailingUnit = TRAILING_PRICE_REGEX.matchEntire(workingLeft)
-        if (trailingUnit != null && LETTERS_REGEX.containsMatchIn(trailingUnit.groupValues[1])) {
-            val unitVal = parseClpToken(trailingUnit.groupValues[5])
-            if (unitVal != null && unitVal > 0L &&
-                (unitVal == priceClp || unitVal * quantity == priceClp)
-            ) {
-                workingLeft = trailingUnit.groupValues[1].trim()
-            }
-        }
-
-        val cleanName = cleanItemName(workingLeft)
-        if (cleanName.length < 2) return null
-
-        return ParsedReceiptItem(
-            nombre = cleanName,
-            cantidad = quantity,
-            precioTotalClp = priceClp
-        )
+    private fun stripTrailingUnitPrice(left: String, quantity: Int, priceClp: Long): String {
+        val trailingUnit = TRAILING_PRICE_REGEX.matchEntire(left) ?: return left
+        if (!LETTERS_REGEX.containsMatchIn(trailingUnit.groupValues[1])) return left
+        val unitVal = parseClpToken(trailingUnit.groupValues[5])
+        val matchesPrice = unitVal != null &&
+            unitVal > 0L &&
+            (unitVal == priceClp || unitVal * quantity == priceClp)
+        return if (matchesPrice) trailingUnit.groupValues[1].trim() else left
     }
 
     private fun extractTrailingClp(line: String): Pair<Long, Boolean>? {
@@ -673,17 +663,16 @@ object ReceiptItemsParser {
     }
 
     private fun readClpField(obj: JsonObject, key: String): Long? {
-        val prim = obj[key] as? JsonPrimitive ?: return null
-        if (prim is JsonNull) return null
-        if (!prim.isString) {
-            return prim.doubleOrNull?.takeIf { it.isFinite() }?.roundToLong()
+        val prim = (obj[key] as? JsonPrimitive)?.takeIf { it !is JsonNull } ?: return null
+        return if (!prim.isString) {
+            prim.doubleOrNull?.takeIf { it.isFinite() }?.roundToLong()
+        } else {
+            val str = prim.content.trim().takeIf { it.isNotBlank() }
+            str?.let { raw ->
+                val parsed = ReceiptTextParser.parseAmountValue(raw, Moneda.CLP)?.roundToLong()
+                parsed?.let { if (raw.startsWith("-")) -it else it }
+            }
         }
-        val str = prim.content.trim()
-        if (str.isBlank()) return null
-        val negative = str.startsWith("-")
-        val parsed = ReceiptTextParser.parseAmountValue(str, Moneda.CLP)?.roundToLong()
-            ?: return null
-        return if (negative) -parsed else parsed
     }
 
     internal fun cleanItemName(raw: String): String {

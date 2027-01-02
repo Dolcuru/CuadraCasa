@@ -15,21 +15,49 @@ object ItauStatementParser : BankStatementParser {
     override val bankName: String = "Banco Itaú"
 
     private val HIST_ROW_REGEX = Regex(
-        "^(\\d{2}/\\d{2})\\s+(\\d+)\\s+(.+?)\\s+\\$(-?[\\d.]+)\\s+\\$(-?[\\d.]+)\\s+\\$(-?[\\d.]+)$"
+        """^(\d{2}/\d{2})\s+(\d+)\s+(.+?)\s+\$(-?[\d.]+)\s+\$(-?[\d.]+)\s+\$(-?[\d.]+)$"""
     )
     private val CLASSIC_ROW_REGEX = Regex(
-        "^(\\d{2}/\\d{2}/\\d{4})\\s+(?:(\\d{5,12})\\s+)?(\\d{4})\\s+(?:(\\d{3})\\s+)?(.+)$"
+        """^(\d{2}/\d{2}/\d{4})\s+(?:(\d{5,12})\s+)?(\d{4})\s+(?:(\d{3})\s+)?(.+)$"""
     )
     private val REST_TWO_AMOUNTS_REGEX = Regex(
-        "^(.+?)\\s+(\\d{1,3}(?:\\.\\d{3})*)\\s+(-?\\d{1,3}(?:\\.\\d{3})*)$"
+        """^(.+?)\s+(\d{1,3}(?:\.\d{3})*)\s+(-?\d{1,3}(?:\.\d{3})*)$"""
     )
-    private val REST_ONE_AMOUNT_REGEX = Regex("^(.+?)\\s+(\\d{1,3}(?:\\.\\d{3})*)$")
-    private val PERIOD_YEAR_REGEX = Regex("(20\\d{2})")
-    private val DMY_DATE_REGEX = Regex("(\\d{2}/\\d{2}/20\\d{2})")
-    private val CLP_NUMBER_REGEX = Regex("-?\\d{1,3}(?:\\.\\d{3})+|-?\\d+")
+    private val REST_ONE_AMOUNT_REGEX = Regex("""^(.+?)\s+(\d{1,3}(?:\.\d{3})*)$""")
+    private val PERIOD_YEAR_REGEX = Regex("""(20\d{2})""")
+    private val DMY_DATE_REGEX = Regex("""(\d{2}/\d{2}/20\d{2})""")
+    private val CLP_NUMBER_REGEX = Regex("""-?\d{1,3}(?:\.\d{3})+|-?\d+""")
     private val LINEA_CREDITO_REGEX = Regex(
         "ESTADO DE L[IÍ]NEA DE CR[EÉ]DITO",
         RegexOption.IGNORE_CASE
+    )
+
+    private val BCI_EXCLUSION_TOKENS = listOf("800 201 090", "PERSONAS.BCI.CL", "CASILLA 136-D")
+    private val BANCHILE_EXCLUSION_TOKENS = listOf(
+        "DÓLARES-PREMIO",
+        "DOLARES-PREMIO",
+        "BANCOCHILE",
+        "BBAANNCCOOCCHHIILLEE",
+        "EN BANCO EN LÍNEA",
+        "EN BANCO EN LINEA",
+        "BANCO DE CHILE"
+    )
+    private val ITAU_TC_HEADERS = listOf(
+        "ESTADO DE CUENTA NACIONAL",
+        "ESTADO DE CUENTA NACIONAL DE TARJETA"
+    )
+    private val ITAU_TC_MARKERS = listOf(
+        "COMPROBANTE DE PAGO",
+        "PERÍODO ACTUAL",
+        "PERIODO ACTUAL",
+        "FECHA ESTADO DE CUENTA",
+        "FECHA DE ESTADO DE CUENTA"
+    )
+    private val ITAU_CARTOLA_HEADERS = listOf(
+        "CARTOLA HISTÓRICA",
+        "CARTOLA HISTORICA",
+        "ESTADO DE CUENTA PERSONAL",
+        "CARTOLA CUENTA CORRIENTE BANCO ITAU"
     )
 
     override fun supports(fileName: String, text: String): Boolean {
@@ -37,37 +65,13 @@ object ItauStatementParser : BankStatementParser {
         val upperFile = fileName.uppercase(Locale.ROOT)
         val upper = text.uppercase(Locale.ROOT)
         val mentionsItau = "ITAU" in upper || "ITAÚ" in upper || "ITAU" in upperFile
-        val looksLikeBci = "800 201 090" in upper ||
-            "PERSONAS.BCI.CL" in upper ||
-            "CASILLA 136-D" in upper
-        if (looksLikeBci && !mentionsItau) return false
+        val isOtherBank = BCI_EXCLUSION_TOKENS.any { it in upper } ||
+            BANCHILE_EXCLUSION_TOKENS.any { it in upper }
+        if (isOtherBank && !mentionsItau) return false
 
-        val looksLikeBancoDeChile = "DÓLARES-PREMIO" in upper ||
-            "DOLARES-PREMIO" in upper ||
-            "BANCOCHILE" in upper ||
-            "BBAANNCCOOCCHHIILLEE" in upper ||
-            "EN BANCO EN LÍNEA" in upper ||
-            "EN BANCO EN LINEA" in upper ||
-            "BANCO DE CHILE" in upper
-        if (looksLikeBancoDeChile && !mentionsItau) return false
-
-        val looksLikeItauTc = (
-            "ESTADO DE CUENTA NACIONAL" in upper ||
-                "ESTADO DE CUENTA NACIONAL DE TARJETA" in upper
-            ) && (
-            mentionsItau ||
-                "COMPROBANTE DE PAGO" in upper ||
-                "PERÍODO ACTUAL" in upper ||
-                "PERIODO ACTUAL" in upper ||
-                "FECHA ESTADO DE CUENTA" in upper ||
-                "FECHA DE ESTADO DE CUENTA" in upper
-            )
-        val looksLikeItauCartola = mentionsItau && (
-            "CARTOLA HISTÓRICA" in upper ||
-                "CARTOLA HISTORICA" in upper ||
-                "ESTADO DE CUENTA PERSONAL" in upper ||
-                "CARTOLA CUENTA CORRIENTE BANCO ITAU" in upper
-            )
+        val looksLikeItauTc = ITAU_TC_HEADERS.any { it in upper } &&
+            (mentionsItau || ITAU_TC_MARKERS.any { it in upper })
+        val looksLikeItauCartola = mentionsItau && ITAU_CARTOLA_HEADERS.any { it in upper }
         return looksLikeItauTc || looksLikeItauCartola
     }
 

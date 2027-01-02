@@ -39,6 +39,7 @@ import cl.cuadracasa.app.data.local.db.RecurringExpenseEntity
 import cl.cuadracasa.app.domain.logic.EvaluatedRecurringExpense
 import cl.cuadracasa.app.domain.logic.RecurringMonthStatus
 import cl.cuadracasa.app.domain.model.Moneda
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.theme.semanticColors
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -176,24 +177,30 @@ internal fun RecurringExpenseCard(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onEditDefinition) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = stringResource(
-                                R.string.recurring_edit_a11y,
-                                entity.descripcion
+                    val editLabel = stringResource(
+                        R.string.recurring_edit_a11y,
+                        entity.descripcion
+                    )
+                    PlainTooltipBox(tooltip = editLabel) {
+                        IconButton(onClick = onEditDefinition) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = editLabel
                             )
-                        )
+                        }
                     }
-                    IconButton(onClick = onDelete) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = stringResource(
-                                R.string.recurring_delete_a11y,
-                                entity.descripcion
-                            ),
-                            tint = MaterialTheme.colorScheme.error
-                        )
+                    val deleteLabel = stringResource(
+                        R.string.recurring_delete_a11y,
+                        entity.descripcion
+                    )
+                    PlainTooltipBox(tooltip = deleteLabel) {
+                        IconButton(onClick = onDelete) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = deleteLabel,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 }
             }

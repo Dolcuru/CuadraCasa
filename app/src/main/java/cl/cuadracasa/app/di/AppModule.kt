@@ -65,7 +65,8 @@ object AppModule {
                 CuadraCasaMigrations.MIGRATION_2_3,
                 CuadraCasaMigrations.MIGRATION_3_4,
                 CuadraCasaMigrations.MIGRATION_4_5,
-                CuadraCasaMigrations.MIGRATION_5_6
+                CuadraCasaMigrations.MIGRATION_5_6,
+                CuadraCasaMigrations.MIGRATION_6_7
             )
             .build()
 

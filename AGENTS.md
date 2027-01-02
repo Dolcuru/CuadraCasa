@@ -8,6 +8,7 @@
   `.\gradlew.bat :app:ktlintCheck :app:detektPlayDebug :app:detektDirectDebug :app:koverVerifyPlayDebug :app:koverVerifyDomainLogic :app:testPlayDebugUnitTest :app:testDirectDebugUnitTest :app:lintVitalPlayRelease :app:lintVitalDirectRelease`
 - Pruebas instrumentadas (con emulador/dispositivo conectado):
   `.\gradlew.bat :app:connectedDirectDebugAndroidTest :app:connectedPlayDebugAndroidTest`
+- **Builds release R8:** ejecutar `:app:bundlePlayRelease` y `:app:assembleDirectRelease` en invocaciones secuenciales separadas (y con serialización `r8Serial` activa en `app/build.gradle.kts`) para evitar que dos tareas `minify*WithR8` compitan por heap/CPU en paralelo.
 
 ## Arquitectura y sabores
 - Módulo único `:app` (`cl.cuadracasa.app`), Kotlin + Jetpack Compose + Material 3 + Hilt + Room + WorkManager + DataStore + Google Sheets/Drive API.
@@ -28,6 +29,13 @@
 - Antes de encadenar `grep`/`find`/`read_file` para explorar flujos Kotlin, implementaciones o impacto de un cambio, usar la herramienta MCP `codegraph_explore` (o en CLI: `codegraph explore "<consulta>"`, `codegraph impact <símbolo>`, `codegraph affected <archivo>`).
 - Si el índice queda desactualizado tras editar archivos, refrescarlo con `codegraph sync`.
 - Para recursos Android (`app/src/main/res/`, referencias `R.*`) o código generado por Hilt/KSP/Room, complementar con las herramientas semánticas del IDE o lectura directa.
+
+## Auditoría estándar (21 skills)
+Cuando el usuario pida una auditoría completa del código de CuadraCasa, aplicar siempre estas **21 skills** como estándar (evitar `run-workflow` salvo que reduzca el gasto de tokens; corregir de inmediato los hallazgos abordables y registrar los de tamaño `M`/`L` divididos en fases en [PENDIENTES.md](PENDIENTES.md)):
+- **Arquitectura, calidad, sync y R8 (5):** `ponytail-audit`, `kotlin-architecture-and-coverage`, `offline-sync-chaos-audit`, `ponytail-debt`, `r8-analyzer`.
+- **Seguridad, privacidad, Play e IA (5):** `android-intent-security`, `android-permissions-security`, `play-policy-insights`, `firebase-analytics`, `ml-kit-genai-prompt-api`.
+- **Memoria, ANR, APK y Glance (4):** `android-memory-and-strictmode-audit`, `anr-audit-and-fix`, `apk-size-and-baseline-profiles`, `glance-appwidget-updates-and-memory`.
+- **Compose, UX, adaptabilidad y navegación (7):** `compose-visual-regression-audit`, `jetpack-compose-performance`, `impeccable`, `edge-to-edge`, `adaptive`, `navigation-3`, `navigation-event`.
 
 ## Git y privacidad
 - Nunca commitear `.idea/*`, `.codegraph/*`, `local.properties`, `app/google-services.json`, `*.apk`, `*.aab` ni keystores.

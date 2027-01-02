@@ -9,13 +9,13 @@ import cl.cuadracasa.app.data.auth.ReauthRequest
 import cl.cuadracasa.app.data.local.AppShortcutAction
 import cl.cuadracasa.app.data.local.AppThemeOption
 import cl.cuadracasa.app.data.local.CrossTabNavigationRepository
+import cl.cuadracasa.app.data.local.PendingMovimientosRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SharedPurchaseImageRepository
 import cl.cuadracasa.app.data.local.SharedPurchaseTextRepository
 import cl.cuadracasa.app.data.local.SyncStatus
 import cl.cuadracasa.app.data.local.SyncStatusRepository
 import cl.cuadracasa.app.data.local.ThemeMode
-import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
 import cl.cuadracasa.app.data.receipt.ReceiptImageAnalyzer
 import cl.cuadracasa.app.data.sync.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -42,7 +42,7 @@ data class MainAppUiState(
 class MainViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     syncStatusRepository: SyncStatusRepository,
-    pendingMovimientoDao: PendingMovimientoDao,
+    pendingMovimientosRepository: PendingMovimientosRepository,
     private val syncScheduler: SyncScheduler,
     private val sharedPurchaseTextRepository: SharedPurchaseTextRepository,
     private val sharedPurchaseImageRepository: SharedPurchaseImageRepository,
@@ -56,7 +56,7 @@ class MainViewModel @Inject constructor(
         preferencesRepository.themeModeFlow,
         preferencesRepository.appThemeFlow,
         syncStatusRepository.syncStatus,
-        pendingMovimientoDao.observePendingCount()
+        pendingMovimientosRepository.observePendingCount()
     ) { themeMode, appTheme, syncStatus, pendingCount ->
         MainAppUiState(
             themeMode = themeMode,

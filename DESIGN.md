@@ -17,24 +17,27 @@
 
 Definido en `app/src/main/java/cl/cuadracasa/app/ui/theme/Color.kt` y `app/src/main/java/cl/cuadracasa/app/ui/theme/Theme.kt`. Todos los pares texto/fondo cumplen contraste **WCAG AA (>= 4.5:1 en texto normal, >= 3:1 en texto grande e íconos)**.
 
-### 2.1 Paleta de Marca y Neutrales (Tintados con subtono verde-pizarra, nunca gris puro)
+### 2.1 Paletas de Tema y Neutrales
+CuadraCasa ofrece **10 paletas curadas** en `Theme.kt` (`AppThemeOption`: *Fintech Neo-Bank* por defecto `#047857`, *Dynamic / Material You*, *Cyber-Clean*, *Minimalismo Cálido*, *Dopamina Pastel*, *Océano Pacífico*, *Editorial Suizo*, *Botánica Salvia*, *Atardecer Coral* y *Grafito & Oro*), además de modo Claro/Oscuro/Sistema. Cada paleta define su par `ColorScheme` + `FinancialColors` validado automáticamente contra **WCAG AA (>= 4.5:1)** en `ThemePaletteTest.kt`.
+
+Referencia de la paleta base *Fintech Neo-Bank* (`AppThemeOption.FINTECH_NEOBANK`):
 
 | Rol M3 | Modo Claro | Modo Oscuro | Uso |
 | :--- | :--- | :--- | :--- |
-| `primary` | `#0F766E` (Teal profundo) | `#5EEAD4` (Teal luminoso) | CTA principal, estado activo, foco, marca |
-| `onPrimary` | `#FFFFFF` | `#042F2E` | Texto/ícono sobre botón principal |
-| `primaryContainer` | `#CCFBF1` | `#134E4A` | Hero neutro (transferencias sugeridas, disponible positivo, badges de marca) |
-| `onPrimaryContainer` | `#042F2E` | `#CCFBF1` | Contenido sobre `primaryContainer` |
-| `secondary` | `#475569` | `#94A8A4` | Acciones de apoyo discretas |
+| `primary` | `#047857` (Esmeralda profundo) | `#34D399` (Esmeralda luminoso) | CTA principal, estado activo, foco, marca |
+| `onPrimary` | `#FFFFFF` | `#022C22` | Texto/ícono sobre botón principal |
+| `primaryContainer` | `#D1FAE5` | `#065F46` | Hero neutro (transferencias sugeridas, disponible positivo, badges de marca) |
+| `onPrimaryContainer` | `#064E3B` | `#D1FAE5` | Contenido sobre `primaryContainer` |
+| `secondary` | `#4F46E5` | `#818CF8` | Acciones de apoyo discretas |
 | `tertiary` | `#B45309` (Ámbar) | `#FBBF24` | Alertas preventivas (sobre ritmo de gasto) |
-| `background` | `#F6F7F6` | `#0D1514` | Lienzo base de la ventana |
-| `surface` | `#FFFFFF` | `#141E1D` | Barras fijas (TopBar, BottomBar, barra inferior de acción) |
-| `surfaceContainerLow` | `#F3F5F4` | `#111A19` | Tarjetas principales y contenedores agrupados (sin borde) |
-| `surfaceContainer` | `#EDF1F0` | `#172221` | Sub-bloques dentro de una tarjeta (ej. detalle de mes seleccionado) |
-| `surfaceContainerHigh` | `#E2E8E6` | `#1F2C2A` | Pistas de barras de progreso, chips interactivos secundarios |
-| `onSurface` | `#0E1716` | `#F3F7F6` | Texto principal y montos |
-| `onSurfaceVariant` | `#475754` | `#C2D0CD` | Metadatos, fechas, subtítulos, etiquetas secundarias |
-| `outlineVariant` | `#DCE3E1` | `#263533` | Divisores finos (`HorizontalDivider`) y bordes de campos de texto |
+| `background` | `#F8FAFC` | `#0F172A` | Lienzo base de la ventana |
+| `surface` | `#FFFFFF` | `#162032` | Barras fijas (TopBar, BottomBar, barra inferior de acción) |
+| `surfaceContainerLow` | `#FFFFFF` | `#1E293B` | Tarjetas principales y contenedores agrupados (sin borde) |
+| `surfaceContainer` | `#F1F5F9` | `#253348` | Sub-bloques dentro de una tarjeta (ej. detalle de mes seleccionado) |
+| `surfaceContainerHigh` | `#E2E8F0` | `#304057` | Pistas de barras de progreso, chips interactivos secundarios |
+| `onSurface` | `#0F172A` | `#F8FAFC` | Texto principal y montos |
+| `onSurfaceVariant` | `#475569` | `#CBD5E1` | Metadatos, fechas, subtítulos, etiquetas secundarias |
+| `outlineVariant` | `#E2E8F0` | `#334155` | Divisores finos (`HorizontalDivider`) y bordes de campos de texto |
 
 ### 2.2 Tokens Semánticos Financieros (`MaterialTheme.semanticColors`)
 
@@ -49,15 +52,15 @@ Nunca codificar colores de estado a mano (`Color(0xFF...)`) dentro de pantallas.
 > **Regla de oro del color:** El color nunca puede ser la única señal de estado. Todo monto negativo/positivo se acompaña de signo (`+` / `-`) o etiqueta explícita (`Excedido`, `Sobre ritmo`, `Pagado`, `Pendiente`).
 
 ### 2.3 Dynamic Color (Material You)
-- Activado por defecto (`dynamicColor = true`) en Android 12+ (`API 31+`) para adaptarse nativamente al fondo de pantalla en modo claro y oscuro, incluyendo el widget de inicio Glance.
-- En Android 8–11 (`API 26–30`) o cuando el usuario desactiva **Colores dinámicos** en **Ajustes → Apariencia**, se usa la paleta Teal *calm fintech* (`LightColorScheme` / `DarkColorScheme`).
-- `SemanticColors` se mantiene fijo en ambos casos para que verde/ámbar/rojo financiero nunca pierdan significado.
+- Disponible como opción seleccionable en **Ajustes → Apariencia** en Android 12+ (`API 31+`) para adaptarse nativamente al fondo de pantalla en modo claro y oscuro, incluyendo el widget de inicio Glance.
+- En Android 8–11 (`API 26–30`) o cuando el usuario elige una paleta curada, se aplica la paleta elegida (por defecto *Fintech Neo-Bank* `AppThemeOption.FINTECH_NEOBANK`).
+- `SemanticColors` mantiene la semántica universal (verde=ingreso, rojo/coral=gasto, ámbar=alerta) verificada contra WCAG AA en todas las paletas.
 
 ---
 
 ## 3. Tipografía y Cifras Financieras
 
-Definida en `app/src/main/java/cl/cuadracasa/app/ui/theme/Type.kt` usando **Plus Jakarta Sans** empaquetada localmente (`app/src/main/res/font/plus_jakarta_sans_*.ttf` en pesos `400`, `500`, `600`, `700`).
+Definida en `app/src/main/java/cl/cuadracasa/app/ui/theme/Type.kt` usando **Plus Jakarta Sans** empaquetada localmente como fuente variable única (`app/src/main/res/font/plus_jakarta_sans_variable.ttf` con ejes de peso `400`, `500`, `600`, `700`).
 
 ### 3.1 Cifras Tabulares (`tnum`) Globales
 - Los 15 estilos de `CuadraCasaTypography` incluyen `fontFeatureSettings = "tnum"`.
@@ -141,7 +144,7 @@ CuadraCasa usa **elevación tonal sin sombras** (`defaultElevation = 0.dp`) y ev
 - **Destinos restantes** (en Drawer lateral / Rail): **Balance personal**, **Categorías**, **Datos**, **Importar**, **Ajustes** (cualquier destino no anclado en la barra inferior queda accesible desde el Drawer).
 - **Atajos de lanzador y Widget de inicio (Jetpack Glance):**
   - 4 atajos estáticos (`shortcuts.xml`): **Registrar**, **Escanear boleta**, **Pegar compra** y **Saldos**.
-  - Widget de inicio (`CuadraCasaWidget`, Android 17 / `SizeMode.Exact`, 0 bitmaps, fallback textual): muestra **Tu saldo**, **Gasto del mes** y accesos directos a **Registrar** y **Boleta** respetando la paleta claro/oscuro de CuadraCasa.
+  - Widget de inicio (`CuadraCasaWidget`, Android 17 / `SizeMode.Responsive` con 3 buckets, 0 bitmaps, fallback textual): muestra **Tu saldo**, **Gasto del mes** y accesos directos a **Registrar** y **Boleta** respetando la paleta claro/oscuro de CuadraCasa.
 
 ### 6.2 Reglas de la Barra Superior (`MainTopBar`)
 - Mostrar siempre el **título real de la pantalla actual** (`Resumen`, `Registrar`, `Presupuesto`, `Saldos`, `Balance personal`, `Categorías`, `Datos`, `Importar`, `Ajustes`), nunca saludos genéricos (`"Hola, ..."`).

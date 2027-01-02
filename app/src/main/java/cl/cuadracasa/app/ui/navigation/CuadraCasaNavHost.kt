@@ -5,9 +5,12 @@ import androidx.activity.compose.ReportDrawn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,13 +49,18 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +71,17 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -76,9 +95,6 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.compose.rememberNavigationEventState
 import cl.cuadracasa.app.R
 import cl.cuadracasa.app.data.analytics.ConnectSheetsSource
 import cl.cuadracasa.app.data.auth.AuthScopeMode
@@ -89,6 +105,7 @@ import cl.cuadracasa.app.ui.balances.SaldosMovimientosScreen
 import cl.cuadracasa.app.ui.budget.PresupuestoScreen
 import cl.cuadracasa.app.ui.categories.CategoriasScreen
 import cl.cuadracasa.app.ui.components.MainTopBarSection
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.components.SignOutConfirmDialog
 import cl.cuadracasa.app.ui.data.DatosScreen
 import cl.cuadracasa.app.ui.expense.NuevoGastoScreen
@@ -106,11 +123,16 @@ import cl.cuadracasa.app.ui.settings.ConfiguracionScreen
 import cl.cuadracasa.app.ui.split.DividirCuentaScreen
 import cl.cuadracasa.app.ui.summary.ResumenScreen
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.LocalBottomNavigationInsetPadding
 import cl.cuadracasa.app.ui.theme.rememberIsCompactHeight
+import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
+import cl.cuadracasa.app.ui.theme.rememberReducedMotionEnabled
+import cl.cuadracasa.app.ui.theme.rememberTouchExplorationEnabled
 import cl.cuadracasa.app.ui.theme.rememberUseNavigationRail
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
@@ -141,6 +163,7 @@ fun CuadraCasaAppRoot(
     onRetryManualSync: () -> Unit,
     onOpenSpreadsheet: (spreadsheetId: String) -> Unit,
     onShareSpreadsheet: (spreadsheetId: String) -> Unit,
+    hardwareShortcuts: Flow<MainKeyboardShortcut> = emptyFlow(),
     onboardingViewModel: AuthOnboardingViewModel = hiltViewModel()
 ) {
     val uiState by onboardingViewModel.uiState.collectAsStateWithLifecycle()
@@ -235,12 +258,17 @@ fun CuadraCasaAppRoot(
                 R.string.nav_loading_preferences
             }
         )
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(
-                modifier = Modifier.semantics {
-                    contentDescription = loadingDescription
-                }
-            )
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    modifier = Modifier.semantics {
+                        contentDescription = loadingDescription
+                    }
+                )
+            }
         }
         return
     }
@@ -427,13 +455,80 @@ fun CuadraCasaAppRoot(
                         onOpenSpreadsheet = onOpenSpreadsheet,
                         onShareSpreadsheet = onShareSpreadsheet,
                         onSignOut = onboardingViewModel::signOut,
-                        onCompleteAppReset = onboardingViewModel::completeAppReset
+                        onCompleteAppReset = onboardingViewModel::completeAppReset,
+                        hardwareShortcuts = hardwareShortcuts
                     )
                 }
             }
         )
     }
 }
+
+private val SCROLL_COLLAPSIBLE_ROUTES: Set<String> = setOf(
+    Routes.TAB_RESUMEN,
+    Routes.TAB_SALDOS,
+    Routes.TAB_PRESUPUESTO,
+    Routes.TAB_BALANCE_PERSONAL,
+    Routes.TAB_CATEGORIAS,
+    Routes.TAB_DATOS,
+    Routes.TAB_IMPORTAR,
+    Routes.TAB_CONFIGURACION
+)
+
+/**
+ * Habilita el colapso de la barra superior (`enterAlwaysScrollBehavior`) únicamente en pantallas
+ * de listado/tablero cuando no interfiera con accesibilidad (TalkBack o movimiento reducido) ni
+ * con layouts de 2 columnas en pantallas `Expanded`.
+ */
+enum class MainKeyboardShortcut {
+    OPEN_REGISTRAR,
+    FOCUS_DATOS_SEARCH,
+    SYNC_NOW
+}
+
+internal fun resolveMainKeyboardShortcut(
+    key: Key,
+    isCtrlPressed: Boolean,
+    isAltPressed: Boolean,
+    isShiftPressed: Boolean,
+    isMetaPressed: Boolean
+): MainKeyboardShortcut? {
+    val hasOtherModifiers = isAltPressed || isShiftPressed || isMetaPressed
+    if (!isCtrlPressed || hasOtherModifiers) return null
+    return when (key) {
+        Key.N -> MainKeyboardShortcut.OPEN_REGISTRAR
+        Key.F -> MainKeyboardShortcut.FOCUS_DATOS_SEARCH
+        Key.R -> MainKeyboardShortcut.SYNC_NOW
+        else -> null
+    }
+}
+
+internal fun resolveAndroidKeyboardShortcut(
+    keyCode: Int,
+    isCtrlPressed: Boolean,
+    isAltPressed: Boolean,
+    isShiftPressed: Boolean,
+    isMetaPressed: Boolean
+): MainKeyboardShortcut? {
+    val hasOtherModifiers = isAltPressed || isShiftPressed || isMetaPressed
+    if (!isCtrlPressed || hasOtherModifiers) return null
+    return when (keyCode) {
+        android.view.KeyEvent.KEYCODE_N -> MainKeyboardShortcut.OPEN_REGISTRAR
+        android.view.KeyEvent.KEYCODE_F -> MainKeyboardShortcut.FOCUS_DATOS_SEARCH
+        android.view.KeyEvent.KEYCODE_R -> MainKeyboardShortcut.SYNC_NOW
+        else -> null
+    }
+}
+
+internal fun shouldCollapseTopBarOnScroll(
+    route: String,
+    isExpanded: Boolean,
+    reducedMotion: Boolean,
+    touchExplorationEnabled: Boolean
+): Boolean = !isExpanded &&
+    !reducedMotion &&
+    !touchExplorationEnabled &&
+    route in SCROLL_COLLAPSIBLE_ROUTES
 
 @Composable
 private fun MainTabsScaffold(
@@ -458,10 +553,14 @@ private fun MainTabsScaffold(
     onShareSpreadsheet: (spreadsheetId: String) -> Unit,
     onSignOut: () -> Unit,
     onCompleteAppReset: () -> Unit,
+    hardwareShortcuts: Flow<MainKeyboardShortcut> = emptyFlow(),
     topBarViewModel: MainTopBarViewModel = hiltViewModel()
 ) {
     val useNavigationRail = rememberUseNavigationRail()
+    val isExpanded = rememberIsExpandedWidth()
     val isCompactHeight = rememberIsCompactHeight()
+    val reducedMotion = rememberReducedMotionEnabled()
+    val touchExplorationEnabled = rememberTouchExplorationEnabled()
     ReportDrawn()
 
     // Fija el destino inicial al entrar a Main para que cambiar la pantalla inicial en Ajustes
@@ -477,6 +576,23 @@ private fun MainTabsScaffold(
     val navigator = remember(navigationState) { Navigator(navigationState) }
     val currentRoute = (navigationState.topLevelRoute as? MainTabKey)?.route
         ?: fixedStartDestination
+    val canCollapseTopBar = shouldCollapseTopBarOnScroll(
+        route = currentRoute,
+        isExpanded = isExpanded,
+        reducedMotion = reducedMotion,
+        touchExplorationEnabled = touchExplorationEnabled
+    )
+    val topBarScrollBehavior = key(currentRoute) {
+        TopAppBarDefaults.enterAlwaysScrollBehavior(
+            state = rememberTopAppBarState(),
+            canScroll = { canCollapseTopBar }
+        )
+    }
+    if (!canCollapseTopBar) {
+        SideEffect(topBarScrollBehavior) {
+            topBarScrollBehavior.state.heightOffset = 0f
+        }
+    }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
     val topBarState by topBarViewModel.uiState.collectAsStateWithLifecycle()
@@ -488,6 +604,10 @@ private fun MainTabsScaffold(
     val copyPreviousBudgetChannel = remember { Channel<Unit>(Channel.BUFFERED) }
     val copyPreviousBudgetEvents = remember(copyPreviousBudgetChannel) {
         copyPreviousBudgetChannel.receiveAsFlow()
+    }
+    val focusDatosSearchChannel = remember { Channel<Unit>(Channel.CONFLATED) }
+    val focusDatosSearchEvents = remember(focusDatosSearchChannel) {
+        focusDatosSearchChannel.receiveAsFlow()
     }
 
     if (showSignOutDialog) {
@@ -502,15 +622,6 @@ private fun MainTabsScaffold(
     }
 
     val currentOnShowSnackbar by rememberUpdatedState(onShowSnackbar)
-
-    val drawerBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
-    NavigationBackHandler(
-        state = drawerBackState,
-        isBackEnabled = drawerState.isOpen,
-        onBackCompleted = {
-            coroutineScope.launch { drawerState.close() }
-        }
-    )
 
     val navigateToTab: (String) -> Unit = remember(navigator) {
         { route -> navigator.navigate(MainTabKey.fromRoute(route)) }
@@ -577,6 +688,7 @@ private fun MainTabsScaffold(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(
+                drawerState = drawerState,
                 drawerContainerColor = MaterialTheme.colorScheme.surface
             ) {
                 Column(
@@ -687,7 +799,51 @@ private fun MainTabsScaffold(
             }
         }
     ) {
-        Row(modifier = Modifier.fillMaxSize()) {
+        val dispatchKeyboardShortcut: (MainKeyboardShortcut) -> Unit = { shortcut ->
+            when (shortcut) {
+                MainKeyboardShortcut.OPEN_REGISTRAR -> {
+                    navigateToTab(Routes.TAB_REGISTRAR)
+                }
+
+                MainKeyboardShortcut.FOCUS_DATOS_SEARCH -> {
+                    if (currentRoute != Routes.TAB_DATOS) {
+                        navigateToTab(Routes.TAB_DATOS)
+                    }
+                    focusDatosSearchChannel.trySend(Unit)
+                }
+
+                MainKeyboardShortcut.SYNC_NOW -> {
+                    onRetryManualSync()
+                    topBarViewModel.refreshUserBalanceSilently()
+                }
+            }
+        }
+        val latestDispatchKeyboardShortcut by rememberUpdatedState(dispatchKeyboardShortcut)
+        LaunchedEffect(hardwareShortcuts) {
+            hardwareShortcuts.collect { shortcut ->
+                latestDispatchKeyboardShortcut(shortcut)
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown ||
+                        event.nativeKeyEvent.repeatCount > 0
+                    ) {
+                        return@onPreviewKeyEvent false
+                    }
+                    val shortcut = resolveMainKeyboardShortcut(
+                        key = event.key,
+                        isCtrlPressed = event.isCtrlPressed,
+                        isAltPressed = event.isAltPressed,
+                        isShiftPressed = event.isShiftPressed,
+                        isMetaPressed = event.isMetaPressed
+                    ) ?: return@onPreviewKeyEvent false
+                    dispatchKeyboardShortcut(shortcut)
+                    true
+                }
+        ) {
             if (useNavigationRail) {
                 NavigationRail(
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -695,13 +851,16 @@ private fun MainTabsScaffold(
                         WindowInsets.displayCutout.only(WindowInsetsSides.Start)
                     ),
                     header = {
-                        IconButton(
-                            onClick = { coroutineScope.launch { drawerState.open() } }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = stringResource(R.string.common_open_menu)
-                            )
+                        val openMenuLabel = stringResource(R.string.common_open_menu)
+                        PlainTooltipBox(tooltip = openMenuLabel, placeBelow = true) {
+                            IconButton(
+                                onClick = { coroutineScope.launch { drawerState.open() } }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = openMenuLabel
+                                )
+                            }
                         }
                     }
                 ) {
@@ -739,7 +898,15 @@ private fun MainTabsScaffold(
             }
 
             Scaffold(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (canCollapseTopBar) {
+                            Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection)
+                        } else {
+                            Modifier
+                        }
+                    ),
                 snackbarHost = {
                     SnackbarHost(
                         hostState = snackbarHostState,
@@ -755,6 +922,7 @@ private fun MainTabsScaffold(
                         topBarState = topBarState,
                         showNavigationIcon = !useNavigationRail,
                         showUtilityStrip = !isCompactHeight,
+                        scrollBehavior = topBarScrollBehavior,
                         onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
                         onSyncNow = {
                             onRetryManualSync()
@@ -827,7 +995,8 @@ private fun MainTabsScaffold(
                 val tabEntryProvider = remember(
                     navigateToTab,
                     topBarViewModel,
-                    copyPreviousBudgetEvents
+                    copyPreviousBudgetEvents,
+                    focusDatosSearchEvents
                 ) {
                     entryProvider<NavKey> {
                         entry<MainTabKey.Resumen> {
@@ -907,7 +1076,8 @@ private fun MainTabsScaffold(
                                 onDuplicateMovimiento = { mov ->
                                     topBarViewModel.requestDuplicateMovimiento(mov)
                                     navigateToTab(Routes.TAB_REGISTRAR)
-                                }
+                                },
+                                focusSearchEvents = focusDatosSearchEvents
                             )
                         }
                         entry<MainTabKey.Importar> {
@@ -934,15 +1104,35 @@ private fun MainTabsScaffold(
                         }
                     }
                 }
-                NavDisplay(
-                    entries = navigationState.toEntries(tabEntryProvider),
-                    onBack = { navigator.goBack() },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .consumeWindowInsets(innerPadding)
-                        .windowInsetsPadding(WindowInsets.displayCutout.only(cutoutSides))
-                )
+                val layoutDirection = LocalLayoutDirection.current
+                val railBottomInset = if (useNavigationRail) {
+                    innerPadding.calculateBottomPadding()
+                } else {
+                    0.dp
+                }
+                val contentPadding = if (useNavigationRail) {
+                    PaddingValues(
+                        start = innerPadding.calculateStartPadding(layoutDirection),
+                        top = innerPadding.calculateTopPadding(),
+                        end = innerPadding.calculateEndPadding(layoutDirection),
+                        bottom = 0.dp
+                    )
+                } else {
+                    innerPadding
+                }
+                CompositionLocalProvider(
+                    LocalBottomNavigationInsetPadding provides railBottomInset
+                ) {
+                    NavDisplay(
+                        entries = navigationState.toEntries(tabEntryProvider),
+                        onBack = { navigator.goBack() },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(contentPadding)
+                            .consumeWindowInsets(contentPadding)
+                            .windowInsetsPadding(WindowInsets.displayCutout.only(cutoutSides))
+                    )
+                }
             }
         }
     }

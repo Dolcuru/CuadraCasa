@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import cl.cuadracasa.app.R
 import cl.cuadracasa.app.core.ValidationUtils
 import cl.cuadracasa.app.domain.model.HogarOrigen
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.onboarding.DrivePickerResult
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
@@ -297,31 +298,37 @@ internal fun HouseholdSourcesCard(
                             )
                         }
                     }
-                    IconButton(
-                        onClick = { onRenameHousehold(house) },
-                        enabled = !isBusy
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = stringResource(
-                                R.string.settings_households_rename_a11y,
-                                house.nombre
-                            )
-                        )
-                    }
-                    if (!isActive) {
+                    val renameLabel = stringResource(
+                        R.string.settings_households_rename_a11y,
+                        house.nombre
+                    )
+                    PlainTooltipBox(tooltip = renameLabel) {
                         IconButton(
-                            onClick = { onRemoveHousehold(house) },
+                            onClick = { onRenameHousehold(house) },
                             enabled = !isBusy
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = stringResource(
-                                    R.string.settings_households_remove_a11y,
-                                    house.nombre
-                                ),
-                                tint = MaterialTheme.colorScheme.error
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = renameLabel
                             )
+                        }
+                    }
+                    if (!isActive) {
+                        val removeLabel = stringResource(
+                            R.string.settings_households_remove_a11y,
+                            house.nombre
+                        )
+                        PlainTooltipBox(tooltip = removeLabel) {
+                            IconButton(
+                                onClick = { onRemoveHousehold(house) },
+                                enabled = !isBusy
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = removeLabel,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }

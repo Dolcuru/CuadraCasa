@@ -1,5 +1,6 @@
 package cl.cuadracasa.app.ui.summary
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,8 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -51,6 +51,7 @@ import cl.cuadracasa.app.ui.components.CenteredLoadingState
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.LocalBottomNavigationInsetPadding
 import cl.cuadracasa.app.ui.theme.rememberHeroAmountTextStyle
 import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
 import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
@@ -72,8 +73,6 @@ fun ResumenScreen(
         viewModel.refresh(force = false)
     }
 
-    val data = uiState.data
-
     if (!uiState.hasLoadedOnce && (uiState.isLoading || uiState.errorMessage == null)) {
         CenteredLoadingState(message = stringResource(R.string.resumen_loading))
         return
@@ -84,150 +83,228 @@ fun ResumenScreen(
         onRefresh = { viewModel.refresh() },
         modifier = Modifier.fillMaxSize()
     ) {
-        AdaptiveContentContainer(maxWidth = if (isExpanded) 1200.dp else 840.dp) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                if (data.availableYears.isNotEmpty()) {
-                    item(key = "resumen_period_chips", contentType = "period_chips") {
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            item(key = "period_last_12m", contentType = "period_chip") {
-                                FilterChip(
-                                    selected = data.selectedYear == null,
-                                    onClick = viewModel::onSelectLast12Months,
-                                    label = {
-                                        Text(
-                                            text = stringResource(R.string.resumen_last_12_months),
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                )
-                            }
-                            items(
-                                items = data.availableYears,
-                                key = { "period_year_$it" },
-                                contentType = { "period_chip" }
-                            ) { year ->
-                                FilterChip(
-                                    selected = data.selectedYear == year,
-                                    onClick = { viewModel.onSelectYear(year) },
-                                    label = {
-                                        Text(
-                                            text = year.toString(),
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
+        ResumenContent(
+            uiState = uiState,
+            isExpanded = isExpanded,
+            sectionLayout = sectionLayout,
+            onNavigateToRegistrar = onNavigateToRegistrar,
+            onCategoryClick = onCategoryClick,
+            onKpiClick = onKpiClick,
+            onMemberClick = onMemberClick,
+            onSelectLast12Months = viewModel::onSelectLast12Months,
+            onSelectYear = viewModel::onSelectYear,
+            onSelectWholeYear = viewModel::onSelectWholeYear,
+            onMonthSelected = viewModel::onMonthSelected
+        )
+    }
+}
 
-                uiState.errorMessage?.let { error ->
-                    item(key = "resumen_error", contentType = "error") {
-                        ErrorBannerCard(message = error)
-                    }
-                }
-
-                if (data.totalMovimientosCount == 0 && !uiState.isLoading) {
-                    item(key = "resumen_empty", contentType = "empty") {
-                        EmptyResumenCard(onNavigateToRegistrar = onNavigateToRegistrar)
-                    }
-                } else {
-                    val renderSection: @Composable (ResumenSection) -> Unit = { section ->
-                        when (section) {
-                            ResumenSection.KPI_MES -> CurrentMonthKpiSection(
-                                data = data,
-                                isExpanded = isExpanded,
-                                onKpiClick = onKpiClick
-                            )
-
-                            ResumenSection.HISTORIAL_12M -> TwelveMonthHistoryCard(
-                                historial = data.historial12Meses,
-                                selectedYear = data.selectedYear,
-                                isWholeYear = data.isWholeYear,
-                                selectedMonth = uiState.selectedMonth,
-                                selectedMonthDetail = uiState.selectedMonthDetail,
-                                onSelectWholeYear = viewModel::onSelectWholeYear,
-                                onMonthSelected = viewModel::onMonthSelected
-                            )
-
-                            ResumenSection.PRESUPUESTO -> BudgetIndicatorsCard(
-                                data = data,
-                                onCategoryClick = onCategoryClick
-                            )
-
-                            ResumenSection.APORTES -> MemberIncomesCard(
-                                currentMonthLabel = data.currentMonthLabel,
-                                aportes = data.aportesPorIntegrante,
-                                onMemberClick = onMemberClick
-                            )
-                        }
-                    }
-
-                    val visibleSections = sectionLayout.visibleSections
-                    if (isExpanded && visibleSections.firstOrNull() == ResumenSection.KPI_MES) {
-                        item(key = "resumen_KPI_MES", contentType = "section_kpi") {
-                            renderSection(ResumenSection.KPI_MES)
-                        }
-                        val remaining = visibleSections.drop(1)
-                        if (remaining.size == 1) {
-                            item(
-                                key = "resumen_${remaining.first().name}",
-                                contentType = "section_${remaining.first().name}"
-                            ) {
-                                renderSection(remaining.first())
-                            }
-                        } else if (remaining.size >= 2) {
-                            val left = remaining.filterIndexed { index, _ -> index % 2 == 0 }
-                            val right = remaining.filterIndexed { index, _ -> index % 2 == 1 }
-                            item(
-                                key = "resumen_expanded_columns",
-                                contentType = "expanded_columns"
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1.15f),
-                                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                                    ) {
-                                        left.forEach { renderSection(it) }
-                                    }
-                                    Column(
-                                        modifier = Modifier.weight(0.85f),
-                                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                                    ) {
-                                        right.forEach { renderSection(it) }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        visibleSections.forEach { section ->
-                            item(
-                                key = "resumen_${section.name}",
-                                contentType = "section_${section.name}"
-                            ) {
-                                renderSection(section)
-                            }
-                        }
-                    }
-                }
-
-                item(key = "resumen_bottom_spacer", contentType = "spacer") {
-                    Spacer(modifier = Modifier.height(16.dp))
+@Composable
+internal fun ResumenContent(
+    uiState: ResumenUiState,
+    isExpanded: Boolean = rememberIsExpandedWidth(),
+    sectionLayout: SectionLayout<ResumenSection> = SectionLayout(ResumenSection.entries),
+    onNavigateToRegistrar: () -> Unit = {},
+    onCategoryClick: (category: String, month: String) -> Unit = { _, _ -> },
+    onKpiClick: (filter: MovimientoFilter, period: String) -> Unit = { _, _ -> },
+    onMemberClick: (email: String) -> Unit = {},
+    onSelectLast12Months: () -> Unit = {},
+    onSelectYear: (Int) -> Unit = {},
+    onSelectWholeYear: () -> Unit = {},
+    onMonthSelected: (String) -> Unit = {}
+) {
+    val data = uiState.data
+    AdaptiveContentContainer(maxWidth = if (isExpanded) 1200.dp else 840.dp) {
+        val bottomNavInset = LocalBottomNavigationInsetPadding.current
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = 16.dp,
+                end = 16.dp,
+                bottom = 16.dp + bottomNavInset
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (data.availableYears.isNotEmpty()) {
+                item(key = "resumen_period_chips", contentType = "period_chips") {
+                    ResumenPeriodChips(
+                        availableYears = data.availableYears,
+                        selectedYear = data.selectedYear,
+                        onSelectLast12Months = onSelectLast12Months,
+                        onSelectYear = onSelectYear
+                    )
                 }
             }
+
+            uiState.errorMessage?.let { error ->
+                item(key = "resumen_error", contentType = "error") {
+                    ErrorBannerCard(message = error)
+                }
+            }
+
+            if (data.totalMovimientosCount == 0 && !uiState.isLoading) {
+                item(key = "resumen_empty", contentType = "empty") {
+                    EmptyResumenCard(onNavigateToRegistrar = onNavigateToRegistrar)
+                }
+            } else {
+                val renderSection: @Composable (ResumenSection) -> Unit = { section ->
+                    ResumenSectionItem(
+                        section = section,
+                        uiState = uiState,
+                        isExpanded = isExpanded,
+                        onCategoryClick = onCategoryClick,
+                        onKpiClick = onKpiClick,
+                        onMemberClick = onMemberClick,
+                        onSelectWholeYear = onSelectWholeYear,
+                        onMonthSelected = onMonthSelected
+                    )
+                }
+                val visibleSections = sectionLayout.visibleSections
+                if (isExpanded && visibleSections.firstOrNull() == ResumenSection.KPI_MES) {
+                    item(key = "resumen_KPI_MES", contentType = "section_kpi") {
+                        renderSection(ResumenSection.KPI_MES)
+                    }
+                    val remaining = visibleSections.drop(1)
+                    if (remaining.size == 1) {
+                        item(
+                            key = "resumen_${remaining.first().name}",
+                            contentType = "section_${remaining.first().name}"
+                        ) {
+                            renderSection(remaining.first())
+                        }
+                    } else if (remaining.size >= 2) {
+                        item(key = "resumen_expanded_columns", contentType = "expanded_columns") {
+                            ResumenExpandedColumns(
+                                remaining = remaining,
+                                renderSection = renderSection
+                            )
+                        }
+                    }
+                } else {
+                    visibleSections.forEach { section ->
+                        item(
+                            key = "resumen_${section.name}",
+                            contentType = "section_${section.name}"
+                        ) {
+                            renderSection(section)
+                        }
+                    }
+                }
+            }
+
+            item(key = "resumen_bottom_spacer", contentType = "spacer") {
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResumenSectionItem(
+    section: ResumenSection,
+    uiState: ResumenUiState,
+    isExpanded: Boolean,
+    onCategoryClick: (category: String, month: String) -> Unit,
+    onKpiClick: (filter: MovimientoFilter, period: String) -> Unit,
+    onMemberClick: (email: String) -> Unit,
+    onSelectWholeYear: () -> Unit,
+    onMonthSelected: (String) -> Unit
+) {
+    val data = uiState.data
+    when (section) {
+        ResumenSection.KPI_MES -> CurrentMonthKpiSection(
+            data = data,
+            isExpanded = isExpanded,
+            onKpiClick = onKpiClick
+        )
+
+        ResumenSection.HISTORIAL_12M -> TwelveMonthHistoryCard(
+            historial = data.historial12Meses,
+            selectedYear = data.selectedYear,
+            isWholeYear = data.isWholeYear,
+            selectedMonth = uiState.selectedMonth,
+            selectedMonthDetail = uiState.selectedMonthDetail,
+            onSelectWholeYear = onSelectWholeYear,
+            onMonthSelected = onMonthSelected
+        )
+
+        ResumenSection.PRESUPUESTO -> BudgetIndicatorsCard(
+            data = data,
+            onCategoryClick = onCategoryClick
+        )
+
+        ResumenSection.APORTES -> MemberIncomesCard(
+            currentMonthLabel = data.currentMonthLabel,
+            aportes = data.aportesPorIntegrante,
+            onMemberClick = onMemberClick
+        )
+    }
+}
+
+@Composable
+private fun ResumenExpandedColumns(
+    remaining: List<ResumenSection>,
+    renderSection: @Composable (ResumenSection) -> Unit
+) {
+    val left = remaining.filterIndexed { index, _ -> index % 2 == 0 }
+    val right = remaining.filterIndexed { index, _ -> index % 2 == 1 }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Column(
+            modifier = Modifier.weight(1.15f),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            left.forEach { renderSection(it) }
+        }
+        Column(
+            modifier = Modifier.weight(0.85f),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            right.forEach { renderSection(it) }
+        }
+    }
+}
+
+@Composable
+private fun ResumenPeriodChips(
+    availableYears: List<Int>,
+    selectedYear: Int?,
+    onSelectLast12Months: () -> Unit,
+    onSelectYear: (Int) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FilterChip(
+            selected = selectedYear == null,
+            onClick = onSelectLast12Months,
+            label = {
+                Text(
+                    text = stringResource(R.string.resumen_last_12_months),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        )
+        availableYears.forEach { year ->
+            FilterChip(
+                selected = selectedYear == year,
+                onClick = { onSelectYear(year) },
+                label = {
+                    Text(
+                        text = year.toString(),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            )
         }
     }
 }

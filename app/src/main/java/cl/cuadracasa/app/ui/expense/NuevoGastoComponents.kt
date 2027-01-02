@@ -52,6 +52,7 @@ import cl.cuadracasa.app.domain.model.GastoPlantilla
 import cl.cuadracasa.app.domain.model.Integrante
 import cl.cuadracasa.app.domain.model.Moneda
 import cl.cuadracasa.app.ui.common.AmountOutlinedTextField
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -151,18 +152,21 @@ internal fun ExpenseTemplatesRow(
                                 )
                                 .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
                         )
-                        IconButton(
-                            onClick = { pendingDeleteTemplateId = plantilla.id },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = stringResource(
-                                    R.string.expense_template_delete_a11y,
-                                    plantilla.descripcion
-                                ),
-                                modifier = Modifier.size(18.dp)
-                            )
+                        val deleteTemplateLabel = stringResource(
+                            R.string.expense_template_delete_a11y,
+                            plantilla.descripcion
+                        )
+                        PlainTooltipBox(tooltip = deleteTemplateLabel) {
+                            IconButton(
+                                onClick = { pendingDeleteTemplateId = plantilla.id },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = deleteTemplateLabel,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -296,13 +300,16 @@ internal fun BankSuggestionBanner(
                         ),
                         style = MaterialTheme.typography.labelMedium
                     )
-                    IconButton(onClick = onNext) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = stringResource(
-                                R.string.expense_bank_suggestion_next_a11y
+                    val nextSuggestionLabel = stringResource(
+                        R.string.expense_bank_suggestion_next_a11y
+                    )
+                    PlainTooltipBox(tooltip = nextSuggestionLabel) {
+                        IconButton(onClick = onNext) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = nextSuggestionLabel
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -329,7 +336,7 @@ internal fun BankSuggestionBanner(
                             suggestion.fechaIso
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
                         text = formattedAmount,
@@ -362,7 +369,7 @@ internal fun BankSuggestionBanner(
                                 suggestion.fechaIso
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                     Text(

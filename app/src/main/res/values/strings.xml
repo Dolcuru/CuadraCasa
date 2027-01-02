@@ -980,4 +980,21 @@
         <item quantity="many">Faltan asignar %1$d ítems</item>
         <item quantity="other">Faltan asignar %1$d ítems</item>
     </plurals>
+
+    <!-- Widget de inicio Glance -->
+    <string name="widget_action_expense_short">Gasto</string>
+    <string name="widget_action_register">Registrar</string>
+    <string name="widget_action_receipt_short">Boleta</string>
+    <string name="widget_action_register_a11y">Registrar gasto</string>
+    <string name="widget_action_receipt_a11y">Escanear boleta</string>
+    <string name="widget_expense_month_label">Gasto %1$s</string>
+    <string name="widget_expense_month_fallback">Gasto del mes</string>
+
+    <!-- Atajos de teclado (escritorio / ChromeOS) -->
+    <string name="keyboard_shortcut_register">Registrar movimiento</string>
+    <string name="keyboard_shortcut_search_datos">Buscar en Datos</string>
+    <string name="keyboard_shortcut_sync">Sincronizar ahora</string>
+    <string name="keyboard_shortcut_sync_tooltip">%1$s (Ctrl+R)</string>
+    <string name="keyboard_shortcut_clear_datos_search">Limpiar búsqueda en Datos</string>
+    <string name="onboarding_privacy_browser_unavailable">No se encontró un navegador para abrir la política de privacidad.</string>
 </resources>

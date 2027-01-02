@@ -11,7 +11,6 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class ExportedCsvFile(val fileName: String, val uri: Uri)
@@ -21,10 +20,20 @@ data class ExportedCsvFile(val fileName: String, val uri: Uri)
  * fuera de la capa de Compose/UI.
  */
 @Singleton
-class CsvExportRepository @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+class CsvExportRepository private constructor(
+    private val ioDispatcher: CoroutineDispatcher,
+    private val context: Context?
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        @IoDispatcher ioDispatcher: CoroutineDispatcher
+    ) : this(ioDispatcher, context)
+
+    internal constructor(
+        ioDispatcher: CoroutineDispatcher
+    ) : this(ioDispatcher, null)
+
     suspend fun exportMovimientosCsv(
         pendingMovimientos: List<Movimiento>,
         syncedMovimientos: List<Movimiento>,
@@ -32,13 +41,14 @@ class CsvExportRepository @Inject constructor(
         displayNameFor: (String) -> String,
         recipientDisplayNameFor: (Movimiento) -> String?
     ): ExportedCsvFile = withContext(ioDispatcher) {
+        val appContext = requireNotNull(context) { "CsvExportRepository requires Context" }
         val csvContent = MovimientosCsvExporter.formatCsv(
             pendingMovimientos = pendingMovimientos,
             syncedMovimientos = syncedMovimientos,
             displayNameFor = displayNameFor,
             recipientDisplayNameFor = recipientDisplayNameFor
         )
-        val exportsDir = File(context.cacheDir, EXPORTS_DIR).apply { mkdirs() }
+        val exportsDir = File(appContext.cacheDir, EXPORTS_DIR).apply { mkdirs() }
         exportsDir.listFiles()?.forEach { oldFile ->
             if (oldFile.name.endsWith(".csv")) oldFile.delete()
         }
@@ -47,15 +57,16 @@ class CsvExportRepository @Inject constructor(
         file.writeText(csvContent, Charsets.UTF_8)
 
         val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
+            appContext,
+            "${appContext.packageName}.fileprovider",
             file
         )
         ExportedCsvFile(fileName = fileName, uri = uri)
     }
 
     suspend fun clearExportsCache() = withContext(ioDispatcher) {
-        val exportsDir = File(context.cacheDir, EXPORTS_DIR)
+        val appContext = context ?: return@withContext
+        val exportsDir = File(appContext.cacheDir, EXPORTS_DIR)
         exportsDir.listFiles()?.forEach { file ->
             runCatching { file.delete() }
         }

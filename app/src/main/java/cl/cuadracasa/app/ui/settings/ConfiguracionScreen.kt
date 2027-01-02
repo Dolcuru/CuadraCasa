@@ -48,6 +48,8 @@ import cl.cuadracasa.app.ui.components.ErrorBannerCard
 import cl.cuadracasa.app.ui.components.SignOutConfirmDialog
 import cl.cuadracasa.app.ui.onboarding.DrivePickerResult
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
+import cl.cuadracasa.app.ui.theme.LocalBottomNavigationInsetPadding
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,17 +65,20 @@ fun ConfiguracionScreen(
     onConsumeDrivePickerResult: (Long) -> Unit = {},
     onSignOut: () -> Unit,
     onResetAllDataCompleted: () -> Unit,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     viewModel: ConfiguracionViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val currentOnShowSnackbar by rememberUpdatedState(onShowSnackbar)
+    val currentOnResetAllDataCompleted by rememberUpdatedState(onResetAllDataCompleted)
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val haptics = LocalHapticFeedback.current
+    val currentHaptics by rememberUpdatedState(haptics)
     val coroutineScope = rememberCoroutineScope()
     val appContext = context.applicationContext
     val isBankNotificationsAvailable by produceState(initialValue = false, key1 = appContext) {
-        value = withContext(Dispatchers.IO) {
+        value = withContext(ioDispatcher) {
             BankNotificationAccessHelper.isListenerServiceRegistered(appContext)
         }
     }
@@ -135,6 +140,17 @@ fun ConfiguracionScreen(
                 currentOnShowSnackbar(message)
             }
         }
+        launch {
+            viewModel.events.collect { event ->
+                when (event) {
+                    ConfiguracionEvent.ResetAllDataCompleted ->
+                        currentOnResetAllDataCompleted()
+
+                    ConfiguracionEvent.ArchiveHistoryCompleted ->
+                        currentHaptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                }
+            }
+        }
     }
 
     MemberAndHouseholdDialogs(
@@ -180,9 +196,8 @@ fun ConfiguracionScreen(
         onResetStepChanged = { resetConfirmationStep = it },
         onConfirmReset = {
             resetConfirmationStep = 0
-            viewModel.resetAllData(onResetCompleted = onResetAllDataCompleted)
+            viewModel.resetAllData()
         },
-        onArchiveCompleted = { haptics.performHapticFeedback(HapticFeedbackType.Confirm) },
         viewModel = viewModel
     )
 
@@ -228,7 +243,8 @@ private fun NotificationAccessObserver(
     isAvailable: Boolean,
     hasAccess: Boolean,
     onAccessChanged: (Boolean) -> Unit,
-    onOptInEnabled: () -> Unit
+    onOptInEnabled: () -> Unit,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
@@ -241,7 +257,7 @@ private fun NotificationAccessObserver(
     LaunchedEffect(isAvailable, appContext) {
         currentOnAccessChanged(
             if (isAvailable) {
-                withContext(Dispatchers.IO) {
+                withContext(ioDispatcher) {
                     BankNotificationAccessHelper.isNotificationAccessEnabled(appContext)
                 }
             } else {
@@ -255,7 +271,7 @@ private fun NotificationAccessObserver(
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
                     coroutineScope.launch {
-                        val nowEnabled = withContext(Dispatchers.IO) {
+                        val nowEnabled = withContext(ioDispatcher) {
                             BankNotificationAccessHelper.isNotificationAccessEnabled(appContext)
                         }
                         if (!currentHasAccess && nowEnabled) {
@@ -406,7 +422,6 @@ private fun SettingsSheetsAndSystemDialogs(
     onOpenNotificationAccessSettings: () -> Unit,
     onResetStepChanged: (Int) -> Unit,
     onConfirmReset: () -> Unit,
-    onArchiveCompleted: () -> Unit,
     viewModel: ConfiguracionViewModel
 ) {
     if (showSignOutDialog) {
@@ -446,9 +461,7 @@ private fun SettingsSheetsAndSystemDialogs(
         ArchiveHistorySheet(
             state = uiState.archiveState,
             onSelectCutoffYear = viewModel::onSelectArchiveCutoffYear,
-            onConfirmArchive = {
-                viewModel.confirmArchiveHistory(onCompleted = onArchiveCompleted)
-            },
+            onConfirmArchive = viewModel::confirmArchiveHistory,
             onRetryAnalyze = viewModel::openArchiveHistory,
             onDismiss = viewModel::dismissArchiveHistory
         )
@@ -502,9 +515,15 @@ private fun ConfiguracionSettingsList(
     val savingConfigA11y = stringResource(R.string.settings_saving_config_a11y)
 
     AdaptiveContentContainer(maxWidth = 840.dp) {
+        val bottomNavInset = LocalBottomNavigationInsetPadding.current
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = 16.dp,
+                end = 16.dp,
+                bottom = 16.dp + bottomNavInset
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "settings_households", contentType = "settings_card") {

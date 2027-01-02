@@ -6,10 +6,9 @@ import cl.cuadracasa.app.core.Constants
 import cl.cuadracasa.app.core.DateTimeUtils
 import cl.cuadracasa.app.core.runCatchingNonFatal
 import cl.cuadracasa.app.data.auth.ReauthCoordinator
+import cl.cuadracasa.app.data.local.PendingMovimientosRepository
 import cl.cuadracasa.app.data.local.PreferencesRepository
 import cl.cuadracasa.app.data.local.SyncStatusRepository
-import cl.cuadracasa.app.data.local.db.PendingMovimientoDao
-import cl.cuadracasa.app.data.local.db.PendingMovimientoEntity
 import cl.cuadracasa.app.data.remote.HouseholdConfigRepository
 import cl.cuadracasa.app.data.remote.SheetsRepository
 import cl.cuadracasa.app.data.remote.UnauthorizedException
@@ -37,6 +36,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -141,7 +141,7 @@ class SaldosMovimientosViewModel @Inject constructor(
     private val sheetsRepository: SheetsRepository,
     private val householdConfigRepository: HouseholdConfigRepository,
     private val preferencesRepository: PreferencesRepository,
-    private val pendingMovimientoDao: PendingMovimientoDao,
+    private val pendingMovimientosRepository: PendingMovimientosRepository,
     private val syncScheduler: SyncScheduler,
     syncStatusRepository: SyncStatusRepository,
     private val topBarStateRepository: TopBarStateRepository,
@@ -152,20 +152,17 @@ class SaldosMovimientosViewModel @Inject constructor(
 
     private val remoteState = MutableStateFlow(SaldosRemoteState())
     private val selectedFilterState = MutableStateFlow(MovimientoFilter.TODOS)
-    private val pendingSettlementKeysFlow = pendingMovimientoDao
+    private val pendingSettlementKeysFlow = pendingMovimientosRepository
         .observePending()
-        .map { entities ->
-            entities
-                .filter {
-                    TipoMovimiento.fromSheetValue(it.tipoMovimiento) ==
-                        TipoMovimiento.TRANSFERENCIA
-                }
-                .mapNotNull { entity ->
-                    val recipient = RepartoCalculator.fromJson(entity.detalleRepartoJson)
+        .map { pendingMovimientos ->
+            pendingMovimientos
+                .filter { it.tipoMovimiento == TipoMovimiento.TRANSFERENCIA }
+                .mapNotNull { mov ->
+                    val recipient = RepartoCalculator.fromJson(mov.detalleRepartoJson)
                         .keys
                         .firstOrNull()
                         ?: return@mapNotNull null
-                    settlementKey(entity.pagadoPor, recipient, entity.montoClp)
+                    settlementKey(mov.pagadoPor, recipient, mov.montoClp)
                 }
                 .toSet()
         }
@@ -210,6 +207,7 @@ class SaldosMovimientosViewModel @Inject constructor(
     val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
     private val refreshGate = RefreshGate()
+    private var activeRefreshJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -217,9 +215,11 @@ class SaldosMovimientosViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {
+                    activeRefreshJob?.cancel()
                     refreshGate.invalidate()
                     remoteState.update { state ->
                         state.copy(
+                            isLoading = false,
                             liquidacion = LiquidacionData(emptyList(), emptyList()),
                             movimientos = emptyList(),
                             memberNamesByEmail = emptyMap(),
@@ -249,16 +249,16 @@ class SaldosMovimientosViewModel @Inject constructor(
     }
 
     private suspend fun loadLivePendingSettlementKeys(): Set<String> =
-        pendingMovimientoDao.getPendingBatch(100)
-            .mapNotNull { entity ->
-                if (entity.tipoMovimiento != TipoMovimiento.TRANSFERENCIA.sheetValue) {
+        pendingMovimientosRepository.getPendingBatch(100)
+            .mapNotNull { mov ->
+                if (mov.tipoMovimiento != TipoMovimiento.TRANSFERENCIA) {
                     return@mapNotNull null
                 }
-                val recipient = RepartoCalculator.fromJson(entity.detalleRepartoJson)
+                val recipient = RepartoCalculator.fromJson(mov.detalleRepartoJson)
                     .keys
                     .firstOrNull()
                     ?: return@mapNotNull null
-                settlementKey(entity.pagadoPor, recipient, entity.montoClp)
+                settlementKey(mov.pagadoPor, recipient, mov.montoClp)
             }
             .toSet()
 
@@ -284,34 +284,34 @@ class SaldosMovimientosViewModel @Inject constructor(
                 val fechaIso = DateTimeUtils.todayIsoSantiago()
                 val mesAnio = DateTimeUtils.deriveMesAnio(fechaIso)
                 val userEmail = preferencesRepository.getUserEmail()?.trim().orEmpty()
-                val entities = trulyPendingFree.map { t ->
+                val movimientos = trulyPendingFree.map { t ->
                     val receptorNombre = state.displayNameFor(t.acreedor)
-                    PendingMovimientoEntity(
+                    Movimiento(
                         idUuid = UUID.randomUUID().toString(),
                         fecha = fechaIso,
                         mesAnio = mesAnio,
                         pagadoPor = t.deudor.trim(),
                         categoria = Constants.CATEGORY_TRANSFERENCIA,
                         descripcion = "Liquidación a $receptorNombre",
-                        moneda = Moneda.CLP.code,
+                        moneda = Moneda.CLP,
                         montoOriginal = t.montoClp.toDouble(),
                         tipoCambio = 1.0,
                         montoClp = t.montoClp,
-                        modoReparto = ModoReparto.TRANSFERENCIA.sheetValue,
+                        modoReparto = ModoReparto.TRANSFERENCIA,
                         detalleRepartoJson = RepartoCalculator.toJson(
                             linkedMapOf(t.acreedor.trim() to 100.0)
                         ),
                         registradoPor = userEmail.ifBlank { t.deudor.trim() },
-                        tipoMovimiento = TipoMovimiento.TRANSFERENCIA.sheetValue
+                        tipoMovimiento = TipoMovimiento.TRANSFERENCIA
                     )
                 }
-                pendingMovimientoDao.insertAll(entities)
+                pendingMovimientosRepository.insertAll(movimientos)
                 syncScheduler.enqueueSync()
                 remoteState.update { it.copy(isSettling = false) }
-                val message = if (entities.size == 1) {
+                val message = if (movimientos.size == 1) {
                     "Transferencia registrada. Sincronizando saldos…"
                 } else {
-                    "${entities.size} transferencias registradas. Sincronizando saldos…"
+                    "${movimientos.size} transferencias registradas. Sincronizando saldos…"
                 }
                 _snackbarMessages.trySend(message)
             } catch (e: CancellationException) {
@@ -342,7 +342,8 @@ class SaldosMovimientosViewModel @Inject constructor(
         ) {
             return
         }
-        viewModelScope.launchWithReauthRetry(
+        activeRefreshJob?.cancel()
+        activeRefreshJob = viewModelScope.launchWithReauthRetry(
             reauthCoordinator = if (allowInteractiveReauth) reauthCoordinator else null,
             onBeforeRetryOrExpire = { remoteState.update { it.copy(isLoading = false) } },
             onAuthExpired = {
@@ -407,6 +408,10 @@ class SaldosMovimientosViewModel @Inject constructor(
                         runCatchingNonFatal {
                             sheetsRepository.overwriteLiquidacion(spreadsheetId, liquidacionRows)
                         }
+                    }
+                    if (preferencesRepository.getSpreadsheetId() != spreadsheetId) {
+                        remoteState.update { it.copy(isLoading = false) }
+                        return@withWriteLock
                     }
                     val currentUserEmail = preferencesRepository.getUserEmail()?.trim().orEmpty()
                     if (currentUserEmail.isNotBlank()) {

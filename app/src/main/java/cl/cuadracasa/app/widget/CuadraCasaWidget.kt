@@ -52,6 +52,7 @@ import cl.cuadracasa.app.ui.theme.DarkPositiveGreen
 import cl.cuadracasa.app.ui.theme.LightColorScheme
 import cl.cuadracasa.app.ui.theme.NegativeRed
 import cl.cuadracasa.app.ui.theme.PositiveGreen
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -62,7 +63,9 @@ private val FallbackWidgetColors = ColorProviders(
 private val WidgetPositive = ColorProvider(day = PositiveGreen, night = DarkPositiveGreen)
 private val WidgetNegative = ColorProvider(day = NegativeRed, night = DarkNegativeRed)
 
-class CuadraCasaWidget : GlanceAppWidget() {
+class CuadraCasaWidget @JvmOverloads constructor(
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+) : GlanceAppWidget() {
 
     override val sizeMode: SizeMode = SizeMode.Responsive(
         setOf(
@@ -75,7 +78,7 @@ class CuadraCasaWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val cachedFallback = withContext(Dispatchers.IO) {
+        val cachedFallback = withContext(ioDispatcher) {
             CuadraCasaWidgetCache.read(context)
         }
         provideContent {
@@ -169,27 +172,35 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
             }
             Spacer(modifier = GlanceModifier.width(6.dp))
             WidgetActionPill(
-                label = if (isNarrowCompact) null else "Gasto",
-                contentDescription = "Registrar gasto",
+                label = if (isNarrowCompact) {
+                    null
+                } else {
+                    context.getString(R.string.widget_action_expense_short)
+                },
+                contentDescription = context.getString(R.string.widget_action_register_a11y),
                 iconRes = R.drawable.ic_shortcut_registrar,
                 isPrimary = true,
                 onClick = actionStartActivity(registerIntent)
             )
             Spacer(modifier = GlanceModifier.width(6.dp))
             WidgetActionPill(
-                label = if (isNarrowCompact) null else "Boleta",
-                contentDescription = "Escanear boleta",
+                label = if (isNarrowCompact) {
+                    null
+                } else {
+                    context.getString(R.string.widget_action_receipt_short)
+                },
+                contentDescription = context.getString(R.string.widget_action_receipt_a11y),
                 iconRes = R.drawable.ic_shortcut_boleta,
                 isPrimary = false,
                 onClick = actionStartActivity(receiptIntent)
             )
         }
     } else {
-        val headerTitle = snapshot.householdName.ifBlank { "CuadraCasa" }
+        val headerTitle = snapshot.householdName.ifBlank { context.getString(R.string.app_name) }
         val expenseLabel = if (snapshot.monthLabel.isNotBlank()) {
-            "Gasto ${snapshot.monthLabel}"
+            context.getString(R.string.widget_expense_month_label, snapshot.monthLabel)
         } else {
-            "Gasto del mes"
+            context.getString(R.string.widget_expense_month_fallback)
         }
 
         Column(
@@ -287,8 +298,8 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 WidgetActionPill(
-                    label = "Registrar",
-                    contentDescription = "Registrar gasto",
+                    label = context.getString(R.string.widget_action_register),
+                    contentDescription = context.getString(R.string.widget_action_register_a11y),
                     iconRes = R.drawable.ic_shortcut_registrar,
                     isPrimary = true,
                     modifier = GlanceModifier.defaultWeight(),
@@ -296,8 +307,8 @@ private fun CuadraCasaWidgetContent(snapshot: CuadraCasaWidgetSnapshot) {
                 )
                 Spacer(modifier = GlanceModifier.width(8.dp))
                 WidgetActionPill(
-                    label = "Boleta",
-                    contentDescription = "Escanear boleta",
+                    label = context.getString(R.string.widget_action_receipt_short),
+                    contentDescription = context.getString(R.string.widget_action_receipt_a11y),
                     iconRes = R.drawable.ic_shortcut_boleta,
                     isPrimary = false,
                     modifier = GlanceModifier.defaultWeight(),

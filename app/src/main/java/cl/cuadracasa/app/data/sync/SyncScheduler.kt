@@ -19,11 +19,37 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 @Singleton
-class SyncScheduler @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    @param:ApplicationScope private val applicationScope: CoroutineScope,
-    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher
+class SyncScheduler private constructor(
+    private val context: Context?,
+    private val applicationScope: CoroutineScope?,
+    private val ioDispatcher: CoroutineDispatcher?,
+    private val onEnqueueTest: ((ExistingWorkPolicy) -> Unit)?,
+    private val onCancelTest: (() -> Unit)?
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        @ApplicationScope applicationScope: CoroutineScope,
+        @IoDispatcher ioDispatcher: CoroutineDispatcher
+    ) : this(
+        context = context,
+        applicationScope = applicationScope,
+        ioDispatcher = ioDispatcher,
+        onEnqueueTest = null,
+        onCancelTest = null
+    )
+
+    internal constructor(
+        onEnqueue: (ExistingWorkPolicy) -> Unit = {},
+        onCancel: () -> Unit = {}
+    ) : this(
+        context = null,
+        applicationScope = null,
+        ioDispatcher = null,
+        onEnqueueTest = onEnqueue,
+        onCancelTest = onCancel
+    )
+
     /**
      * Encola sincronización evitando encadenar múltiples ejecuciones idénticas cuando se
      * guardan varios movimientos sin conexión (`KEEP`). Si un worker ya está en curso y
@@ -38,6 +64,14 @@ class SyncScheduler @Inject constructor(
     }
 
     private fun enqueue(policy: ExistingWorkPolicy) {
+        onEnqueueTest?.let {
+            it(policy)
+            return
+        }
+        val appContext = context ?: return
+        val scope = applicationScope ?: return
+        val dispatcher = ioDispatcher ?: return
+
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
@@ -47,8 +81,8 @@ class SyncScheduler @Inject constructor(
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 60L, TimeUnit.SECONDS)
             .build()
 
-        applicationScope.launch(ioDispatcher) {
-            WorkManager.getInstance(context).enqueueUniqueWork(
+        scope.launch(dispatcher) {
+            WorkManager.getInstance(appContext).enqueueUniqueWork(
                 Constants.SYNC_UNIQUE_WORK_NAME,
                 policy,
                 request
@@ -57,8 +91,15 @@ class SyncScheduler @Inject constructor(
     }
 
     fun cancelSync() {
-        applicationScope.launch(ioDispatcher) {
-            WorkManager.getInstance(context).cancelUniqueWork(Constants.SYNC_UNIQUE_WORK_NAME)
+        onCancelTest?.let {
+            it()
+            return
+        }
+        val appContext = context ?: return
+        val scope = applicationScope ?: return
+        val dispatcher = ioDispatcher ?: return
+        scope.launch(dispatcher) {
+            WorkManager.getInstance(appContext).cancelUniqueWork(Constants.SYNC_UNIQUE_WORK_NAME)
         }
     }
 }

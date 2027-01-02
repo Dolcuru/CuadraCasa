@@ -190,25 +190,22 @@ object RepartoCalculator {
         val merged = LinkedHashMap<String, Double>(effectiveDetalle.size)
         for ((emailRaw, pct) in effectiveDetalle) {
             val key = emailRaw.trim().lowercase(Locale.ROOT)
-            if (key.isBlank() || !pct.isFinite() || pct <= 0.0) continue
-            merged[key] = (merged[key] ?: 0.0) + pct
+            if (key.isNotBlank() && pct.isFinite() && pct > 0.0) {
+                merged[key] = (merged[key] ?: 0.0) + pct
+            }
         }
-        if (merged.isEmpty()) return emptyMap()
-
         val orderedEntries = merged.entries
             .sortedBy { it.key }
             .map { it.key to it.value }
-
         val totalPct = orderedEntries.sumOf { it.second }
-        if (totalPct <= 0.0) return emptyMap()
-
-        val totalToDistribute = if (abs(totalPct - 100.0) <= 0.05) {
+        val totalToDistribute = if (totalPct <= 0.0) {
+            0L
+        } else if (abs(totalPct - 100.0) <= 0.05) {
             mov.montoClp
         } else {
             (mov.montoClp.toDouble() * (totalPct / 100.0)).roundToLong()
         }
-        if (totalToDistribute == 0L) return emptyMap()
-
+        if (orderedEntries.isEmpty() || totalToDistribute == 0L) return emptyMap()
         if (orderedEntries.size == 1) {
             return mapOf(orderedEntries[0].first to totalToDistribute)
         }

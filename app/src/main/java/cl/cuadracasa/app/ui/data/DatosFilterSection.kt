@@ -39,7 +39,6 @@ import cl.cuadracasa.app.domain.logic.ResumenCalculator
 import cl.cuadracasa.app.ui.balances.MovimientoFilter
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
 import cl.cuadracasa.app.ui.theme.rememberReducedMotionEnabled
-import java.util.Locale
 
 @Composable
 internal fun DatosFilterControls(
@@ -222,22 +221,18 @@ private fun DatosYearFilterSection(uiState: DatosUiState, onYearSelected: (Int?)
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        LazyRow(
+        Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
         ) {
-            item(key = "year_all", contentType = "filter_chip") {
-                FilterChip(
-                    selected = uiState.selectedYear == null,
-                    onClick = { onYearSelected(null) },
-                    label = { Text(stringResource(R.string.demo_mov_filter_all)) }
-                )
-            }
-            items(
-                items = uiState.availableYears,
-                key = { "year_$it" },
-                contentType = { "filter_chip" }
-            ) { year ->
+            FilterChip(
+                selected = uiState.selectedYear == null,
+                onClick = { onYearSelected(null) },
+                label = { Text(stringResource(R.string.demo_mov_filter_all)) }
+            )
+            uiState.availableYears.forEach { year ->
                 FilterChip(
                     selected = uiState.selectedYear == year,
                     onClick = { onYearSelected(year) },
@@ -290,22 +285,18 @@ private fun DatosPayerFilterSection(uiState: DatosUiState, onPayerSelected: (Str
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        LazyRow(
+        Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
         ) {
-            item(key = "payer_all", contentType = "filter_chip") {
-                FilterChip(
-                    selected = uiState.selectedPayerEmail == null,
-                    onClick = { onPayerSelected(null) },
-                    label = { Text(stringResource(R.string.datos_filter_all_feminine)) }
-                )
-            }
-            items(
-                items = uiState.availablePayers,
-                key = { (email, _) -> "payer_${email.lowercase(Locale.ROOT)}" },
-                contentType = { "filter_chip" }
-            ) { (email, displayName) ->
+            FilterChip(
+                selected = uiState.selectedPayerEmail == null,
+                onClick = { onPayerSelected(null) },
+                label = { Text(stringResource(R.string.datos_filter_all_feminine)) }
+            )
+            uiState.availablePayers.forEach { (email, displayName) ->
                 FilterChip(
                     selected = uiState.selectedPayerEmail.equals(email, ignoreCase = true),
                     onClick = { onPayerSelected(email) },

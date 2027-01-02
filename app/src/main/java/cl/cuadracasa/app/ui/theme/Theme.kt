@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import cl.cuadracasa.app.data.local.AppThemeOption
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -71,7 +72,7 @@ internal data class AppThemePalette(
 
 private class Role(val main: Long, val onMain: Long, val container: Long, val onContainer: Long)
 
-private class Surfaces(
+private data class Surfaces(
     val bg: Long,
     val surface: Long,
     val low: Long,
@@ -116,40 +117,9 @@ private fun buildColorScheme(
     surfaces: Surfaces,
     financial: FinancialColors,
     onError: Color = if (isDark) DarkOnError else LightOnError
-): ColorScheme = if (isDark) {
-    darkColorScheme(
-        primary = Color(primary.main),
-        onPrimary = Color(primary.onMain),
-        primaryContainer = Color(primary.container),
-        onPrimaryContainer = Color(primary.onContainer),
-        secondary = Color(secondary.main),
-        onSecondary = Color(secondary.onMain),
-        secondaryContainer = Color(secondary.container),
-        onSecondaryContainer = Color(secondary.onContainer),
-        tertiary = Color(tertiary.main),
-        onTertiary = Color(tertiary.onMain),
-        tertiaryContainer = Color(tertiary.container),
-        onTertiaryContainer = Color(tertiary.onContainer),
-        background = Color(surfaces.bg),
-        surface = Color(surfaces.surface),
-        surfaceVariant = Color(surfaces.variant),
-        surfaceContainerLowest = Color(surfaces.lowest),
-        surfaceContainerLow = Color(surfaces.low),
-        surfaceContainer = Color(surfaces.mid),
-        surfaceContainerHigh = Color(surfaces.high),
-        surfaceContainerHighest = Color(surfaces.highest),
-        onBackground = Color(surfaces.onSurface),
-        onSurface = Color(surfaces.onSurface),
-        onSurfaceVariant = Color(surfaces.onVariant),
-        outline = Color(surfaces.outline),
-        outlineVariant = Color(surfaces.outlineVariant),
-        error = financial.expense,
-        onError = onError,
-        errorContainer = financial.expenseContainer,
-        onErrorContainer = financial.onExpenseContainer
-    )
-} else {
-    lightColorScheme(
+): ColorScheme {
+    val base = if (isDark) darkColorScheme() else lightColorScheme()
+    return base.copy(
         primary = Color(primary.main),
         onPrimary = Color(primary.onMain),
         primaryContainer = Color(primary.container),
@@ -288,7 +258,7 @@ private val CyberCleanPalette = run {
         exp = 0xFFBE123C,
         expC = 0xFFFFE4E6,
         onExp = 0xFF881337,
-        warn = 0xFFB45309,
+        warn = 0xFFA14706,
         warnC = 0xFFFEF3C7,
         onWarn = 0xFF78350F
     )
@@ -312,7 +282,7 @@ private val CyberCleanPalette = run {
             isDark = false,
             primary = Role(0xFF6D28D9, 0xFFFFFFFF, 0xFFEDE9FE, 0xFF3B0764),
             secondary = Role(0xFF0369A1, 0xFFFFFFFF, 0xFFE0F2FE, 0xFF082F49),
-            tertiary = Role(0xFFB45309, 0xFFFFFFFF, 0xFFFEF3C7, 0xFF451A03),
+            tertiary = Role(0xFFA14706, 0xFFFFFFFF, 0xFFFEF3C7, 0xFF451A03),
             surfaces = Surfaces(
                 bg = 0xFFF3F4FA,
                 surface = 0xFFFFFFFF,
@@ -382,7 +352,7 @@ private val WarmMinimalismPalette = run {
         darkFinancial = darkFin,
         lightScheme = buildColorScheme(
             isDark = false,
-            primary = Role(0xFFB83B0A, 0xFFFFFFFF, 0xFFFFEDD5, 0xFF7C2D12),
+            primary = Role(0xFFA93408, 0xFFFFFFFF, 0xFFFFEDD5, 0xFF7C2D12),
             secondary = Role(0xFF147538, 0xFFFFFFFF, 0xFFDCFCE7, 0xFF14532D),
             tertiary = Role(0xFF9A3412, 0xFFFFFFFF, 0xFFFDECC8, 0xFF5C2808),
             surfaces = Surfaces(
@@ -426,7 +396,7 @@ private val WarmMinimalismPalette = run {
 // 5. Dopamina Pastel (Gen-Z Pop)
 private val DopaminePastelPalette = run {
     val lightFin = fin(
-        inc = 0xFF0F764A,
+        inc = 0xFF0A6640,
         incC = 0xFFD1FAE5,
         onInc = 0xFF064E3B,
         exp = 0xFFBE123C,
@@ -670,7 +640,7 @@ private val BotanicalSagePalette = run {
         darkFinancial = darkFin,
         lightScheme = buildColorScheme(
             isDark = false,
-            primary = Role(0xFF4D7C5F, 0xFFFFFFFF, 0xFFDCECE1, 0xFF163322),
+            primary = Role(0xFF3E6B4F, 0xFFFFFFFF, 0xFFDCECE1, 0xFF163322),
             secondary = Role(0xFF7E5E2A, 0xFFFFFFFF, 0xFFF5E8D0, 0xFF3E2C0E),
             tertiary = Role(0xFF8F4B14, 0xFFFFFFFF, 0xFFFBF0D9, 0xFF5C2E0A),
             surfaces = Surfaces(
@@ -814,7 +784,7 @@ private val GraphiteGoldPalette = run {
         darkFinancial = darkFin,
         lightScheme = buildColorScheme(
             isDark = false,
-            primary = Role(0xFF8A6522, 0xFFFFFFFF, 0xFFF4E9D2, 0xFF3C2A09),
+            primary = Role(0xFF7D5B1C, 0xFFFFFFFF, 0xFFF4E9D2, 0xFF3C2A09),
             secondary = Role(0xFF475569, 0xFFFFFFFF, 0xFFE2E8F0, 0xFF0F172A),
             tertiary = Role(0xFF92400E, 0xFFFFFFFF, 0xFFFEF3C7, 0xFF451A03),
             surfaces = Surfaces(
@@ -924,6 +894,7 @@ fun CuadraCasaTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     themeOption: AppThemeOption = AppThemeOption.Default,
     dynamicColor: Boolean = (themeOption == AppThemeOption.MATERIAL_YOU),
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     content: @Composable () -> Unit
 ) {
     val effectiveOption = resolveEffectiveThemeOption(
@@ -950,7 +921,7 @@ fun CuadraCasaTheme(
 
     val appContext = LocalContext.current.applicationContext
     val reducedMotionEnabled by produceState(initialValue = false, key1 = appContext) {
-        value = withContext(Dispatchers.IO) {
+        value = withContext(ioDispatcher) {
             val scale = runCatching {
                 Settings.Global.getFloat(
                     appContext.contentResolver,

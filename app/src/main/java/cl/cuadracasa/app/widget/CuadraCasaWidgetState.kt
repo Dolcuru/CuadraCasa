@@ -130,53 +130,94 @@ internal class WidgetSnapshotDispatcher {
     @Volatile
     private var lastSucceededSnapshot: CuadraCasaWidgetSnapshot? = null
 
+    @Volatile
+    private var lastSucceededTargets: Set<Any>? = null
+
     fun reset() {
         lastSucceededSnapshot = null
+        lastSucceededTargets = null
     }
 
     suspend fun dispatchIfChanged(
         snapshot: CuadraCasaWidgetSnapshot,
+        targetKeys: Set<Any> = emptySet(),
         executeUpdate: suspend (CuadraCasaWidgetSnapshot) -> Unit
     ): Boolean {
-        if (snapshot == lastSucceededSnapshot) return false
+        if (snapshot == lastSucceededSnapshot && targetKeys == lastSucceededTargets) return false
         val succeeded = runCatchingNonFatal {
             executeUpdate(snapshot)
             true
         } ?: false
         if (succeeded) {
             lastSucceededSnapshot = snapshot
+            lastSucceededTargets = targetKeys
         }
         return succeeded
     }
 }
 
 @Singleton
-class CuadraCasaWidgetUpdater @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher
+class CuadraCasaWidgetUpdater private constructor(
+    private val context: Context?,
+    private val ioDispatcher: CoroutineDispatcher,
+    private val onUpdateTest: ((CuadraCasaWidgetSnapshot) -> Unit)?,
+    private val onClearTest: (() -> Unit)?
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        @IoDispatcher ioDispatcher: CoroutineDispatcher
+    ) : this(
+        context = context,
+        ioDispatcher = ioDispatcher,
+        onUpdateTest = null,
+        onClearTest = null
+    )
+
+    internal constructor(
+        ioDispatcher: CoroutineDispatcher,
+        onUpdate: (CuadraCasaWidgetSnapshot) -> Unit = {},
+        onClear: () -> Unit = {}
+    ) : this(
+        context = null,
+        ioDispatcher = ioDispatcher,
+        onUpdateTest = onUpdate,
+        onClearTest = onClear
+    )
+
     private val dispatcher = WidgetSnapshotDispatcher()
     private val updateMutex = Mutex()
     private var lastCachedSnapshot: CuadraCasaWidgetSnapshot? = null
 
     suspend fun updateSnapshot(snapshot: CuadraCasaWidgetSnapshot) = updateMutex.withLock {
+        onUpdateTest?.let {
+            it(snapshot)
+            return@withLock
+        }
+        val appContext = context ?: return@withLock
         withContext(ioDispatcher) {
             if (snapshot != lastCachedSnapshot) {
                 runCatchingNonFatal {
-                    CuadraCasaWidgetCache.save(context, snapshot)
+                    CuadraCasaWidgetCache.save(appContext, snapshot)
                     lastCachedSnapshot = snapshot
                 }
             }
-            val manager = GlanceAppWidgetManager(context)
+            val manager = GlanceAppWidgetManager(appContext)
             val glanceIds = runCatchingNonFatal {
                 manager.getGlanceIds(CuadraCasaWidget::class.java)
             }.orEmpty()
-            if (glanceIds.isEmpty()) return@withContext
-            dispatcher.dispatchIfChanged(snapshot) { target ->
+            if (glanceIds.isEmpty()) {
+                dispatcher.reset()
+                return@withContext
+            }
+            dispatcher.dispatchIfChanged(
+                snapshot = snapshot,
+                targetKeys = glanceIds.toSet()
+            ) { target ->
                 val widget = CuadraCasaWidget()
                 glanceIds.forEach { glanceId ->
                     updateAppWidgetState(
-                        context = context,
+                        context = appContext,
                         definition = PreferencesGlanceStateDefinition,
                         glanceId = glanceId
                     ) { prefs ->
@@ -194,7 +235,7 @@ class CuadraCasaWidgetUpdater @Inject constructor(
                             this[CuadraCasaWidgetPrefsKeys.HOUSEHOLD_NAME] = target.householdName
                         }
                     }
-                    widget.update(context, glanceId)
+                    widget.update(appContext, glanceId)
                 }
             }
         }
@@ -203,16 +244,21 @@ class CuadraCasaWidgetUpdater @Inject constructor(
     suspend fun clearSnapshot() = updateMutex.withLock {
         dispatcher.reset()
         lastCachedSnapshot = null
+        onClearTest?.let {
+            it()
+            return@withLock
+        }
+        val appContext = context ?: return@withLock
         runCatchingNonFatal {
             withContext(ioDispatcher) {
-                CuadraCasaWidgetCache.clear(context)
-                val manager = GlanceAppWidgetManager(context)
+                CuadraCasaWidgetCache.clear(appContext)
+                val manager = GlanceAppWidgetManager(appContext)
                 val glanceIds = manager.getGlanceIds(CuadraCasaWidget::class.java)
                 if (glanceIds.isEmpty()) return@withContext
                 val widget = CuadraCasaWidget()
                 glanceIds.forEach { glanceId ->
                     updateAppWidgetState(
-                        context = context,
+                        context = appContext,
                         definition = PreferencesGlanceStateDefinition,
                         glanceId = glanceId
                     ) { prefs ->
@@ -222,7 +268,7 @@ class CuadraCasaWidgetUpdater @Inject constructor(
                             this[CuadraCasaWidgetPrefsKeys.HAS_DATA] = false
                         }
                     }
-                    widget.update(context, glanceId)
+                    widget.update(appContext, glanceId)
                 }
             }
         }

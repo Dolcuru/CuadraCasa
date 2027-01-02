@@ -71,8 +71,10 @@ import cl.cuadracasa.app.domain.model.SectionLayout
 import cl.cuadracasa.app.ui.common.AmountOutlinedTextField
 import cl.cuadracasa.app.ui.components.CenteredLoadingState
 import cl.cuadracasa.app.ui.components.ErrorBannerCard
+import cl.cuadracasa.app.ui.components.PlainTooltipBox
 import cl.cuadracasa.app.ui.theme.AdaptiveContentContainer
 import cl.cuadracasa.app.ui.theme.CuadraCasaIcons
+import cl.cuadracasa.app.ui.theme.LocalBottomNavigationInsetPadding
 import cl.cuadracasa.app.ui.theme.rememberHeroAmountTextStyle
 import cl.cuadracasa.app.ui.theme.rememberIsExpandedWidth
 import cl.cuadracasa.app.ui.theme.rememberShouldStackCompact
@@ -228,122 +230,178 @@ fun PresupuestoScreen(
         onRefresh = { viewModel.loadOrInitializeCurrentMonth() },
         modifier = Modifier.fillMaxSize()
     ) {
-        val visibleSections = sectionLayout.visibleSections
         if (isInitialLoading) {
             CenteredLoadingState(
                 message = stringResource(R.string.budget_loading_month, selectedMonthLabel)
             )
-        } else if (isExpanded && visibleSections.size == 2) {
-            val categoriesFirst = visibleSections.first() == PresupuestoSection.CATEGORIAS
-            AdaptiveContentContainer(maxWidth = 1200.dp) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    if (categoriesFirst) {
-                        LazyColumn(
-                            modifier = Modifier.weight(0.58f),
-                            contentPadding = PaddingValues(vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            presupuestoHeaderItems(
-                                uiState = uiState,
-                                selectedMonthLabel = selectedMonthLabel,
-                                onPreviousMonth = viewModel::selectPreviousMonth,
-                                onNextMonth = viewModel::selectNextMonth
-                            )
-                            presupuestoCategoryItems(
-                                uiState = uiState,
-                                selectedMonthLabel = selectedMonthLabel,
-                                onCategoryClick = onCategoryClick,
-                                onEditItem = { editingItemRowNumber = it.rowNumber }
-                            )
-                            item(key = "presupuesto_left_spacer", contentType = "spacer") {
-                                Spacer(modifier = Modifier.height(16.dp))
-                            }
-                        }
-                        LazyColumn(
-                            modifier = Modifier.weight(0.42f),
-                            contentPadding = PaddingValues(vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            presupuestoSummaryCardItem(
-                                uiState = uiState,
-                                selectedMonthLabel = selectedMonthLabel
-                            )
-                            item(key = "presupuesto_right_spacer", contentType = "spacer") {
-                                Spacer(modifier = Modifier.height(16.dp))
-                            }
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.weight(0.42f),
-                            contentPadding = PaddingValues(vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            presupuestoHeaderItems(
-                                uiState = uiState,
-                                selectedMonthLabel = selectedMonthLabel,
-                                onPreviousMonth = viewModel::selectPreviousMonth,
-                                onNextMonth = viewModel::selectNextMonth
-                            )
-                            presupuestoSummaryCardItem(
-                                uiState = uiState,
-                                selectedMonthLabel = selectedMonthLabel
-                            )
-                            item(key = "presupuesto_left_spacer", contentType = "spacer") {
-                                Spacer(modifier = Modifier.height(16.dp))
-                            }
-                        }
-                        LazyColumn(
-                            modifier = Modifier.weight(0.58f),
-                            contentPadding = PaddingValues(vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            presupuestoCategoryItems(
-                                uiState = uiState,
-                                selectedMonthLabel = selectedMonthLabel,
-                                onCategoryClick = onCategoryClick,
-                                onEditItem = { editingItemRowNumber = it.rowNumber }
-                            )
-                            item(key = "presupuesto_right_spacer", contentType = "spacer") {
-                                Spacer(modifier = Modifier.height(16.dp))
-                            }
-                        }
+        } else {
+            PresupuestoContent(
+                uiState = uiState,
+                selectedMonthLabel = selectedMonthLabel,
+                isExpanded = isExpanded,
+                sectionLayout = sectionLayout,
+                onPreviousMonth = viewModel::selectPreviousMonth,
+                onNextMonth = viewModel::selectNextMonth,
+                onCategoryClick = onCategoryClick,
+                onEditItem = { editingItemRowNumber = it.rowNumber }
+            )
+        }
+    }
+}
+
+@Composable
+internal fun PresupuestoContent(
+    uiState: PresupuestoUiState,
+    selectedMonthLabel: String,
+    isExpanded: Boolean = rememberIsExpandedWidth(),
+    sectionLayout: SectionLayout<PresupuestoSection> = SectionLayout(PresupuestoSection.entries),
+    onPreviousMonth: () -> Unit = {},
+    onNextMonth: () -> Unit = {},
+    onCategoryClick: (category: String, month: String) -> Unit = { _, _ -> },
+    onEditItem: (PresupuestoItem) -> Unit = {}
+) {
+    val visibleSections = sectionLayout.visibleSections
+    if (isExpanded && visibleSections.size == 2) {
+        PresupuestoExpandedColumns(
+            uiState = uiState,
+            selectedMonthLabel = selectedMonthLabel,
+            categoriesFirst = visibleSections.first() == PresupuestoSection.CATEGORIAS,
+            onPreviousMonth = onPreviousMonth,
+            onNextMonth = onNextMonth,
+            onCategoryClick = onCategoryClick,
+            onEditItem = onEditItem
+        )
+    } else {
+        AdaptiveContentContainer(maxWidth = 840.dp) {
+            val bottomNavInset = LocalBottomNavigationInsetPadding.current
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = 16.dp,
+                    end = 16.dp,
+                    bottom = 16.dp + bottomNavInset
+                ),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                presupuestoHeaderItems(
+                    uiState = uiState,
+                    selectedMonthLabel = selectedMonthLabel,
+                    onPreviousMonth = onPreviousMonth,
+                    onNextMonth = onNextMonth
+                )
+                visibleSections.forEach { section ->
+                    when (section) {
+                        PresupuestoSection.RESUMEN_MES -> presupuestoSummaryCardItem(
+                            uiState = uiState,
+                            selectedMonthLabel = selectedMonthLabel
+                        )
+
+                        PresupuestoSection.CATEGORIAS -> presupuestoCategoryItems(
+                            uiState = uiState,
+                            selectedMonthLabel = selectedMonthLabel,
+                            onCategoryClick = onCategoryClick,
+                            onEditItem = onEditItem
+                        )
                     }
                 }
+                item(key = "presupuesto_bottom_spacer", contentType = "spacer") {
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
             }
-        } else {
-            AdaptiveContentContainer(maxWidth = 840.dp) {
+        }
+    }
+}
+
+@Composable
+private fun PresupuestoExpandedColumns(
+    uiState: PresupuestoUiState,
+    selectedMonthLabel: String,
+    categoriesFirst: Boolean,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onCategoryClick: (category: String, month: String) -> Unit,
+    onEditItem: (PresupuestoItem) -> Unit
+) {
+    AdaptiveContentContainer(maxWidth = 1200.dp) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            val bottomNavInset = LocalBottomNavigationInsetPadding.current
+            val paneContentPadding = PaddingValues(
+                top = 16.dp,
+                bottom = 16.dp + bottomNavInset
+            )
+            if (categoriesFirst) {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier.weight(0.58f),
+                    contentPadding = paneContentPadding,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     presupuestoHeaderItems(
                         uiState = uiState,
                         selectedMonthLabel = selectedMonthLabel,
-                        onPreviousMonth = viewModel::selectPreviousMonth,
-                        onNextMonth = viewModel::selectNextMonth
+                        onPreviousMonth = onPreviousMonth,
+                        onNextMonth = onNextMonth
                     )
-                    visibleSections.forEach { section ->
-                        when (section) {
-                            PresupuestoSection.RESUMEN_MES -> presupuestoSummaryCardItem(
-                                uiState = uiState,
-                                selectedMonthLabel = selectedMonthLabel
-                            )
-
-                            PresupuestoSection.CATEGORIAS -> presupuestoCategoryItems(
-                                uiState = uiState,
-                                selectedMonthLabel = selectedMonthLabel,
-                                onCategoryClick = onCategoryClick,
-                                onEditItem = { editingItemRowNumber = it.rowNumber }
-                            )
-                        }
+                    presupuestoCategoryItems(
+                        uiState = uiState,
+                        selectedMonthLabel = selectedMonthLabel,
+                        onCategoryClick = onCategoryClick,
+                        onEditItem = onEditItem
+                    )
+                    item(key = "presupuesto_left_spacer", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(16.dp))
                     }
-                    item(key = "presupuesto_bottom_spacer", contentType = "spacer") {
+                }
+                LazyColumn(
+                    modifier = Modifier.weight(0.42f),
+                    contentPadding = paneContentPadding,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    presupuestoSummaryCardItem(
+                        uiState = uiState,
+                        selectedMonthLabel = selectedMonthLabel
+                    )
+                    item(key = "presupuesto_right_spacer", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(0.42f),
+                    contentPadding = paneContentPadding,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    presupuestoHeaderItems(
+                        uiState = uiState,
+                        selectedMonthLabel = selectedMonthLabel,
+                        onPreviousMonth = onPreviousMonth,
+                        onNextMonth = onNextMonth
+                    )
+                    presupuestoSummaryCardItem(
+                        uiState = uiState,
+                        selectedMonthLabel = selectedMonthLabel
+                    )
+                    item(key = "presupuesto_left_spacer", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier.weight(0.58f),
+                    contentPadding = paneContentPadding,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    presupuestoCategoryItems(
+                        uiState = uiState,
+                        selectedMonthLabel = selectedMonthLabel,
+                        onCategoryClick = onCategoryClick,
+                        onEditItem = onEditItem
+                    )
+                    item(key = "presupuesto_right_spacer", contentType = "spacer") {
                         Spacer(modifier = Modifier.height(16.dp))
                     }
                 }
@@ -377,24 +435,30 @@ private fun LazyListScope.presupuestoHeaderItems(
                 )
             }
             if (uiState.availableMonths.size > 1) {
+                val prevMonthLabel = stringResource(R.string.budget_prev_month_a11y)
+                val nextMonthLabel = stringResource(R.string.budget_next_month_a11y)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onPreviousMonth,
-                        enabled = uiState.canGoPreviousMonth
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = stringResource(R.string.budget_prev_month_a11y)
-                        )
+                    PlainTooltipBox(tooltip = prevMonthLabel) {
+                        IconButton(
+                            onClick = onPreviousMonth,
+                            enabled = uiState.canGoPreviousMonth
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = prevMonthLabel
+                            )
+                        }
                     }
-                    IconButton(
-                        onClick = onNextMonth,
-                        enabled = uiState.canGoNextMonth
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = stringResource(R.string.budget_next_month_a11y)
-                        )
+                    PlainTooltipBox(tooltip = nextMonthLabel) {
+                        IconButton(
+                            onClick = onNextMonth,
+                            enabled = uiState.canGoNextMonth
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = nextMonthLabel
+                            )
+                        }
                     }
                 }
             }
@@ -413,180 +477,212 @@ private fun LazyListScope.presupuestoSummaryCardItem(
     selectedMonthLabel: String
 ) {
     item(key = "presupuesto_summary_card", contentType = "summary_card") {
-        val totalProgress = if (uiState.totalPresupuestado > 0L) {
-            (uiState.totalGastado.toFloat() / uiState.totalPresupuestado.toFloat())
-                .coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        val totalPercent = if (uiState.totalPresupuestado > 0L) {
-            val ratio =
-                uiState.totalGastado.toDouble() / uiState.totalPresupuestado.toDouble()
-            (ratio * 100.0).takeIf { it.isFinite() }
-                ?.coerceIn(0.0, 9999.0)
-                ?.roundToInt() ?: 0
-        } else {
-            0
-        }
-        val semanticColors = MaterialTheme.semanticColors
-        val isOverBudget = uiState.totalPresupuestado > 0L && uiState.totalDisponible < 0L
-        val heroContainerColor = if (isOverBudget) {
-            semanticColors.negativeContainer
-        } else {
-            MaterialTheme.colorScheme.primaryContainer
-        }
-        val heroContentColor = if (isOverBudget) {
-            semanticColors.onNegativeContainer
-        } else {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        }
-        val heroProgressColor = when {
-            isOverBudget -> semanticColors.negative
-            totalPercent >= 80 -> semanticColors.warning
-            else -> MaterialTheme.colorScheme.primary
-        }
-        val totalUsageA11y = stringResource(R.string.budget_total_usage_a11y, totalPercent)
+        PresupuestoSummaryCard(
+            uiState = uiState,
+            selectedMonthLabel = selectedMonthLabel
+        )
+    }
+}
 
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(
-                containerColor = heroContainerColor,
-                contentColor = heroContentColor
-            ),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            modifier = Modifier.fillMaxWidth()
+@Composable
+private fun PresupuestoSummaryCard(uiState: PresupuestoUiState, selectedMonthLabel: String) {
+    val totalProgress = if (uiState.totalPresupuestado > 0L) {
+        (uiState.totalGastado.toFloat() / uiState.totalPresupuestado.toFloat())
+            .coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val totalPercent = computeBudgetUsagePercent(
+        spent = uiState.totalGastado,
+        budgeted = uiState.totalPresupuestado
+    )
+    val semanticColors = MaterialTheme.semanticColors
+    val isOverBudget = uiState.totalPresupuestado > 0L && uiState.totalDisponible < 0L
+    val heroContainerColor = if (isOverBudget) {
+        semanticColors.negativeContainer
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val heroContentColor = if (isOverBudget) {
+        semanticColors.onNegativeContainer
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    val heroProgressColor = when {
+        isOverBudget -> semanticColors.negative
+        totalPercent >= 80 -> semanticColors.warning
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val totalUsageA11y = stringResource(R.string.budget_total_usage_a11y, totalPercent)
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = heroContainerColor,
+            contentColor = heroContentColor
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            val stackTotals = rememberShouldStackCompact(fontScaleThreshold = 1.25f)
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = when {
-                            isOverBudget && uiState.isViewingCurrentMonth ->
-                                stringResource(R.string.budget_over_this_month)
-
-                            isOverBudget ->
-                                stringResource(R.string.budget_over_month, selectedMonthLabel)
-
-                            uiState.isViewingCurrentMonth ->
-                                stringResource(R.string.budget_available_this_month)
-
-                            else ->
-                                stringResource(R.string.budget_available_month, selectedMonthLabel)
-                        },
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    if (uiState.totalPresupuestado > 0L) {
-                        Text(
-                            text = stringResource(R.string.budget_percent_used, totalPercent),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
+            PresupuestoSummaryHeaderRow(
+                isOverBudget = isOverBudget,
+                isViewingCurrentMonth = uiState.isViewingCurrentMonth,
+                selectedMonthLabel = selectedMonthLabel,
+                hasBudget = uiState.totalPresupuestado > 0L,
+                totalPercent = totalPercent
+            )
+            Text(
+                text = ValidationUtils.formatClp(
+                    if (isOverBudget) abs(uiState.totalDisponible) else uiState.totalDisponible
+                ),
+                style = rememberHeroAmountTextStyle(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            uiState.monthPace?.let { pace ->
                 Text(
-                    text = if (isOverBudget) {
-                        ValidationUtils.formatClp(abs(uiState.totalDisponible))
-                    } else {
-                        ValidationUtils.formatClp(uiState.totalDisponible)
-                    },
-                    style = rememberHeroAmountTextStyle(),
-                    maxLines = 2,
+                    text = stringResource(
+                        R.string.budget_month_pace,
+                        pace.dayOfMonth,
+                        pace.daysInMonth,
+                        pace.elapsedPercent
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = heroContentColor
+                )
+            }
+            if (uiState.totalPresupuestado > 0L) {
+                LinearProgressIndicator(
+                    progress = { totalProgress },
+                    color = heroProgressColor,
+                    trackColor = heroContentColor.copy(alpha = 0.2f),
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .semantics {
+                            contentDescription = totalUsageA11y
+                        }
+                )
+            }
+            PresupuestoSummaryTotals(
+                totalPresupuestado = uiState.totalPresupuestado,
+                totalGastado = uiState.totalGastado
+            )
+        }
+    }
+}
+
+private fun computeBudgetUsagePercent(spent: Long, budgeted: Long): Int {
+    if (budgeted <= 0L) return 0
+    val ratio = spent.toDouble() / budgeted.toDouble()
+    return (ratio * 100.0).takeIf { it.isFinite() }
+        ?.coerceIn(0.0, 9999.0)
+        ?.roundToInt() ?: 0
+}
+
+@Composable
+private fun PresupuestoSummaryHeaderRow(
+    isOverBudget: Boolean,
+    isViewingCurrentMonth: Boolean,
+    selectedMonthLabel: String,
+    hasBudget: Boolean,
+    totalPercent: Int
+) {
+    val labelText = when {
+        isOverBudget && isViewingCurrentMonth ->
+            stringResource(R.string.budget_over_this_month)
+
+        isOverBudget ->
+            stringResource(R.string.budget_over_month, selectedMonthLabel)
+
+        isViewingCurrentMonth ->
+            stringResource(R.string.budget_available_this_month)
+
+        else ->
+            stringResource(R.string.budget_available_month, selectedMonthLabel)
+    }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = labelText, style = MaterialTheme.typography.labelLarge)
+        if (hasBudget) {
+            Text(
+                text = stringResource(R.string.budget_percent_used, totalPercent),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun PresupuestoSummaryTotals(totalPresupuestado: Long, totalGastado: Long) {
+    val stackTotals = rememberShouldStackCompact(fontScaleThreshold = 1.25f)
+    if (stackTotals) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column {
+                Text(
+                    stringResource(R.string.budget_budgeted_label),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    ValidationUtils.formatClp(totalPresupuestado),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+            Column {
+                Text(
+                    stringResource(R.string.budget_spent_label),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    ValidationUtils.formatClp(totalGastado),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.budget_budgeted_label),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    ValidationUtils.formatClp(totalPresupuestado),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                uiState.monthPace?.let { pace ->
-                    Text(
-                        text = stringResource(
-                            R.string.budget_month_pace,
-                            pace.dayOfMonth,
-                            pace.daysInMonth,
-                            pace.elapsedPercent
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = heroContentColor.copy(alpha = 0.85f)
-                    )
-                }
-                if (uiState.totalPresupuestado > 0L) {
-                    LinearProgressIndicator(
-                        progress = { totalProgress },
-                        color = heroProgressColor,
-                        trackColor = heroContentColor.copy(alpha = 0.2f),
-                        strokeCap = StrokeCap.Round,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .semantics {
-                                contentDescription = totalUsageA11y
-                            }
-                    )
-                }
-                if (stackTotals) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column {
-                            Text(
-                                stringResource(R.string.budget_budgeted_label),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                ValidationUtils.formatClp(uiState.totalPresupuestado),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        }
-                        Column {
-                            Text(
-                                stringResource(R.string.budget_spent_label),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                ValidationUtils.formatClp(uiState.totalGastado),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.budget_budgeted_label),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                ValidationUtils.formatClp(uiState.totalPresupuestado),
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.End
-                        ) {
-                            Text(
-                                stringResource(R.string.budget_spent_label),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                ValidationUtils.formatClp(uiState.totalGastado),
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.End
+            ) {
+                Text(
+                    stringResource(R.string.budget_spent_label),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    ValidationUtils.formatClp(totalGastado),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -835,14 +931,17 @@ private fun PresupuestoCategoryCard(
                     strokeWidth = 2.dp
                 )
             } else {
-                IconButton(onClick = onEditClick, enabled = editEnabled) {
-                    Icon(
-                        Icons.Default.Edit,
-                        contentDescription = stringResource(
-                            R.string.budget_edit_category_a11y,
-                            item.categoria
+                val editCategoryLabel = stringResource(
+                    R.string.budget_edit_category_a11y,
+                    item.categoria
+                )
+                PlainTooltipBox(tooltip = editCategoryLabel) {
+                    IconButton(onClick = onEditClick, enabled = editEnabled) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = editCategoryLabel
                         )
-                    )
+                    }
                 }
             }
         }

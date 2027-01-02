@@ -217,9 +217,37 @@ class ThemePaletteTest {
                 )
                 assertContrast(
                     tag,
+                    "onSurfaceVariant/background",
+                    scheme.onSurfaceVariant,
+                    scheme.background,
+                    minAaContrast
+                )
+                assertContrast(
+                    tag,
                     "onSurfaceVariant/surfaceContainerLow",
                     scheme.onSurfaceVariant,
                     scheme.surfaceContainerLow,
+                    minAaContrast
+                )
+                assertContrast(
+                    tag,
+                    "onSurfaceVariant/surfaceContainer",
+                    scheme.onSurfaceVariant,
+                    scheme.surfaceContainer,
+                    minAaContrast
+                )
+                assertContrast(
+                    tag,
+                    "onSurfaceVariant/surfaceContainerHigh",
+                    scheme.onSurfaceVariant,
+                    scheme.surfaceContainerHigh,
+                    minAaContrast
+                )
+                assertContrast(
+                    tag,
+                    "primary/background",
+                    scheme.primary,
+                    scheme.background,
                     minAaContrast
                 )
                 assertContrast(
@@ -234,6 +262,13 @@ class ThemePaletteTest {
                     "primary/surfaceContainerLow",
                     scheme.primary,
                     scheme.surfaceContainerLow,
+                    minAaContrast
+                )
+                assertContrast(
+                    tag,
+                    "primary/surfaceContainer",
+                    scheme.primary,
+                    scheme.surfaceContainer,
                     minAaContrast
                 )
                 assertContrast(
@@ -261,6 +296,13 @@ class ThemePaletteTest {
                 )
                 assertContrast(
                     tag,
+                    "income/surfaceContainer",
+                    financial.income,
+                    scheme.surfaceContainer,
+                    minAaContrast
+                )
+                assertContrast(
+                    tag,
                     "onIncomeContainer/incomeContainer",
                     financial.onIncomeContainer,
                     financial.incomeContainer,
@@ -275,6 +317,13 @@ class ThemePaletteTest {
                 )
                 assertContrast(
                     tag,
+                    "expense/surfaceContainer",
+                    financial.expense,
+                    scheme.surfaceContainer,
+                    minAaContrast
+                )
+                assertContrast(
+                    tag,
                     "onExpenseContainer/expenseContainer",
                     financial.onExpenseContainer,
                     financial.expenseContainer,
@@ -285,6 +334,13 @@ class ThemePaletteTest {
                     "warning/surfaceContainerLow",
                     financial.warning,
                     scheme.surfaceContainerLow,
+                    minAaContrast
+                )
+                assertContrast(
+                    tag,
+                    "warning/surfaceContainer",
+                    financial.warning,
+                    scheme.surfaceContainer,
                     minAaContrast
                 )
                 assertContrast(
